@@ -220,3 +220,37 @@ Dhan Pro data probe 29 Oct (`Docs/Dhan_Pro_Data_Opportunities.md`): token renewe
       Rs 0.426 Cr (evening closed). 2024-11-01 and 2025-10-21 added to
       MCX_SPECIAL_SESSIONS, 2025-01-01 to MCX_EVENING_CLOSE. Backup of the 49
       original rows: side-session-notes/…/backup_mcx_daily_revenue_2026-11-17.json.
+
+---
+
+# Relay laptop: pull main + launchd check (2026-11-29)
+
+Do this **on the relay laptop**, in the production Dropbox mcx-vercel folder
+that launchd runs. JVB's MacBook is not the relay host: it only runs
+`com.mcx.options-paper` (commodity-oi was unloaded and disabled there on
+29 Nov), and that folder was pulled to f60e8a9 on 29 Nov.
+
+- [ ] Confirm the folder is on a clean `main` (`git branch --show-current`,
+      `git status --porcelain`; untracked files are fine). Note the starting
+      commit (`git log -1 --oneline`): it may be many PRs behind, as JVB's
+      folder was (at #20).
+- [ ] `git pull --ff-only origin main` → at least f60e8a9 (PR #65).
+      **Deadline: before 25 Dec 2026**, the next NSE holiday. PR #65 adds
+      `lib/share_price.py`, which skips yfinance's stale placeholder bars
+      (volume 0, O = H = L = C = the prior close). Without it, daily_verify's
+      07:00 valuation step (`lib/cron_valuation._refresh_recent_prices`) writes
+      a fake row on every NSE holiday. The 8 bad rows already in
+      `mcx_share_price` were fixed by hand on 29 Nov (PR #64 audit).
+- [ ] Compare `~/Library/LaunchAgents/com.mcx.*.plist` with `scripts/launchd/`
+      (the repo moved its plists there, added `install.sh`, and dropped
+      `com.mcx.commodity-oi`: OI now runs inside daily_verify). If they differ,
+      run `scripts/launchd/install.sh` **outside market hours** (it restarts
+      jobs; the relay runs 08:55 to close).
+- [ ] The relay (`mcx_relay.py --loop`) is a long-running process: it keeps
+      the old code until restarted. Restart it after the pull (install.sh does
+      this), outside market hours.
+- [ ] `scripts/run_tests.sh -q`: all green.
+- [ ] While there: look for the 20:27 UTC (01:57 IST) `mcx_valuation` writer
+      running an old checkout (see "Phase 2", above). Check `crontab -l`,
+      `launchctl list | grep -i mcx`, and any second clone of the repo on that
+      laptop. JVB's MacBook was checked on 29 Nov and has no such writer.
