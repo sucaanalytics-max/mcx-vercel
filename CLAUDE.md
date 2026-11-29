@@ -39,6 +39,8 @@ lib/            Shared code, imported by api/ and scripts/
                   calendar_status, now_ist, FY / quarter labels
   curl_session.py curl_cffi session with Chrome impersonation (local only)
   api_handler.py  JSONHandler: JSON + CORS + OPTIONS + no-cache-on-error
+  share_price.py  yfinance → mcx_share_price rows for both price writers;
+                  skips yfinance's stale holiday rows (volume 0, O=H=L=C)
   cron_*.py       signal / valuation / margin / OI jobs (Vercel cron + local)
   home_view.py, intraday_curves.py, hourly_analysis.py, margin_dashboard.py,
   oi_participants_dashboard.py, house_model.py, strategy_bands.py (ADR band tracker), options_costs.py, dhan_client.py,
