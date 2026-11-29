@@ -404,47 +404,22 @@
   <p class="deck" id="bdDeck"></p>
 </header>
 
-<div class="bd-cards" id="bdCards" aria-label="Where each stock sits">
-  <div class="bd-card"><span class="skel"></span></div>
-</div>
+<div class="bd-snap-wrap" id="bdSnap"><span class="skel"></span></div>
 
 <section class="sec" aria-labelledby="bdChartTitle">
-  <div class="sec-head"><div><h2 id="bdChartTitle">Price against its revenue line <span id="bdRangeLabel">(1 year)</span></h2>
-    <div class="sec-sub">The line on each day uses only the days before it, so past bands are what the tracker showed then</div></div>
-    <span id="bdRange"></span></div>
-  <div class="bd-tabrow">
-    <div class="bd-tabs" id="bdTabs" role="group" aria-label="Stock"></div>
-    <div class="bd-tabs" id="bdViews" role="group" aria-label="View"></div>
-  </div>
+  <div class="sec-head bd-chart-head"><div><h2 id="bdChartTitle"><span id="bdStockName">Chart</span>: <span id="bdChartWhat">price against its revenue line</span> <span id="bdRangeLabel">(1 year)</span></h2>
+    <div class="sec-sub">Each day&rsquo;s line uses only the days before it, so past bands are what the tracker showed then</div></div>
+    <div class="bd-controls"><div class="bd-tabs" id="bdViews" role="group" aria-label="View"></div><span id="bdRange"></span></div></div>
   <div class="chart-box" id="bdChart"></div>
-  <div class="legend" id="bdLegend"></div>
+  <div class="legend bd-legend" id="bdLegend"></div>
+  <div class="bd-sens" id="bdSens" aria-label="Today&rsquo;s line at other 45-day revenues"></div>
 </section>
 
-<div class="two-col">
-  <section class="sec" aria-labelledby="bdCalcTitle">
-    <div class="sec-head"><div><h2 id="bdCalcTitle">Revenue in, price out</h2>
-      <div class="sec-sub" id="bdCalcSub">Today&rsquo;s line at a 45-day average revenue you choose</div></div></div>
-    <div id="bdCalc"></div>
-  </section>
-  <section class="sec" aria-labelledby="bdFlagsTitle">
-    <div class="sec-head"><div><h2 id="bdFlagsTitle">Recent flags</h2>
-      <div class="sec-sub">The last five flags for this stock, and the price 20 sessions later</div></div></div>
-    <div id="bdFlags"></div>
-  </section>
-</div>
-
-<section class="sec" aria-labelledby="bdUseTitle">
-  <div class="sec-head"><div><h2 id="bdUseTitle">How to use this page</h2></div></div>
-  <ul class="bd-use" id="bdUse">
-    <li><span class="pill pill--strong-up"><span aria-hidden="true">&#9650;</span>Turning up</span> The live signal for BSE and Angel One: the 10-day revenue average is above the 45-day and the price is at least 1 SD below its line. Long only, small size until it has more history. On MCX it hasn&rsquo;t held up; there the signal that passed is the revenue trend alone (10-day above 45-day, long only).</li>
-    <li><span class="pill pill--up"><span aria-hidden="true">&#9650;</span>At lower band</span> Buy-watch: the price is 2 SD or more below its line.</li>
-    <li><span class="pill pill--caution"><span aria-hidden="true">!</span>At upper band / turning down</span> Exit flag: returns afterwards were below average. Trim longs; don&rsquo;t short.</li>
-    <li><strong>How the bands are measured.</strong> MCX&rsquo;s bands are on actual &divide; line (mean &plusmn; SD of the log ratio), so they widen as the price rises; BSE and Angel One are still in &#8377;. The switch for MCX follows a pre-registered follow-up (docs/ADR_Bands_Followup_Results.md, 29 Nov 2026); the verdict below was tested on &#8377; bands. The <em>Ratio</em> view (price &divide; 45-day revenue against its average) is descriptive only.</li>
-  </ul>
-  <details class="bd-details">
-    <summary>What the test found</summary>
-    <div id="bdVerdict"></div>
-  </details>
+<section class="sec" aria-labelledby="bdSigTitle">
+  <div class="sec-head"><div><h2 id="bdSigTitle">Signals: <span id="bdSigStock"></span></h2>
+    <div class="sec-sub">Each rule, whether it is on today, when it last fired and what the pre-registered test found</div></div></div>
+  <div id="bdSignals"></div>
+  <p class="bd-method">MCX bands on actual &divide; line since 29 Nov (calibration error 0.136 vs 0.257); BSE and Angel One in &#8377;. Ratio view is descriptive. <button type="button" class="info-btn" data-method="bands" aria-label="How the ADR bands work" title="How the ADR bands work"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/></svg></button></p>
 </section>
 
 <footer class="v2-foot">
@@ -799,6 +774,7 @@
     <button type="button" data-topic="momentum">Momentum</button>
     <button type="button" data-topic="ensemble">Model ensemble</button>
     <button type="button" data-topic="evaluation">How signals are tested</button>
+    <button type="button" data-topic="bands">ADR bands</button>
   </nav>
   <div class="drawer-body">
     <section class="md-topic" id="md-data" hidden>
@@ -887,6 +863,19 @@ fair value   = run-rate EPS × median P/E of the last 252 days</pre>
       <h3>How signals are tested</h3>
       <p>A day’s signal uses that day’s MCX revenue, which is known only after the evening session ends at 23:30 (23:55 while the US is on standard time), hours after the NSE close. So every test starts at the next day’s close, the first chance to act.</p>
       <p>Rolling windows use only returns already known on their date. Forward windows overlap, so day counts overstate the independent evidence, and the rules were chosen on the same history, which flatters them. Each result is shown beside the figure for all days.</p>
+    </section>
+    <section class="md-topic" id="md-bands" hidden>
+      <h3>ADR bands</h3>
+      <p><strong>Line.</strong> ADR45 and ADR10 are the 45- and 10-day averages of daily revenue (Muhurat sessions excluded). Each day the line close = a + b &times; ADR45 is fitted by least squares on every day before it (at least 120), so it never sees that day&rsquo;s price, and past bands are what the tracker showed then.</p>
+      <pre class="md-formula">&#8377; bands:  z = (close &minus; line) &divide; residual SD;  bands = line &plusmn; 1, 2 SD
+ratio:    z = (ln(close &divide; fit) &minus; mean) &divide; SD of that log ratio
+          line = fit &times; e^mean;  bands = line &times; e^(&plusmn;1, &plusmn;2 SD)</pre>
+      <p><strong>Band method.</strong> MCX&rsquo;s bands are on actual &divide; line (mean &plusmn; SD of the log ratio over the prior days), so they widen as the price rises. The switch follows a pre-registered follow-up (docs/ADR_Bands_Followup_Results.md, 29 Nov 2026): calibration error 0.136 against 0.257 for &#8377; bands. BSE and Angel One were not in that study and keep the &#8377; bands. The verdict below was tested on &#8377; bands.</p>
+      <p><strong>States.</strong> Turning up: ADR10 &gt; ADR45 and z &le; &minus;1, the live signal for BSE and Angel One (long only, small size until it has more history); on MCX it hasn&rsquo;t held up, and the signal that passed there is the revenue trend alone (ADR10 &gt; ADR45, long only). At lower band: z &le; &minus;2, a buy-watch. At upper band (z &ge; +2) and turning down (ADR10 &lt; ADR45 and z &ge; +1): exit flags; returns afterwards were below average, so trim longs, don&rsquo;t short. Anything else is in band.</p>
+      <p><strong>Ratio view.</strong> Price &divide; ADR45 against its own prior-day average &plusmn; SD (in logs). Descriptive only: no state or signal is read from it.</p>
+      <p><strong>Signals table.</strong> Last fired is the latest start of each flag over the stock&rsquo;s whole history; the 20-day return is close to close over the next 20 revenue days, for the record, not a backtest (shown when that start is among the last five flags or inside the chart&rsquo;s range). The revenue-trend row is read from the chart&rsquo;s range.</p>
+      <p><strong>What the pre-registered test found</strong></p>
+      <div id="mdBandsVerdict"></div>
     </section>
   </div>
 </dialog>

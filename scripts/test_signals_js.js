@@ -168,24 +168,27 @@ const bSrc = fs.readFileSync(path.join(__dirname, '..', 'lib', 'strategy_bands.p
 check('strategy_bands.py states match the page', ['TURNING UP', 'TURNING DOWN', 'AT LOWER', 'AT UPPER', 'IN BAND'].every(k => bSrc.includes(`"${k}"`) && M.BAND[k]), true);
 const mcxT = { date: '2026-11-19', close: 3645, line: 3333.7, z: 0.896, ratio: 1.0253, lo1: 2986.2, state: 'IN BAND' };
 const bseT = { date: '2026-11-19', close: 3765, line: 4063.9, z: -0.9, ratio: 0.949, lo1: 3732.6, state: 'IN BAND' };
-const bl = M.bandLede([{ name: 'MCX', available: true, today: mcxT }, { name: 'BSE', available: true, today: bseT }]);
-check('bands headline with no flag', bl.head, 'No buy flag today: MCX above its line (+0.9 SD); BSE below its line (−0.9 SD).');
-check('bands deck', bl.deck, 'MCX: ₹3,645 against a line of ₹3,334; the 10-day revenue average is above the 45-day (1.03×). '
-  + 'BSE: ₹3,765 against a line of ₹4,064; the 10-day revenue average is below the 45-day (0.95×).');
-check('bands headline names a flagged stock', M.bandLede([{ name: 'BSE', available: true, today: { ...bseT, z: -1.2, ratio: 1.02, state: 'TURNING UP' } },
+const sk = (name, t, method) => ({ name, available: true, method, today: { ...t, method } });
+const bh = M.bandHead([sk('MCX', mcxT, 'ratio'), sk('BSE', bseT, 'rupee')]);
+check('bands headline with no flag', bh.head, 'No buy or exit flag today: both stocks are in band.');
+check('bands kicker drops "under validation"', bh.kicker, 'ADR bands');
+check('bands deck: date and the band method', bh.deck, 'data through Thu\u00a019\u00a0Nov · MCX bands on actual ÷ line');
+check('bands deck: every stock in ₹', M.bandHead([sk('BSE', bseT, 'rupee')]).deck, 'data through Thu\u00a019\u00a0Nov · bands in ₹');
+check('bands headline, three in band', M.bandHead([sk('MCX', mcxT), sk('BSE', bseT), sk('X', mcxT)]).head, 'No buy or exit flag today: all three stocks are in band.');
+check('bands headline names a flagged stock', M.bandHead([{ name: 'BSE', available: true, today: { ...bseT, z: -1.2, ratio: 1.02, state: 'TURNING UP' } },
   { name: 'MCX', available: false }]).head, 'BSE is flagged: turning up.');
 const angT = { date: '2026-11-18', close: 338.3, line: 304.9, z: 1.03, ratio: 0.98, lo1: 272.5, state: 'TURNING DOWN' };
-check('bands headline names an exit flag', M.bandLede([{ name: 'MCX', available: true, today: mcxT }, { name: 'Angel One', available: true, today: angT }]).head,
+check('bands headline names an exit flag', M.bandHead([{ name: 'MCX', available: true, today: mcxT }, { name: 'Angel One', available: true, today: angT }]).head,
   'No buy flag today. Exit flag: Angel One (turning down).');
-check('bands headline with a buy and an exit flag', M.bandLede([{ name: 'BSE', available: true, today: { ...bseT, z: -1.2, ratio: 1.02, state: 'TURNING UP' } },
+check('bands headline with a buy and an exit flag', M.bandHead([{ name: 'BSE', available: true, today: { ...bseT, z: -1.2, ratio: 1.02, state: 'TURNING UP' } },
   { name: 'Angel One', available: true, today: angT }]).head, 'BSE is flagged: turning up. Exit flag: Angel One (turning down).');
-check('bands headline when nothing loaded', M.bandLede([{ name: 'BSE', available: false }]).head, 'No stock could be computed.');
+check('bands headline when nothing loaded', M.bandHead([{ name: 'BSE', available: false }]), { kicker: 'ADR bands', head: 'No stock could be computed.', deck: '' });
 check('turn-up needs price only', M.turnUpText(mcxT), 'Needs the price below ₹2,986 (18.1% lower).');
 check('turn-up needs price and trend', M.turnUpText(bseT), 'Needs the price below ₹3,733 and the 10-day revenue average back above the 45-day.');
 check('turn-up needs trend only', M.turnUpText({ ...bseT, close: 3700 }), 'Needs the 10-day revenue average back above the 45-day.');
 check('turning up now', M.turnUpText({ ...bseT, state: 'TURNING UP' }), 'Turning up now.');
 
-// ── ADR bands redesign: gauge, ribbon, calculator, count line, flip text ─────
+// ── ADR bands: gauge, ribbon, calculator ─────
 check('gauge maps −3…+3 across the width', [M.gaugeX(-3, 300), M.gaugeX(0, 300), M.gaugeX(3, 300)], [0, 150, 300]);
 check('gauge clamps beyond ±3', [M.gaugeX(-5, 300), M.gaugeX(9, 300)], [0, 300]);
 check('gauge zone edges at ±1 and ±2', [M.gaugeX(-2, 600), M.gaugeX(-1, 600), M.gaugeX(1, 600), M.gaugeX(2, 600)], [100, 200, 400, 500]);
@@ -205,13 +208,6 @@ check('band note, ratio: asymmetric % either side', M.bandMethodText(mcxRatio), 
 check('views: line uses the state fields, ratio the rv_ fields and no states',
   [M.BAND_VIEWS.line.line, M.BAND_VIEWS.line.states, M.BAND_VIEWS.ratio.line, M.BAND_VIEWS.ratio.z, M.BAND_VIEWS.ratio.states], ['line', true, 'rv_line', 'rv_z', false]);
 check('views: ratio view keeps only rows that have it', M.viewRows([{ line: 1 }, { line: 2, rv_line: 3 }, { line: 4, rv_line: null }], 'ratio').length, 1);
-check('count line', M.bandCount([{ available: true, today: mcxT }, { available: true, today: bseT }, { available: true, today: angT }, { available: false }]),
-  '3 stocks · 0 buy flags · 1 exit flag');
-check('count line singular', M.bandCount([{ available: true, today: { ...bseT, state: 'TURNING UP' } }]), '1 stock · 1 buy flag · 0 exit flags');
-check('flip text: exit flag', M.flipText(angT), 'Exit flag: trim longs, don’t short.');
-check('flip text: in band uses the turn-up condition', M.flipText(mcxT), 'Needs the price below ₹2,986 (18.1% lower).');
-check('flip text: lower band is a buy-watch', M.flipText({ ...bseT, state: 'AT LOWER', z: -2.2, close: 3300 }).startsWith('Buy-watch. '), true);
-
 // ── ADR bands dates: the stocks can stop on different days (/api/models?view=bands on 25 Nov 2026) ─
 const at = (t, date, close_date) => ({ available: true, today: { ...t, date, close_date } });
 check('kicker: one date when every stock agrees', M.bandThrough([{ name: 'MCX', ...at(mcxT, '2026-11-23') }, { name: 'BSE', ...at(bseT, '2026-11-23') }]),
@@ -222,6 +218,78 @@ check('kicker: nothing loaded', M.bandThrough([{ name: 'BSE', available: false }
 check('card date: price from the same day', M.bandDateText({ date: '2026-11-23', close_date: '2026-11-23' }), '23\u00a0Nov');
 check('card date: NSE holiday carries the day before’s price', M.bandDateText({ date: '2026-11-24', close_date: '2026-11-23' }), '24\u00a0Nov (price\u00a023\u00a0Nov)');
 check('card date: older payload without close_date', M.bandDateText({ date: '2026-11-24' }), '24\u00a0Nov');
+
+// ── ADR bands page: snapshot rows, sensitivity strip, signals table (/api/models?view=bands on 29 Nov 2026) ─
+const mcxLive = { date: '2026-11-27', close_date: '2026-11-27', close: 3900, line: 3410.6, z: 0.96, z_week: 0.725, ratio: 1.3218, adr45: 14.315,
+  lo1: 2966.0, lo2: 2579.4, hi2: 4509.8, a: 379.144, b: 215.016, n: 531, sd: null, mu: -0.01351, sigma: 0.13967, method: 'ratio', state: 'IN BAND' };
+const bseLive = { date: '2026-11-27', close_date: '2026-11-27', close: 3945, line: 4243.9, z: -0.903, z_week: -0.714, ratio: 0.9884, adr45: 22.67,
+  lo1: 3913.0, lo2: 3582.2, hi2: 4905.6, a: 313.717, b: 173.366, n: 861, sd: 330.9, method: 'rupee', state: 'IN BAND' };
+const sm = M.snapRow({ name: 'MCX', available: true, method: 'ratio', today: mcxLive });
+check('snapshot: MCX row equals the live card', [sm.close, sm.date, sm.line, sm.gap, sm.z, sm.zWeek, sm.trend, sm.state],
+  ['₹3,900', '27 Nov', '₹3,411', '+14.3%', '+0.96', '+0.73', '↑ 1.32×', 'IN BAND']);
+check('snapshot: bands are today’s ±2 SD (the chart’s labels)', [sm.buyWatch, sm.trim], ['₹2,579', '₹4,510']);
+check('snapshot: ratio method', [sm.method, sm.methodNote], ['ratio', 'bands on actual ÷ line: ±1 SD is −13% / +15%, ±2 SD −24% / +32%']);
+check('snapshot: trend up shows the turn-up condition', sm.hint, 'Turning up needs the price below ₹2,966 (23.9% lower).');
+const sb = M.snapRow({ name: 'BSE', available: true, method: 'rupee', today: bseLive });
+check('snapshot: rupee method', [sb.method, sb.methodNote], ['₹', 'bands at ±1 and ±2 SD of ₹331']);
+check('snapshot: trend down but within 0.5 SD of −1 shows the hint', sb.hint,
+  'Turning up needs the price below ₹3,913 and the 10-day revenue average back above the 45-day.');
+check('snapshot: trend down, far from −1: no hint', M.snapRow({ name: 'BSE', available: true, today: { ...bseLive, z: 0.2 } }).hint, '');
+check('snapshot: 0.5 SD edge counts (z −1.5 and −0.5)', [-1.5, -0.5, -0.49].map(z => M.snapRow({ name: 'B', available: true, today: { ...bseLive, z } }).hint !== ''), [true, true, false]);
+check('snapshot: turning up shows no hint', M.snapRow({ name: 'B', available: true, today: { ...bseLive, z: -1.2, ratio: 1.02, state: 'TURNING UP' } }).hint, '');
+for (const st of ['TURNING UP', 'AT LOWER', 'IN BAND', 'AT UPPER', 'TURNING DOWN']) {
+  check(`snapshot: state ${st} passes through with its pill`, M.snapRow({ name: 'X', available: true, today: { ...bseLive, state: st } }).state === st && !!M.BAND[st], true);
+}
+check('snapshot: unavailable stock is NO DATA with its reason', M.snapRow({ name: 'BSE', available: false, reason: 'needs a read key' }),
+  { name: 'BSE', available: false, state: 'NO DATA', reason: 'needs a read key' });
+check('snapshot: available but no today is NO DATA', M.snapRow({ name: 'X', available: true }).state, 'NO DATA');
+check('snapshot: gap below the line is negative', sb.gap, '−7.0%');
+check('snapshot: holiday price date', M.snapRow({ name: 'X', available: true, today: { ...bseLive, date: '2026-11-24', close_date: '2026-11-23' } }).date,
+  '24 Nov (price 23 Nov)');
+
+const sr = M.sensRows(mcxLive);
+check('sensitivity: 0.8 / 1.0 / 1.2 / 1.4 × today', sr.map(r => r.k), [0.8, 1, 1.2, 1.4]);
+check('sensitivity: rows equal calcLine at the same ADR', sr.every(r => { const c = M.calcLine(mcxLive, mcxLive.adr45 * r.k);
+  return r.line === c.line && r.buyWatch === c.buyWatch && r.trim === c.trim && r.adr === mcxLive.adr45 * r.k; }), true);
+check('sensitivity: today’s column equals the old calculator’s Today (MCX, 29 Nov)', [Math.round(sr[1].line), Math.round(sr[1].buyWatch), Math.round(sr[1].trim)], [3411, 2579, 4510]);
+check('sensitivity, rupee: ±2 SD in ₹', M.sensRows(bseLive).map(r => Math.round(r.trim - r.line)), [662, 662, 662, 662]);
+
+// History for the signals table: 30 rows, the 10-day above the 45-day from row 5 to the end
+const hist = Array.from({ length: 30 }, (_, i) => ({ date: `2026-10-${String(i + 1).padStart(2, '0')}`, close: 100 + i, ratio: i >= 5 ? 1.05 : 0.95 }));
+const flagsFx = { turning_up: { date: '2026-10-03', sessions_ago: 27, active: false }, lower_band: null,
+                  upper_band: { date: '2025-08-20', sessions_ago: 300, active: false }, turning_down: { date: '2026-10-29', sessions_ago: 1, active: true } };
+const eps = [{ flag: 'turning_down', date: '2026-10-29', ret: null }];
+const verdictFx = { rules: [{ rule: 'Turning up', verdict: 'Most promising, not for MCX', detail: '52 episodes; MCX alone +1.5%' },
+  { rule: 'Trade at ±2 SD', verdict: 'Not proven', detail: 'About 1 trade a year per stock; 8 test trades' },
+  { rule: 'Turning down / top of the band', verdict: 'Exit flag, not a short', detail: 'Shorts lost in the rising market; returns below average' },
+  { rule: 'Revenue trend (10d > 45d), long only', verdict: 'Passes on MCX', detail: 'Sharpe 2.3' }] };
+const sig = M.signalRows({ name: 'MCX', today: { ...mcxLive, date: '2026-10-30' }, history: hist, flags: flagsFx, episodes: eps }, verdictFx);
+check('signals: five rules in order', sig.map(r => r.name), ['Turning up', 'At lower band', 'At upper band', 'Turning down', 'Revenue trend alone']);
+check('signals: rule definitions', sig.map(r => r.rule), ['ADR10 > ADR45 and z ≤ −1', 'z ≤ −2', 'z ≥ +2', 'ADR10 < ADR45 and z ≥ +1', 'ADR10 > ADR45']);
+check('signals: actions are long / buy-watch / trim, never short', sig.map(r => r.action),
+  ['Long, small size', 'Buy-watch', 'Trim longs, not short', 'Trim longs, not short', 'Long']);
+check('signals: today', sig.map(r => r.today), ['—', '—', '—', 'Active', 'Active']);
+check('signals: turning up last fired with its 20-day return from history', [sig[0].last, sig[0].ret, sig[0].retUp],
+  ['3 Oct · 27 sessions ago', '20-day return +19.6%', true]);
+check('signals: a flag that never fired', [sig[1].last, sig[1].ret], ['Never', '']);
+check('signals: an old flag outside the range: date with year, no return', [sig[2].last, sig[2].ret], ['20 Aug 2025 · 300 sessions ago', '']);
+check('signals: a recent flag is still open (from episodes)', [sig[3].last, sig[3].ret, sig[3].retUp], ['29 Oct · 1 session ago', '20-day return open', null]);
+check('signals: revenue trend starts where the 10-day crossed (return rounded to 4 dp first, as episodes())', [sig[4].last, sig[4].ret], ['6\u00a0Oct · 24 sessions ago', '20-day return +19.1%']);
+check('signals: tested result is the verdict and its first clause', sig.map(r => r.tested),
+  [{ verdict: 'Most promising, not for MCX', detail: '52 episodes' }, { verdict: 'Not proven', detail: 'About 1 trade a year per stock' },
+   { verdict: 'Exit flag, not a short', detail: 'Shorts lost in the rising market' }, { verdict: 'Exit flag, not a short', detail: 'Shorts lost in the rising market' },
+   { verdict: 'Passes on MCX', detail: 'Sharpe 2.3' }]);
+check('signals: status on MCX', sig.map(r => r.status), ['Not proven', 'Not proven', 'Exit only', 'Exit only', 'Live']);
+check('signals: status on BSE: turning up is live, the trend alone is not proven',
+  M.signalRows({ name: 'BSE', today: bseLive, history: hist, flags: flagsFx }, verdictFx).map(r => r.status), ['Live', 'Not proven', 'Exit only', 'Exit only', 'Not proven']);
+check('signals: episodes give the return when the flag is in them', M.signalRows({ name: 'BSE', today: bseLive, history: [], flags: flagsFx,
+  episodes: [{ flag: 'turning_up', date: '2026-10-03', ret: -0.0383 }] }, verdictFx)[0].ret, '20-day return −3.8%');
+const trendOn = M.signalRows({ name: 'MCX', today: mcxLive, history: hist.map(r => ({ ...r, ratio: 1.1 })), flags: {} }, null);
+check('signals: trend on through the whole range', [trendOn[4].today, trendOn[4].last], ['Active', 'Before 1 Oct · on through the range']);
+check('signals: no verdict', trendOn[0].tested, { verdict: '—', detail: '' });
+check('signals: trend never on in range', M.signalRows({ name: 'MCX', today: mcxLive, history: hist.map(r => ({ ...r, ratio: 0.9 })), flags: {} }, null)[4].last, 'Not in range');
+check('signals: the rules match lib/strategy_bands.py FLAG_TESTS', M.SIGNAL_RULES.filter(r => r.key !== 'trend').every(r => bSrc.includes(`("${r.key}"`)), true);
+check('signals: verdict names exist in lib/strategy_bands.py', M.SIGNAL_RULES.every(r => bSrc.includes(`"rule": "${r.verdict}"`)), true);
 
 console.log(failed ? `\n${failed} FAILED` : '\nAll Signals model tests passed.');
 process.exit(failed ? 1 : 0);
