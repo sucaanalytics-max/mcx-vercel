@@ -18,12 +18,14 @@
 # down until loaded by hand). So wait for the old job to go, retry the
 # bootstrap, and fail loudly unless the job is loaded at the end.
 #
-# MCX_LAUNCHCTL / MCX_LAUNCH_AGENTS / MCX_WAIT_STEP override launchctl, the
-# LaunchAgents folder and the poll interval (tests only).
+# MCX_LAUNCHCTL / MCX_PLUTIL / MCX_LAUNCH_AGENTS / MCX_WAIT_STEP override
+# launchctl, plutil, the LaunchAgents folder and the poll interval (tests only:
+# launchctl and plutil exist only on macOS).
 set -euo pipefail
 here="$(cd -P "$(dirname "$0")" && pwd)"
 agents="${MCX_LAUNCH_AGENTS:-$HOME/Library/LaunchAgents}"
 lc="${MCX_LAUNCHCTL:-launchctl}"
+pl="${MCX_PLUTIL:-plutil}"
 step="${MCX_WAIT_STEP:-0.5}"
 domain="gui/$(id -u)"
 
@@ -43,7 +45,7 @@ jobs=("$@")
 for j in "${jobs[@]}"; do
   src="$here/com.mcx.$j.plist"
   [ -f "$src" ] || { echo "no such job: $j ($src)" >&2; exit 1; }
-  plutil -lint "$src" >/dev/null
+  "$pl" -lint "$src" >/dev/null
   dst="$agents/com.mcx.$j.plist"
   label="com.mcx.$j"
   "$lc" bootout "$domain/$label" 2>/dev/null || true
