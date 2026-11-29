@@ -433,6 +433,10 @@ BAND_STOCKS = [
     ("Angel One", "ANGELONE.NS", "sb_daily_revenue, latest run (NSE-BSE project; a model, not reported revenue)"),
 ]
 ANGEL_SEGMENTS = ("fo", "cash", "comm", "mtf_net")     # as in the private tusk-strategy-research study (Addendum A)
+# Band method per stock (lib/strategy_bands): MCX moved to bands on actual / predicted after the
+# pre-registered follow-up (docs/ADR_Bands_Followup_Results.md); BSE and Angel One were not in that
+# study and keep the rupee bands the verdict tested.
+BAND_METHOD = {"MCX": "ratio"}
 
 
 # MCX revenue before Sep 2024 is the Jan 2022 - Aug 2024 backfill, scaled per quarter to reported
@@ -525,7 +529,9 @@ def generate_bands_response(range_key="1Y"):
             if why:
                 entry.update(available=False, reason=why)
             else:
-                rows = sb.compute(rev_rows, price_rows)
+                method = BAND_METHOD.get(name, "rupee")
+                rows = sb.compute(rev_rows, price_rows, method=method)
+                entry["method"] = method
                 if not rows:
                     entry.update(available=False, reason="Not enough history to fit the line")
                 else:

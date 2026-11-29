@@ -7,7 +7,13 @@ so /api/models?view=bands can compute it on request. Same maths, same timing:
 - ADR45 / ADR10: rolling means of daily revenue (Muhurat sessions excluded upstream).
 - Line: OLS close = a + b * ADR45 fitted on every day BEFORE t (expanding, at least
   MIN_OBS pairs). The fit never sees t's own price or anything later.
-- z = (close - line) / residual SD; bands at +-1 and +-2 SD.
+- Bands, two methods (BAND_METHOD in api/models picks one per stock):
+    "rupee": z = (close - line) / residual SD in Rs; bands at line +-1 and +-2 SD (the tested method).
+    "ratio": z on ln(close / line), against the mean and SD of that log ratio over the prior days
+             (Pranay's "mean and SD of actual / predicted"); the centre is line * exp(mean) and the
+             bands are centre * exp(+-1, +-2 SD), so they widen with the price. Chosen for MCX by
+             docs/ADR_Bands_Followup_Results.md (calibration error 0.136 vs 0.257).
+- Ratio view (descriptive, every stock): price / ADR45 against its own prior-day mean +- SD (in logs).
 - State (the CIO's rules; verdict in tusk-strategy-research docs/2026-11-ADR-band-verdict.md):
   TURNING UP   ADR10 > ADR45 and z <= -1   (the live signal, long only)
   TURNING DOWN ADR10 < ADR45 and z >= +1   (shown; the verdict found it does not work as a short)
@@ -23,6 +29,7 @@ from bisect import bisect_right
 WINDOW = 45
 FAST = 10
 MIN_OBS = 120
+METHODS = ("rupee", "ratio")
 
 # Headline results of the pre-registered test, 20 Nov 2026 (out-of-sample, after costs).
 # Update with the memo; the page quotes these, it does not recompute them.
@@ -79,6 +86,40 @@ def expanding_fit(xs, ys, min_obs=MIN_OBS):
     return out
 
 
+def _mean_sd(vals):
+    n = len(vals)
+    m = sum(vals) / n
+    return m, math.sqrt(sum((v - m) ** 2 for v in vals) / (n - 1))
+
+
+def log_ratio_stats(xs, ys, fits):
+    """Per index: (mean, SD) of ln(y_j / (a + b x_j)) over the pairs before it, under that index's
+    fit, or None (no fit, or a fitted value <= 0). O(n^2); fine for a few hundred days."""
+    out = []
+    pairs = []
+    for i, f in enumerate(fits):
+        res = None
+        if f is not None and len(pairs) >= 2:
+            a, b = f[0], f[1]
+            fitted = [a + b * x for x, _ in pairs]
+            if min(fitted) > 0:
+                res = _mean_sd([math.log(y / v) for (_, y), v in zip(pairs, fitted)])
+        out.append(res)
+        if xs[i] is not None and ys[i] is not None:
+            pairs.append((xs[i], ys[i]))
+    return out
+
+
+def ratio_view(xs, ys, min_obs=MIN_OBS):
+    """Per index: (mean, SD) of ln(y / x) over the pairs before it (at least min_obs), or None."""
+    out, vals = [], []
+    for x, y in zip(xs, ys):
+        out.append(_mean_sd(vals) if len(vals) >= min_obs else None)
+        if x is not None and y is not None and x > 0 and y > 0:
+            vals.append(math.log(y / x))
+    return out
+
+
 def state(z, ratio):
     if z is None or ratio is None:
         return "NO DATA"
@@ -110,31 +151,55 @@ def align_close_dates(rev_dates, price_rows):
     return [price_rows[i][0] if i >= 0 else None for i in _asof(rev_dates, price_rows)]
 
 
-def compute(rev_rows, price_rows, window=WINDOW, fast=FAST, min_obs=MIN_OBS):
+def compute(rev_rows, price_rows, window=WINDOW, fast=FAST, min_obs=MIN_OBS, method="rupee"):
     """rev_rows: [(iso_date, revenue_cr)] ascending, positive; price_rows: [(iso_date, close)].
-    Returns one dict per revenue date from the first fitted day."""
+    method: "rupee" (bands in Rs SD) or "ratio" (bands on actual / predicted).
+    Returns one dict per revenue date from the first fitted day. line / lo* / hi* / z follow the
+    method; rv_* is the descriptive ratio view (price / ADR45)."""
+    if method not in METHODS:
+        raise ValueError(f"unknown band method {method!r}")
     dates = [d for d, _ in rev_rows]
     rev = [float(r) for _, r in rev_rows]
     close = align_close(dates, price_rows)
     close_dates = align_close_dates(dates, price_rows)
     slow, quick = rolling_mean(rev, window), rolling_mean(rev, fast)
     fits = expanding_fit(slow, close, min_obs)
+    lrs = log_ratio_stats(slow, close, fits) if method == "ratio" else None
+    rvs = ratio_view(slow, close, min_obs)
     rows = []
     for i, d in enumerate(dates):
         f, x, y = fits[i], slow[i], close[i]
         if f is None or x is None or y is None or f[2] <= 0:
             continue
         a, b, s, n = f
-        line = a + b * x
-        z = (y - line) / s
+        fit_line = a + b * x
         ratio = quick[i] / x if quick[i] is not None and x > 0 else None
-        rows.append({"date": d, "close": round(y, 2), "close_date": close_dates[i], "rev_cr": round(rev[i], 3), "adr45": round(x, 3),
-                     "adr10": round(quick[i], 3) if quick[i] is not None else None,
-                     "ratio": round(ratio, 4) if ratio is not None else None,
-                     "line": round(line, 1), "sd": round(s, 1), "z": round(z, 3),
-                     "lo2": round(line - 2 * s, 1), "lo1": round(line - s, 1),
-                     "hi1": round(line + s, 1), "hi2": round(line + 2 * s, 1),
-                     "a": round(a, 3), "b": round(b, 3), "n": n, "state": state(z, ratio)})
+        row = {"date": d, "close": round(y, 2), "close_date": close_dates[i], "rev_cr": round(rev[i], 3), "adr45": round(x, 3),
+               "adr10": round(quick[i], 3) if quick[i] is not None else None,
+               "ratio": round(ratio, 4) if ratio is not None else None,
+               "a": round(a, 3), "b": round(b, 3), "n": n, "method": method}
+        if method == "rupee":
+            line, z = fit_line, (y - fit_line) / s
+            row.update(line=round(line, 1), sd=round(s, 1), z=round(z, 3),
+                       lo2=round(line - 2 * s, 1), lo1=round(line - s, 1), hi1=round(line + s, 1), hi2=round(line + 2 * s, 1))
+        else:
+            st = lrs[i]
+            if st is None or fit_line <= 0 or st[1] <= 0:
+                continue
+            mu, sig = st
+            line, z = fit_line * math.exp(mu), (math.log(y / fit_line) - mu) / sig
+            row.update(line=round(line, 1), sd=None, mu=round(mu, 5), sigma=round(sig, 5), z=round(z, 3),
+                       lo2=round(line * math.exp(-2 * sig), 1), lo1=round(line * math.exp(-sig), 1),
+                       hi1=round(line * math.exp(sig), 1), hi2=round(line * math.exp(2 * sig), 1))
+        rv = rvs[i]
+        if rv is not None and rv[1] > 0:
+            mu, sig = rv
+            c = x * math.exp(mu)
+            row.update(rv_line=round(c, 1), rv_mult=round(math.exp(mu), 2), rv_z=round((math.log(y / x) - mu) / sig, 3),
+                       rv_lo2=round(c * math.exp(-2 * sig), 1), rv_lo1=round(c * math.exp(-sig), 1),
+                       rv_hi1=round(c * math.exp(sig), 1), rv_hi2=round(c * math.exp(2 * sig), 1))
+        row["state"] = state(row["z"], ratio)
+        rows.append(row)
     return rows
 
 
@@ -187,5 +252,7 @@ def summary(rows):
 
 
 def line_at(row, adr):
-    """Price the latest line implies at a given 45-day ADR (the input-output view)."""
-    return round(row["a"] + row["b"] * adr, 1)
+    """Price the latest line implies at a given 45-day ADR (the input-output view); under the ratio
+    method, the centre: the fitted line times exp(mean log ratio)."""
+    v = row["a"] + row["b"] * adr
+    return round(v * math.exp(row["mu"]) if row.get("method") == "ratio" else v, 1)
