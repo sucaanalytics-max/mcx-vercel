@@ -132,11 +132,13 @@ def history_point(row, pe_mean_default=PE_MEAN_DEFAULT, pe_sd_default=PE_SD_DEFA
     from the row's own P/E bands.
 
     Stored eps / fair_value_* depend on whoever wrote the row and with which
-    constants. Since mid-Oct 2026 an outside writer (20:27 UTC daily) has been
-    writing rows with the pre-29-Sep constants (252 days, Rs 527 Cr non-F&O),
-    so stored fair values sat ~2.6% above the snapshot on the same day, and the
-    chart stepped up ~3% where its rows began. Recomputing here removes both
-    steps; the P/E bands are kept per row, so the band history is unchanged."""
+    constants. From mid-Oct to 16 Nov 2026 an old Vercel deployment (20:27 UTC
+    weekdays) wrote rows with the pre-29-Sep constants (252 days, Rs 527 Cr
+    non-F&O), so stored fair values sat ~2.6% above the snapshot on the same
+    day, and the chart stepped up ~3% where its rows began. Its writes have
+    been refused since 17 Nov (anon is read-only), but recomputing here keeps
+    the history on one basis whoever wrote a row; the P/E bands are kept per
+    row, so the band history is unchanged."""
     ma45 = float(row["ma45_rev_cr"]) if row.get("ma45_rev_cr") else None
     price = float(row["close_price"]) if row.get("close_price") else None
     pe_mean = float(row.get("pe_mean_used") or pe_mean_default)

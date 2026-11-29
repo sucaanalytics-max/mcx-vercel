@@ -97,11 +97,9 @@ Scope: "verify and update all tabs and all data" (all 10 tabs, 16 endpoints,
       already makes tabs current before the IST workday; moving the 14:xx
       Vercel crons would only gain freshness at ~02:15 IST and would depend on
       the unidentified 20:27 valuation writer being reliable. Not worth it.
-- [ ] OPEN: who writes mcx_valuation at 20:27:10 UTC daily? Not Vercel (no
-      /api/cron hit at that minute), not launchd/crontab/system daemon, no
-      GitHub Actions, no duplicate Vercel project. Reliable ~16/18 days and the
-      14:00 UTC cron catches up when it misses. Candidates: Supabase pg_cron,
-      a Supabase Edge Function, or another machine. Harmless but unexplained.
+- [x] ~~OPEN: who writes mcx_valuation at 20:27:10 UTC daily?~~ Identified
+      29 Nov from Supabase edge logs: an old Vercel deployment outside this
+      repo's project, blocked since 17 Nov. See "20:27 UTC writer" at the end.
 
 ## Winter close (23:55 IST) — 2026-09-29
 - [x] **Timings verified from MCX circulars.** Non-agri close 23:55 while the
@@ -209,8 +207,9 @@ Dhan Pro data probe 29 Oct (`Docs/Dhan_Pro_Data_Opportunities.md`): token renewe
       20:27 UTC writer runs pre-29-Sep code (252 days, Rs 527 Cr non-F&O); its
       rows since ~7 Oct sat ~2.8% above the snapshot. daily_verify now
       recomputes valuation (recent) before models.
-- [ ] HUMAN: find and stop the 20:27 UTC mcx_valuation writer (an old checkout:
-      constants fingerprint 252 / 527). Likely the other Mac's launchd.
+- [x] ~~HUMAN: find and stop the 20:27 UTC mcx_valuation writer~~ Not a Mac:
+      an old Vercel deployment, refused since 17 Nov. Remaining step is under
+      "20:27 UTC writer" at the end.
 - [x] Hourly accuracy: entry lag 1, stale-opening trim, in-sample flag + caption.
 - [x] DECIDED 17 Nov (user: "you decide"): replaced from MCX's historical report.
       46 excel_calibrated rows: totals already within 0.01%, so only the
@@ -250,7 +249,66 @@ that launchd runs. JVB's MacBook is not the relay host: it only runs
       the old code until restarted. Restart it after the pull (install.sh does
       this), outside market hours.
 - [ ] `scripts/run_tests.sh -q`: all green.
-- [ ] While there: look for the 20:27 UTC (01:57 IST) `mcx_valuation` writer
-      running an old checkout (see "Phase 2", above). Check `crontab -l`,
-      `launchctl list | grep -i mcx`, and any second clone of the repo on that
-      laptop. JVB's MacBook was checked on 29 Nov and has no such writer.
+- [x] ~~Look for the 20:27 UTC `mcx_valuation` writer on this laptop.~~ Not
+      needed: it is a Vercel deployment, not a laptop (see "20:27 UTC writer"
+      below).
+
+---
+
+# ADR bands: M90 forward test (from 2026-11-29)
+
+From `docs/ADR_Bands_Followup_Results.md`, Addendum A (PR #63). The live page
+keeps ADR45 under the pre-registered rule; the 90-day ratio band (M90) is the
+leading candidate (out-of-sample error 0.1210 vs 0.1590 for M45, calibration
+0.145 vs 0.142). Switching now, after seeing those results, would be fitting to
+the sample.
+
+- [ ] **Forward window starts 1 Dec 2026.** Nothing to build: every variant is
+      point-in-time from stored rows, so the re-run scores the new days. Keep
+      `mcx_daily_revenue` and `mcx_share_price` clean for those days (no
+      rewrites without a note here), so the window stays genuinely unseen.
+- [ ] **End of Feb 2027 (~60 new sessions):** re-run
+      `research/adr_bands_windows.py` (and `adr_bands_followup.py`), and score
+      M45 vs M90 on the days from 1 Dec only. Switch `/signals/bands` to M90
+      (`lib/strategy_bands.WINDOW` and the page text) only if M90 still leads on
+      BOTH out-of-sample error and calibration over that window. Record the
+      result as Addendum B in the results doc either way.
+
+---
+
+# 20:27 UTC writer: identified (2026-11-29)
+
+Read-only check of Supabase edge logs (`avqwpebveqetwwzkmtux`) and
+`mcx_valuation.created_at`.
+
+**What it is.** A Vercel function in a deployment that is not this repo's
+production project. Its requests have the same TLS fingerprint
+(ja4 `t13d1815h1_5103eae14fdb_91f4699cda3e`), user agent (`Python-urllib/3.12`)
+and AWS us-east-1 (Ashburn) addresses as our own Vercel cron at 14:00 UTC, but
+authenticate with the **legacy anon JWT** (issued 18 Feb 2026) where ours
+uses the `sb_secret_…` key. It runs pre-29-Sep code (252 days, Rs 527 Cr).
+
+**What it does, weekdays (UTC):** reads valuation / revenue / share price,
+then POSTs `mcx_model_signals` ~20:01, `mcx_valuation` ~20:27,
+`mcx_commodity_signals` ~20:46 (13 POSTs). Key-less GETs at 19:55 and
+20:19–20:21 also 401 and may be a sibling deployment. No version of this
+repo's `vercel.json` schedules these jobs in the 20:00 UTC hour (before March
+they ran at 19:30–19:50 UTC); Hobby crons fire within their scheduled hour,
+so it is another project's cron config.
+
+**Status.** Its POSTs succeeded until 16 Nov (last 20:27:10 row: trading date
+2026-11-16) and overwrote all three tables nightly; daily_verify's 07:00
+recompute put them back. Since 17 Nov every POST gets **401 / PostgREST
+42501**: those tables now have only SELECT policies for anon. Since 18 Nov
+new valuation rows are created at ~01:31 UTC by daily_verify. Not pg_cron /
+pg_net (neither installed) and no Edge Function logs.
+
+- [ ] HUMAN: in the Vercel dashboard, check every team / account for a second
+      project with `/api/cron` crons (likely linked to an old branch or fork,
+      with the old `SUPABASE_ANON_KEY` env var); delete it or its crons.
+- [ ] Keep anon read-only on these tables: granting anon INSERT / UPDATE
+      would let this deployment write again.
+- [ ] Unrelated caller seen 27 Nov 21:33 UTC: AWS, `Python-urllib/3.12`,
+      **legacy service_role JWT**, reading `mcx_commodity_daily` and
+      `mcx_daily_revenue`. It only read, but that key can write anything. If
+      it is not recognised, find it and rotate the legacy service_role key.
