@@ -7,6 +7,7 @@ pass 2 downloads the entry/exit days of the ADR stress-test schedules
 
 Usage:
   python3 -I research/fetch_nse_fo_bhav.py OUT_DIR [SYMBOL]
+  python3 -I research/fetch_nse_fo_bhav.py OUT_DIR SYMBOL --days 2026-10-28,2026-10-29,...
 Needs OUT_DIR/nse_days.json first: a JSON list of NSE trading days (ISO dates), e.g. the
 index of yf.download("MCX.NS", start="2021-12-01", end=...).
 Writes OUT_DIR/<symbol>_bhav.csv (normalised rows) and OUT_DIR/schedule.json.
@@ -65,7 +66,7 @@ def parse(data: bytes, d: dt.date, symbol: str) -> list[dict]:
 
 def main() -> int:
     out_dir = Path(sys.argv[1]); out_dir.mkdir(parents=True, exist_ok=True)
-    symbol = sys.argv[2] if len(sys.argv) > 2 else "MCX"
+    symbol = sys.argv[2] if len(sys.argv) > 2 and not sys.argv[2].startswith("--") else "MCX"
     days = [dt.date.fromisoformat(x) for x in json.loads((out_dir / "nse_days.json").read_text())]
     store = out_dir / f"{symbol.lower()}_bhav.csv"
     have = set()
@@ -88,6 +89,12 @@ def main() -> int:
         have.add(d.isoformat())
         print(f"{d} rows={len(rows)}", flush=True)
         time.sleep(0.7)
+
+    if "--days" in sys.argv:  # extra days only (e.g. spread-model calibration days); schedule untouched
+        for x in sys.argv[sys.argv.index("--days") + 1].split(","):
+            grab(dt.date.fromisoformat(x))
+        print(f"DONE extra days missing={missing}", flush=True)
+        return 0
 
     # pass 1: first trading day of each month -> expiries
     firsts = {}

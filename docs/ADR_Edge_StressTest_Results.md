@@ -68,6 +68,8 @@ Same 56 NSE bhavcopy series and costs (refetched 20 Nov, with `nse_days.json` ta
 
 Criterion 4 still holds by the letter, with no significance (as before), but the verdict already fails on criterion 1.
 
+Spread sensitivity (29 Nov 2026, [ADR_PartC_SpreadModel_Sensitivity.md](ADR_PartC_SpreadModel_Sensitivity.md)): re-priced with per-leg half-spreads from live Dhan quotes, by moneyness and days to expiry, and optionally scaled up for thinner older years. Every option mean rises, and the always-bull benchmark rises by about as much. The same two cells pass criterion 4, and none reaches t 2 (best B·S3·R2 +17.1%, t 1.71).
+
 The post-hoc bullish filter on Schedule B (signal > 0 → bullish trade, otherwise flat), which v1 paper trading uses, weakens:
 
 | Structure | Signal > 0 (taken), 28 Oct → PIT | Signal ≤ 0 (skipped), 28 Oct → PIT | Always bullish |

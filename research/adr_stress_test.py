@@ -3,6 +3,9 @@
 
 Parts: B = walk-forward on the stock, E = feature screen of other MCX data,
 C = option pricing from NSE bhavcopy (needs research/fetch_nse_fo_bhav.py output).
+Part C also prices a per-leg spread model from live Dhan quotes, with and without liquidity scaling
+(h = 'model' / 'model_liq'; docs/ADR_PartC_SpreadModel_Sensitivity.md). It needs the calibration days:
+  fetch_nse_fo_bhav.py BHAV_DIR MCX --days <LIQ_REF_DAYS>
 
 Run:
   scripts/mcx_uv.sh --extra research \
@@ -262,6 +265,35 @@ HALF_SPREADS = (0.0, 0.01, 0.025, 0.05, 0.10)
 SPLIT_DATE = "2026-01-02"  # MCX 1:5 split; bhavcopy prices switch units on this day
 
 
+# Spread model (docs/ADR_PartC_SpreadModel_Sensitivity.md, pre-registered 29 Nov 2026): median live
+# Dhan half-spreads, near-month, OTM side, by moneyness bucket and NSE trading days to expiry
+# (tasks/option_quote_history.md, from data/options_paper/spreads.csv, 28 Oct - 20 Nov 2026).
+SPREAD_MODELS = ("model", "model_liq")
+SPREAD_BUCKET_MID = (0.0075, 0.025, 0.05, 0.0825)  # midpoints of <1.5%, 1.5-3.5%, 3.5-6.5%, 6.5-10%
+SPREAD_ENTRY = (0.0037, 0.0037, 0.0044, 0.0056)    # 5+ trading days to expiry
+SPREAD_EXIT = (0.0088, 0.0087, 0.0129, 0.0254)     # 1-4 trading days to expiry
+LIQ_REF_EXPIRY = "2026-11-23"
+LIQ_REF_DAYS = ("2026-10-28", "2026-10-29", "2026-10-30", "2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05",
+                "2026-11-06", "2026-11-09", "2026-11-11", "2026-11-12", "2026-11-17", "2026-11-18", "2026-11-19",
+                "2026-11-20")
+LIQ_FLOOR, LIQ_CAP = 1.0, 4.0
+
+
+def model_half_spread(strike, opt, fut, dte):
+    """Half-spread for one leg: ITM -> ATM value; OTM -> linear in OTM distance between bucket
+    midpoints, flat outside them; dte >= 5 entry row, 1-4 exit row."""
+    assert dte >= 1, "expiry day is never traded"
+    row = SPREAD_ENTRY if dte >= 5 else SPREAD_EXIT
+    m = strike / fut - 1
+    otm = (opt == "CE" and m > 0) or (opt == "PE" and m < 0)
+    d = abs(m) if otm else 0.0
+    return float(np.interp(d, SPREAD_BUCKET_MID, row))
+
+
+def liq_factor(ref, series):
+    return float(min(LIQ_CAP, max(LIQ_FLOOR, math.sqrt(ref / series)))) if series > 0 else LIQ_CAP
+
+
 def leg_cost(price, qty_sign, lot, h, opening):
     """Per-share cost of one leg trade. qty_sign +1 buy / -1 sell."""
     slip = max(price * h, TICK) if h > 0 else 0.0
@@ -273,6 +305,18 @@ def part_c(bhav_dir: Path):
     for col in ("strike", "close", "settle", "contracts", "lot"):
         bh[col] = pd.to_numeric(bh[col], errors="coerce")
     sched = json.loads((bhav_dir / "schedule.json").read_text())
+    nse_days = json.loads((bhav_dir / "nse_days.json").read_text())
+    nse_pos = {d: i for i, d in enumerate(nse_days)}
+    near_opt = bh[bh["inst"] == "OPTSTK"].groupby(["date", "expiry"])["contracts"].sum()
+
+    def near_contracts(days, exp):
+        v = [float(near_opt.get((d, exp), np.nan)) for d in days]
+        v = [x for x in v if not math.isnan(x)]
+        return float(np.median(v)) if v else None
+
+    liq_ref = near_contracts(LIQ_REF_DAYS, LIQ_REF_EXPIRY)
+    assert liq_ref, "fetch the calibration days first: fetch_nse_fo_bhav.py OUT MCX --days " + ",".join(LIQ_REF_DAYS)
+    liq_rows, spread_legs = [], []
     rev = revenue()
     sig = adr_trend(rev, *PRIMARY)
     sig_dates = sig.dropna().index
@@ -310,6 +354,10 @@ def part_c(bhav_dir: Path):
             F1, _ = quote(exit_, "FUTSTK", exp)
             if not F0 or not F1:
                 continue
+            dte0, dte1 = nse_pos[exp] - nse_pos[entry], nse_pos[exp] - nse_pos[exit_]
+            L_series = near_contracts((s["entry_A"], s["entry_B"], s["exit"]), exp)
+            fac = liq_factor(liq_ref, L_series)
+            liq_rows.append({"sched": sch, "expiry": exp, "contracts": L_series, "factor": fac})
             lots = bh[(bh["date"] == entry) & (bh["expiry"] == exp)]["lot"].dropna()
             lot = float(lots.iloc[0]) if len(lots) else DEFAULT_LOT
             strikes = np.array(sorted(bh[(bh["date"] == entry) & (bh["inst"] == "OPTSTK") & (bh["expiry"] == exp)]["strike"].unique()))
@@ -340,13 +388,24 @@ def part_c(bhav_dir: Path):
                     risk = net_entry if name in ("S1", "S2") else (width - (-net_entry))
                     if risk is None or risk <= 0:
                         continue
-                    for h in HALF_SPREADS:
-                        cost = sum(leg_cost(q0[i][0], qty, lot, h, True) + leg_cost(q1[i][0], -qty, lot, h, False)
+                    hm0 = [model_half_spread(k, o, F0, dte0) for k, o, _ in L]
+                    hm1 = [model_half_spread(k, o, F1, dte1) for k, o, _ in L]
+                    for i, (k, o, _) in enumerate(L):
+                        spread_legs.append({"sched": sch, "struct": name, "year": entry[:4], "entry_h": hm0[i],
+                                            "exit_h": hm1[i], "factor": fac,
+                                            "exit_otm_gt10": bool((o == "CE" and k / F1 - 1 > .10) or (o == "PE" and k / F1 - 1 < -.10))})
+                    for h in HALF_SPREADS + SPREAD_MODELS:
+                        if h in SPREAD_MODELS:
+                            f = fac if h == "model_liq" else 1.0
+                            h0, h1 = [x * f for x in hm0], [x * f for x in hm1]
+                        else:
+                            h0 = h1 = [h] * len(L)
+                        cost = sum(leg_cost(q0[i][0], qty, lot, h0[i], True) + leg_cost(q1[i][0], -qty, lot, h1[i], False)
                                    for i, (_, _, qty) in enumerate(L))
                         trades.append({"sched": sch, "expiry": exp, "entry": entry, "struct": name, "dir": direction,
                                        "sig": raw, "z": z, "h": h, "ret": (gross - cost) / risk, "stale": stale})
                 # S0 futures
-                for h in HALF_SPREADS:
+                for h in HALF_SPREADS + SPREAD_MODELS:
                     cost = F0 * FUT_TXN * (1 + GST) + F1 * FUT_TXN * (1 + GST) + (F1 if direction > 0 else F0) * FUT_STT_SELL + 2 * BROKERAGE / lot
                     trades.append({"sched": sch, "expiry": exp, "entry": entry, "struct": "S0", "dir": direction,
                                    "sig": raw, "z": z, "h": h, "ret": (direction * (F1 - F0) - cost) / F0, "stale": False})
@@ -364,15 +423,20 @@ def part_c(bhav_dir: Path):
     for sch in ("A", "B"):
         for st in ("S0", "S1", "S2", "S3"):
             base_rows = T[(T["sched"] == sch) & (T["struct"] == st)]
-            for h in HALF_SPREADS:
-                b = base_rows[base_rows["h"] == h]
+            for h in HALF_SPREADS + SPREAD_MODELS:
+                b = base_rows[base_rows["h"].astype(str) == str(h)]
                 r1 = b[np.sign(b["sig"]) == b["dir"]]
                 r2 = r1[r1["z"].abs() >= 0.5]
                 bench = b[b["dir"] == 1]
                 key = f"{sch}|{st}|h={h}"
                 out[key] = {"R1": summarise(r1), "R2": summarise(r2), "bench_always_bull": summarise(bench),
-                            "R1_bull": summarise(r1[r1["dir"] == 1]), "R1_bear": summarise(r1[r1["dir"] == -1])}
-                if h == 0.025:
+                            "R1_bull": summarise(r1[r1["dir"] == 1]), "R1_bear": summarise(r1[r1["dir"] == -1]),
+                            "R2_bear": summarise(r2[r2["dir"] == -1])}
+                # post-hoc bullish filter (Schedule B in the Results doc): signal > 0 -> bull, else flat
+                bull = b[b["dir"] == 1]
+                out[key]["bull_sig_pos"] = summarise(bull[bull["sig"] > 0])
+                out[key]["bull_sig_nonpos"] = summarise(bull[bull["sig"] <= 0])
+                if h in (0.025,) + SPREAD_MODELS:
                     out[key]["R1_by_year"] = r1.groupby(r1["entry"].str[:4])["ret"].mean().round(3).to_dict()
             # breakeven half-spread for R1 and R2 (linear interpolation on the grid)
             for rule in ("R1", "R2"):
@@ -388,6 +452,21 @@ def part_c(bhav_dir: Path):
                 elif be is None:
                     be = f">{xs[-1]}"
                 out[f"{sch}|{st}|breakeven_{rule}"] = be
+    LQ = pd.DataFrame(liq_rows).drop_duplicates(["sched", "expiry"])
+    LQ.to_csv(bhav_dir / "liquidity_factors.csv", index=False)
+    SL = pd.DataFrame(spread_legs)
+    out["spread_model"] = {
+        "liq_ref_contracts": liq_ref,
+        "liq_by_year": LQ[LQ["sched"] == "B"].assign(year=LQ["expiry"].str[:4]).groupby("year")
+                         .agg(series=("factor", "size"), median_contracts=("contracts", "median"),
+                              median_factor=("factor", "median"), max_factor=("factor", "max")).round(2).to_dict("index"),
+        "mean_leg_half_spread": SL.groupby(["sched", "struct"]).agg(
+            entry=("entry_h", "mean"), exit=("exit_h", "mean"),
+            entry_liq=("entry_h", lambda x: float((x * SL.loc[x.index, "factor"]).mean())),
+            exit_liq=("exit_h", lambda x: float((x * SL.loc[x.index, "factor"]).mean()))).round(4)
+            .reset_index().to_dict("records"),
+        "legs": int(len(SL)), "exit_legs_otm_gt10pct": int(SL["exit_otm_gt10"].sum()),
+    }
     return out
 
 
