@@ -24,6 +24,7 @@ except ImportError:
     MCX_SPECIAL_SESSIONS = {}
 
 from lib.supabase import fetch_all, upsert_batches  # one REST client (Phase 3)
+from lib.share_price import yf_price_rows  # yfinance rows + stale-row guard
 
 import os
 
@@ -150,22 +151,11 @@ def _refresh_recent_prices(log):
         if df is None or df.empty:
             log.append("Price refresh: yfinance returned no data")
             return
-        rows = []
-        for idx, row in df.iterrows():
-            d = idx.strftime("%Y-%m-%d") if hasattr(idx, 'strftime') else str(idx)[:10]
-            close_val = float(row["Close"].iloc[0]) if hasattr(row["Close"], 'iloc') else float(row["Close"])
-            if close_val < 500 or close_val > 20000:
-                continue
-            open_val = float(row["Open"].iloc[0]) if hasattr(row["Open"], 'iloc') else float(row["Open"])
-            high_val = float(row["High"].iloc[0]) if hasattr(row["High"], 'iloc') else float(row["High"])
-            low_val = float(row["Low"].iloc[0]) if hasattr(row["Low"], 'iloc') else float(row["Low"])
-            adj_val = float(row["Adj Close"].iloc[0]) if hasattr(row["Adj Close"], 'iloc') else float(row["Adj Close"])
-            vol_val = int(row["Volume"].iloc[0]) if hasattr(row["Volume"], 'iloc') else int(row["Volume"])
-            rows.append({
-                "trading_date": d, "open": round(open_val, 2), "high": round(high_val, 2),
-                "low": round(low_val, 2), "close": round(close_val, 2),
-                "adj_close": round(adj_val, 2), "volume": vol_val, "source": "yfinance",
-            })
+        # Shared with scripts/price_refresh.py: bounds + the stale-row guard
+        # (this upsert would otherwise overwrite a good stored row).
+        rows, skipped = yf_price_rows(df)
+        for msg in skipped:
+            log.append(f"Price refresh: {msg}")
         if rows:
             errors = upsert_batches("mcx_share_price", rows)
             log.append(f"Price refresh: {len(rows)} days upserted" + (f" ({len(errors)} errors)" if errors else ""))

@@ -14,12 +14,10 @@ from datetime import datetime, timedelta
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from lib.calendar import now_ist  # noqa: E402  (naive IST wall clock)
 from lib.supabase import get_rows, post_rows, patch_rows  # noqa: E402
+# Row building, price bounds and the stale-row guard (shared with the cron).
+from lib.share_price import yf_price_rows  # noqa: E402
 TICKER = "MCX.NS"
 TABLE = "mcx_share_price"
-
-# Sanity bounds for MCX Ltd share price (INR)
-PRICE_MIN = 500   # MCX dipped to ~904 in Mar 2025
-PRICE_MAX = 20000
 
 
 # ── Supabase helpers ────────────────────────────────────────────────────────
@@ -65,31 +63,10 @@ def fetch_prices(start_date, end_date, max_retries=3):
                 time.sleep(3 * (attempt + 1))
                 continue
 
-            results = []
-            for idx, row in df.iterrows():
-                date_str = idx.strftime("%Y-%m-%d") if hasattr(idx, 'strftime') else str(idx)[:10]
-                close_val = float(row["Close"].iloc[0]) if hasattr(row["Close"], 'iloc') else float(row["Close"])
-                open_val = float(row["Open"].iloc[0]) if hasattr(row["Open"], 'iloc') else float(row["Open"])
-                high_val = float(row["High"].iloc[0]) if hasattr(row["High"], 'iloc') else float(row["High"])
-                low_val = float(row["Low"].iloc[0]) if hasattr(row["Low"], 'iloc') else float(row["Low"])
-                adj_val = float(row["Adj Close"].iloc[0]) if hasattr(row["Adj Close"], 'iloc') else float(row["Adj Close"])
-                vol_val = int(row["Volume"].iloc[0]) if hasattr(row["Volume"], 'iloc') else int(row["Volume"])
-
-                # Sanity check
-                if close_val < PRICE_MIN or close_val > PRICE_MAX:
-                    print(f"  ⚠ {date_str}: close ₹{close_val:.2f} outside bounds — skipped")
-                    continue
-
-                results.append({
-                    "trading_date": date_str,
-                    "open": round(open_val, 2),
-                    "high": round(high_val, 2),
-                    "low": round(low_val, 2),
-                    "close": round(close_val, 2),
-                    "adj_close": round(adj_val, 2),
-                    "volume": vol_val,
-                    "source": "yfinance",
-                })
+            # Shared with the valuation cron: bounds + the stale-row guard.
+            results, skipped = yf_price_rows(df)
+            for msg in skipped:
+                print(f"  ⚠ {msg}")
             return results
 
         except Exception as e:
