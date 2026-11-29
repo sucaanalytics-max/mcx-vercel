@@ -37,7 +37,7 @@ try:
 except ImportError:                             # older lib: no special sessions
     has_session, MCX_SPECIAL_SESSIONS = is_trading_day, {}
 
-# ── Relay EOD reconciliation ──────────────────────────────────────────────────────────────────
+# ── Relay EOD reconciliation ─────────────────────────────────────────────────
 # A relay EOD row is the market-watch cumulative taken just after the close;
 # MCX's historical detailed report is the exchange's own full-day figure. On
 # summer days they agree to within 1% (101 relay days, Mar–Sep 2026: median
