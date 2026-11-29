@@ -196,6 +196,15 @@ const c15 = M.calcLine(mcxLine, 15);
 check('calculator: MCX at ₹15 Cr', [Math.round(c15.line), Math.round(c15.buyWatch), Math.round(c15.trim)], [3920, 3224, 4616]);
 check('calculator: empty, zero and negative refused', [M.calcLine(mcxLine, '').error, M.calcLine(mcxLine, 0).error, M.calcLine(mcxLine, -3).error].every(e => /above ₹0/.test(e)), true);
 check('calculator: implausibly large refused', /within 5×/.test(M.calcLine(mcxLine, 100).error), true);
+const mcxRatio = { a: -384.0, b: 286.9, mu: 0.02, sigma: 0.13, sd: null, adr45: 12.96, method: 'ratio' };
+const r15 = M.calcLine(mcxRatio, 15);
+check('calculator, ratio bands: centre × e^(±2σ) at ₹15 Cr', [Math.round(r15.line), Math.round(r15.buyWatch), Math.round(r15.trim)], [3999, 3083, 5186]);
+check('calculator, ratio bands: a line below ₹0 is refused', /below ₹0/.test(M.calcLine(mcxRatio, 1).error), true);
+check('band note, rupee', M.bandMethodText(mcxLine), 'bands at ±1 and ±2 SD of ₹348');
+check('band note, ratio: asymmetric % either side', M.bandMethodText(mcxRatio), 'bands on actual ÷ line: ±1 SD is −12% / +14%, ±2 SD −23% / +30%');
+check('views: line uses the state fields, ratio the rv_ fields and no states',
+  [M.BAND_VIEWS.line.line, M.BAND_VIEWS.line.states, M.BAND_VIEWS.ratio.line, M.BAND_VIEWS.ratio.z, M.BAND_VIEWS.ratio.states], ['line', true, 'rv_line', 'rv_z', false]);
+check('views: ratio view keeps only rows that have it', M.viewRows([{ line: 1 }, { line: 2, rv_line: 3 }, { line: 4, rv_line: null }], 'ratio').length, 1);
 check('count line', M.bandCount([{ available: true, today: mcxT }, { available: true, today: bseT }, { available: true, today: angT }, { available: false }]),
   '3 stocks · 0 buy flags · 1 exit flag');
 check('count line singular', M.bandCount([{ available: true, today: { ...bseT, state: 'TURNING UP' } }]), '1 stock · 1 buy flag · 0 exit flags');
