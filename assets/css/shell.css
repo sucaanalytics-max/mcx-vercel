@@ -175,6 +175,16 @@ html { scroll-padding-top: 76px; }
   .toast { bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
   html { scroll-padding-top: 108px; }
 }
-@media (max-width: 479px) {
+/* The app bar's right block (status, "data through", two 36 px buttons) does not
+   shrink, so below 1024 px the brand gives way: "data through" goes first, then
+   "Monitor", and in the last resort the brand truncates. Nothing in the bar may
+   push the page past the viewport. */
+@media (max-width: 1023px) {
+  .appbar-brand { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+}
+@media (max-width: 599px) {
   .appbar-meta { display: none; }
+}
+@media (max-width: 429px) {
+  .appbar-brand-tail { display: none; }
 }
