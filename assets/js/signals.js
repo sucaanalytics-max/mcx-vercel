@@ -279,24 +279,26 @@
                  'IN BAND': ['', '■', 'In band'], 'AT UPPER': ['caution', '!', 'At upper band'],
                  'TURNING DOWN': ['caution', '▼', 'Turning down'], 'NO DATA': ['none', '', 'No data'] };
 
-  // Headline and deck for the bands page from the stocks the API could compute
-  function bandLede(stocks) {
-    const ok = (stocks || []).filter(s => s.available && s.today);
-    if (!ok.length) return { head: 'No stock could be computed.', deck: '' };
-    const flagged = ok.filter(s => s.today.state === 'TURNING UP' || s.today.state === 'AT LOWER');
-    const z = s => `${s.today.z >= 0 ? '+' : '−'}${num(Math.abs(s.today.z), 1)} SD`;
-    const where = s => `${s.name} ${s.today.z >= 0 ? 'above' : 'below'} its line (${z(s)})`;
+  const sdTxt = v => `${v >= 0 ? '+' : '−'}${num(Math.abs(v), 2)}`;
+  const pctTxt = v => `${v >= 0 ? '+' : '−'}${num(Math.abs(v * 100), 1)}%`;
+  const okStocks = stocks => (stocks || []).filter(s => s.available && s.today);
+  const isBuy = st => st === 'TURNING UP' || st === 'AT LOWER';
+  const isExit = st => st === 'TURNING DOWN' || st === 'AT UPPER';
+
+  // Header: kicker, a one-line headline (the table carries the numbers), and the date + band-method line
+  function bandHead(stocks) {
+    const ok = okStocks(stocks);
+    if (!ok.length) return { kicker: 'ADR bands', head: 'No stock could be computed.', deck: '' };
+    const flagged = ok.filter(s => isBuy(s.today.state)), exits = ok.filter(s => isExit(s.today.state));
     // Exit flags (trim longs, not shorts): the verdict found below-average returns follow these
-    const exits = ok.filter(s => s.today.state === 'TURNING DOWN' || s.today.state === 'AT UPPER');
     const exitTxt = exits.length ? ` Exit flag: ${exits.map(s => `${s.name} (${label(BAND, s.today.state).toLowerCase()})`).join(', ')}.` : '';
+    const all = ok.length === 1 ? `${ok[0].name} is` : `${ok.length === 2 ? 'both stocks' : ok.length === 3 ? 'all three stocks' : `all ${ok.length} stocks`} are`;
     const head = flagged.length
       ? `${flagged.map(s => s.name).join(' and ')} ${flagged.length === 1 ? 'is' : 'are'} flagged: ${flagged.map(s => label(BAND, s.today.state).toLowerCase()).join(', ')}.${exitTxt}`
-      : exits.length ? `No buy flag today.${exitTxt}` : `No buy flag today: ${ok.map(where).join('; ')}.`;
-    const parts = ok.map(s => {
-      const t = s.today, trend = t.ratio > 1 ? 'above' : 'below';
-      return `${s.name}: ₹${num(t.close, 0)} against a line of ₹${num(t.line, 0)}; the 10-day revenue average is ${trend} the 45-day (${num(t.ratio, 2)}×).`;
-    });
-    return { head, deck: parts.join(' ') };
+      : exits.length ? `No buy flag today.${exitTxt}` : `No buy or exit flag today: ${all} in band.`;
+    const ratio = ok.filter(s => (s.method || s.today.method) === 'ratio').map(s => s.name);
+    const how = ratio.length ? `${ratio.join(' and ')} bands on actual ÷ line` : 'bands in ₹';
+    return { kicker: 'ADR bands', head, deck: [bandThrough(stocks), how].filter(Boolean).join(' · ') };
   }
 
   // What it would take to turn up: price below line − 1 SD, with the 10-day above the 45-day
@@ -306,13 +308,6 @@
     if (needPx && needTrend) return `Needs the price below ₹${num(px, 0)} and the 10-day revenue average back above the 45-day.`;
     if (needPx) return `Needs the price below ₹${num(px, 0)} (${num((1 - px / t.close) * 100, 1)}% lower).`;
     return 'Needs the 10-day revenue average back above the 45-day.';
-  }
-
-  // The card's "what flips it" line: exit flags read as an action, the rest as the turn-up condition
-  function flipText(t) {
-    if (t.state === 'TURNING DOWN' || t.state === 'AT UPPER') return 'Exit flag: trim longs, don’t short.';
-    if (t.state === 'AT LOWER') return `Buy-watch. ${turnUpText(t)}`;
-    return turnUpText(t);
   }
 
   // Band gauge: z clamped to −3…+3 SD, mapped across the gauge width
@@ -362,20 +357,11 @@
   // Rows a view can draw (the ratio view needs MIN_OBS days of its own history)
   const viewRows = (rows, view) => rows.filter(r => r[BAND_VIEWS[view].line] !== undefined && r[BAND_VIEWS[view].line] !== null);
 
-  // The count line under the headline
-  function bandCount(stocks) {
-    const ok = (stocks || []).filter(s => s.available && s.today);
-    const buy = ok.filter(s => s.today.state === 'TURNING UP' || s.today.state === 'AT LOWER').length;
-    const exit = ok.filter(s => s.today.state === 'TURNING DOWN' || s.today.state === 'AT UPPER').length;
-    const pl = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-    return `${pl(ok.length, 'stock')} · ${pl(buy, 'buy flag')} · ${pl(exit, 'exit flag')}`;
-  }
-
   // "data through …" for the kicker. The stocks' latest rows can differ (Angel One's MTF revenue
   // lands a day after its other segments; NSE holidays), so name each stock's date when they do.
   const nbsp = s => s.replace(/ /g, ' ');     // keep "24 Nov" on one line on a phone
   function bandThrough(stocks) {
-    const ok = (stocks || []).filter(s => s.available && s.today);
+    const ok = okStocks(stocks);
     if (!ok.length) return '';
     const dates = ok.map(s => s.today.date);
     if (dates.every(d => d === dates[0])) return `data through ${nbsp(fmt.day(dates[0]))}`;
@@ -388,10 +374,88 @@
     return t.close_date && t.close_date !== t.date ? `${d} (price ${nbsp(fmt.dayMonth(t.close_date))})` : d;
   }
 
+
+  // Snapshot table row for one stock, formatted. A turn-up hint shows when the 10-day is above the
+  // 45-day, or the price is within 0.5 SD of −1 SD (the turn-up trigger), and the stock is not already turning up.
+  function snapRow(s) {
+    if (!s.available || !s.today) return { name: s.name, available: false, state: 'NO DATA', reason: s.reason || 'Not available' };
+    const t = s.today, ratioBands = (s.method || t.method) === 'ratio';
+    const near = t.ratio > 1 || Math.abs(t.z + 1) <= 0.5, tu = turnUpText(t);
+    return { name: s.name, available: true, state: t.state, close: `₹${num(t.close, 0)}`, date: bandDateText(t), line: `₹${num(t.line, 0)}`,
+             gap: pctTxt(t.close / t.line - 1), z: sdTxt(t.z), zWeek: sdTxt(t.z_week), zVal: t.z, zWeekVal: t.z_week,
+             trend: `${t.ratio > 1 ? '↑' : '↓'} ${num(t.ratio, 2)}×`, buyWatch: `₹${num(t.lo2, 0)}`, trim: `₹${num(t.hi2, 0)}`,
+             method: ratioBands ? 'ratio' : '₹', methodNote: bandMethodText(t),
+             hint: t.state !== 'TURNING UP' && near ? `Turning up ${tu[0].toLowerCase()}${tu.slice(1)}` : '' };
+  }
+
+  // Sensitivity: the latest line and ±2 SD bands at 0.8 / 1.0 / 1.2 / 1.4 × today's 45-day revenue
+  // (the steps /api/models' line_at uses), each through calcLine, as the old calculator did
+  const SENS_STEPS = [0.8, 1, 1.2, 1.4];
+  const sensRows = t => SENS_STEPS.map(k => ({ k, adr: t.adr45 * k, ...calcLine(t, t.adr45 * k) }));
+
+  // Signals table: one row per rule. Flags (lib/strategy_bands FLAG_TESTS) come from the API's
+  // full-history `flags`; the revenue-trend row is read from the history in range.
+  const RET_H = 20;
+  const SIGNAL_RULES = [
+    { key: 'turning_up', state: 'TURNING UP', name: 'Turning up', rule: 'ADR10 > ADR45 and z ≤ −1', action: 'Long, small size',
+      verdict: 'Turning up', status: s => (s.name === 'MCX' ? 'Not proven' : 'Live') },
+    { key: 'lower_band', state: 'AT LOWER', name: 'At lower band', rule: 'z ≤ −2', action: 'Buy-watch', verdict: 'Trade at ±2 SD', status: () => 'Not proven' },
+    { key: 'upper_band', state: 'AT UPPER', name: 'At upper band', rule: 'z ≥ +2', action: 'Trim longs, not short',
+      verdict: 'Turning down / top of the band', status: () => 'Exit only' },
+    { key: 'turning_down', state: 'TURNING DOWN', name: 'Turning down', rule: 'ADR10 < ADR45 and z ≥ +1', action: 'Trim longs, not short',
+      verdict: 'Turning down / top of the band', status: () => 'Exit only' },
+    { key: 'trend', state: null, name: 'Revenue trend alone', rule: 'ADR10 > ADR45', action: 'Long',
+      verdict: 'Revenue trend (10d > 45d), long only', status: s => (s.name === 'MCX' ? 'Live' : 'Not proven') },
+  ];
+  const agoTxt = n => (n === 0 ? 'today' : `${num(n)} session${n === 1 ? '' : 's'} ago`);
+  // A date, with the year when it is not the reference date's year
+  const dateIn = (iso, ref) => nbsp(fmt.dayMonth(iso) + (String(iso).slice(0, 4) !== String(ref).slice(0, 4) ? ' ' + String(iso).slice(0, 4) : ''));
+  // Close to close over the next RET_H rows from history (as lib/strategy_bands.episodes): null if the
+  // date is outside the range, 'open' until RET_H rows have passed
+  function retAfter(hist, date) {
+    const i = hist.findIndex(r => r.date === date);
+    if (i < 0) return null;
+    const j = i + RET_H;
+    return j < hist.length ? Math.round((hist[j].close / hist[i].close - 1) * 1e4) / 1e4 : 'open';
+  }
+  function signalRows(s, verdict) {
+    const t = s.today, hist = s.history || [], flags = s.flags || {}, eps = s.episodes || [];
+    const tested = name => {
+      const v = ((verdict || {}).rules || []).find(r => r.rule === name);
+      return v ? { verdict: v.verdict, detail: v.detail.split(';')[0] } : { verdict: '—', detail: '' };
+    };
+    return SIGNAL_RULES.map(R => {
+      let active, last;
+      if (R.key === 'trend') {
+        const on = r => r.ratio !== null && r.ratio !== undefined && r.ratio > 1;
+        let i = hist.length - 1;
+        while (i >= 0 && !on(hist[i])) i--;            // the latest day it was on
+        while (i > 0 && on(hist[i - 1])) i--;          // back to the start of that run
+        active = hist.length ? on(hist[hist.length - 1]) : t.ratio > 1;
+        if (i < 0) last = { when: 'Not in range', ago: '', ret: null };
+        else if (i === 0 && on(hist[0])) last = { when: `Before ${dateIn(hist[0].date, t.date)}`, ago: 'on through the range', ret: null };
+        else last = { when: dateIn(hist[i].date, t.date), ago: agoTxt(hist.length - 1 - i), ret: retAfter(hist, hist[i].date) };
+      } else {
+        const f = flags[R.key];
+        active = !!(f && f.active);
+        if (!f) last = { when: 'Never', ago: '', ret: null };
+        else {
+          const ep = eps.find(e => e.flag === R.key && e.date === f.date);
+          last = { when: dateIn(f.date, t.date), ago: agoTxt(f.sessions_ago), ret: ep ? (ep.ret === null ? 'open' : ep.ret) : retAfter(hist, f.date) };
+        }
+      }
+      const ret = last.ret === null ? '' : last.ret === 'open' ? `${RET_H}-day return open` : `${RET_H}-day return ${pctTxt(last.ret)}`;
+      return { key: R.key, state: R.state, name: R.name, rule: R.rule, action: R.action, today: active ? 'Active' : '—',
+               last: [last.when, last.ago].filter(Boolean).join(' · '), ret, retUp: typeof last.ret === 'number' ? last.ret >= 0 : null,
+               tested: tested(R.verdict), status: R.status(s) };
+    });
+  }
+
   MCX.signalsModel = { HOT, COLD, W, streak, cushion, changes, momLede, overlayText, forward, contributions, ensLede, ecmText, pill,
                        MOM_RULES_FIXED, afterRules, inStudy, tradeBacktest, momCaveat,
-                       COMPOSITE, REGIME, OVERLAY, ECM, ACTIVITY, optLede, legsText, trackRows, BOOK, BAND, bandLede, turnUpText,
-                       flipText, gaugeX, stateRuns, calcLine, bandMethodText, BAND_VIEWS, viewRows, bandCount, bandThrough, bandDateText };
+                       COMPOSITE, REGIME, OVERLAY, ECM, ACTIVITY, optLede, legsText, trackRows, BOOK, BAND, bandHead, turnUpText,
+                       gaugeX, stateRuns, calcLine, bandMethodText, BAND_VIEWS, viewRows, bandThrough, bandDateText,
+                       snapRow, sensRows, signalRows, SIGNAL_RULES };
   if (window.MCX_TEST) return;
 
   // ════════════════════════════════════════════════════════════════════════
@@ -930,16 +994,13 @@
 
   // ════════════════════════════════════════════════════════════════════════
   //  ADR bands (/api/models?view=bands; lib/strategy_bands.py)
-  //  Action cards per stock, then one focus chart with a state ribbon, a revenue-in
-  //  calculator and the recent flags for the selected stock.
+  //  A snapshot table (one row per stock; a row selects the chart), one focus chart with a
+  //  sensitivity strip under it, and the signals table for the selected stock.
   // ════════════════════════════════════════════════════════════════════════
-  const BD = { data: null, err: null, width: 0, sel: null, calc: {}, view: null };
+  const BD = { data: null, err: null, width: 0, sel: null, view: null };
   const bdView = () => BD.view || (MCX.storage.get('mcx.bands.view') === 'ratio' ? 'ratio' : 'line');
   const BAND_RANGES = ['Q', '1Y', '2Y', 'Max'];
   const bdUrl = () => '/api/models?view=bands&range=' + (rangeState.bands || '1Y');
-  const sdTxt = v => `${v >= 0 ? '+' : '−'}${num(Math.abs(v), 2)}`;
-  const pctTxt = v => `${v >= 0 ? '+' : '−'}${num(Math.abs(v * 100), 1)}%`;
-  const FLAG_STATE = { turning_up: 'TURNING UP', lower_band: 'AT LOWER', upper_band: 'AT UPPER', turning_down: 'TURNING DOWN' };
   const bdOk = () => (BD.data ? BD.data.stocks.filter(s => s.available && s.today) : []);
 
   function loadBands() {
@@ -957,9 +1018,10 @@
     return ok.find(s => s.name === want) || flagged || ok[0];
   }
   function bdSelect(name) {
+    if (!bdOk().some(s => s.name === name)) return;
     BD.sel = name;
     MCX.storage.set('mcx.bands.stock', name);
-    renderBandCards(BD.data);
+    renderBandSnap(BD.data);
     renderBandFocus();
   }
 
@@ -968,69 +1030,74 @@
     if (BD.err || !d) {
       $('bdHead').textContent = 'The ADR bands could not be loaded.';
       $('bdDeck').textContent = '';
-      MCX.ui.error($('bdCards'), 'Could not load the ADR bands: ' + (BD.err || 'no data'), loadBands);
+      MCX.ui.error($('bdSnap'), 'Could not load the ADR bands: ' + (BD.err || 'no data'), loadBands);
       return;
     }
-    const thru = bandThrough(d.stocks);
-    $('bdKicker').textContent = `ADR bands · under validation${thru ? ` · ${thru}` : ''}`;
-    $('bdHead').textContent = bandLede(d.stocks).head;
-    $('bdDeck').textContent = bandCount(d.stocks);
-    renderBandCards(d);
+    const h = bandHead(d.stocks);
+    $('bdKicker').textContent = h.kicker;
+    $('bdHead').textContent = h.head;
+    $('bdDeck').textContent = h.deck;
+    renderBandSnap(d);
     renderBandFocus();
-    renderVerdict(d.verdict);
     $('bdFoot').textContent = `Line refitted each day on the days before it (at least ${d.min_obs}); ${d.window}-day and ${d.fast}-day revenue averages; computed on request from the stored revenue and share price, ${d.as_of}.`;
     BD.width = $('bands').clientWidth;
   }
 
   // −3…+3 SD strip: buy-watch, turn zone, in band, caution, trim; dot = today, dashed tick = 5-day average
-  // HTML, not SVG, so the dot stays round at any card width (positions are % of the track)
-  function gaugeHtml(t) {
+  // HTML, not SVG, so the dot stays round at any width (positions are % of the track)
+  function gaugeHtml(z, zWeek) {
     const zones = [[-3, -2, 'buy'], [-2, -1, 'turn'], [-1, 1, 'band'], [1, 2, 'caution'], [2, 3, 'trim']];
-    return `<div class="bd-gauge" role="img" aria-label="z ${sdTxt(t.z)} SD from the line; 5-day average ${sdTxt(t.z_week)}">`
-      + '<div class="bd-gauge-track">' + zones.map(([a, b, k]) => `<span class="bd-g-${k}" style="width:${(gaugeX(b, 100) - gaugeX(a, 100)).toFixed(2)}%"></span>`).join('') + '</div>'
-      + `<span class="bd-g-avg" style="left:${gaugeX(t.z_week, 100).toFixed(2)}%"></span>`
-      + `<span class="bd-g-dot" style="left:${gaugeX(t.z, 100).toFixed(2)}%"></span></div>`;
+    return `<span class="bd-gauge" role="img" aria-label="z ${sdTxt(z)} SD from the line; 5-day average ${sdTxt(zWeek)}">`
+      + '<span class="bd-gauge-track">' + zones.map(([a, b, k]) => `<span class="bd-g-${k}" style="width:${(gaugeX(b, 100) - gaugeX(a, 100)).toFixed(2)}%"></span>`).join('') + '</span>'
+      + `<span class="bd-g-avg" style="left:${gaugeX(zWeek, 100).toFixed(2)}%"></span>`
+      + `<span class="bd-g-dot" style="left:${gaugeX(z, 100).toFixed(2)}%"></span></span>`;
   }
 
-  function renderBandCards(d) {
+  // Snapshot: one row (tbody) per stock; clicking a row charts that stock
+  function renderBandSnap(d) {
     const sel = bdSelected();
-    $('bdCards').innerHTML = d.stocks.map(s => {
-      if (!s.available || !s.today) {
-        return `<div class="bd-card bd-card--na"><div class="bd-card-head"><span class="bd-card-name">${esc(s.name)}</span>${pill(BAND, 'NO DATA')}</div>`
-          + `<p class="bd-card-line">${esc(s.reason || 'Not available')}</p></div>`;
+    const head = ['Stock', 'Close', 'Line', 'Gap', 'z <small>5-day avg</small>', 'ADR10/45', 'State',
+                  'Buy-watch below <small>−2 SD</small>', 'Trim above <small>+2 SD</small>', 'Method'];
+    const body = d.stocks.map(s => {
+      const r = snapRow(s);
+      if (!r.available) {
+        return `<tbody class="bd-stock bd-stock--na"><tr><th scope="row">${esc(r.name)}</th>`
+          + `<td colspan="5" class="bd-na">${esc(r.reason)}</td><td>${pill(BAND, 'NO DATA')}</td><td colspan="3"></td></tr></tbody>`;
       }
-      const t = s.today, gap = t.close / t.line - 1, on = sel && sel.name === s.name;
-      return `<button type="button" class="bd-card" data-stock="${esc(s.name)}" aria-pressed="${on}">`
-        + `<div class="bd-card-head"><span class="bd-card-name">${esc(s.name)}</span>${pill(BAND, t.state)}</div>`
-        + gaugeHtml(t) + '<div class="bd-gauge-ends" aria-hidden="true"><span>buy-watch</span><span>in band</span><span>trim</span></div>'
-        + `<div class="bd-card-price">₹${num(t.close, 0)}<small>${pctTxt(gap)} vs line ₹${num(t.line, 0)}</small></div>`
-        + `<div class="bd-card-line">z ${sdTxt(t.z)} (5-day ${sdTxt(t.z_week)}) · revenue trend ${t.ratio > 1 ? '↑' : '↓'} ${num(t.ratio, 2)}× · ${bandDateText(t)}</div>`
-        + `<div class="bd-card-flip">${esc(flipText(t))}</div></button>`;
+      const on = sel && sel.name === s.name;
+      return `<tbody class="bd-stock${on ? ' is-sel' : ''}" data-stock="${esc(r.name)}"><tr>`
+        + `<th scope="row"><button type="button" class="bd-row-btn" data-stock="${esc(r.name)}" aria-pressed="${on}">${esc(r.name)}</button></th>`
+        + `<td>${r.close}<small>${r.date}</small></td><td>${r.line}</td><td>${r.gap}</td>`
+        + `<td><span class="bd-zcell">${gaugeHtml(r.zVal, r.zWeekVal)}<span>${r.z}<small>${r.zWeek}</small></span></span></td>`
+        + `<td>${r.trend}</td><td>${pill(BAND, r.state)}</td><td>${r.buyWatch}</td><td>${r.trim}</td>`
+        + `<td><abbr title="${esc(r.methodNote)}">${r.method}</abbr></td></tr>`
+        + (r.hint ? `<tr class="bd-hint"><td colspan="10"><span>${esc(r.hint)}</span></td></tr>` : '') + '</tbody>';
     }).join('');
+    $('bdSnap').innerHTML = `<div class="table-scroll bd-snap-scroll" tabindex="0" role="region" aria-label="Where each stock sits">`
+      + `<table class="v2-table bd-snap"><thead><tr>${head.map(c => `<th scope="col">${c}</th>`).join('')}</tr></thead>${body}</table></div>`;
   }
 
   function renderBandFocus() {
-    const s = bdSelected(), ok = bdOk();
+    const s = bdSelected();
     if (!s) {
-      $('bdTabs').innerHTML = ''; $('bdViews').innerHTML = ''; $('bdChart').innerHTML = '<p class="note">No stock could be computed.</p>';
-      $('bdLegend').innerHTML = ''; $('bdCalc').innerHTML = ''; $('bdFlags').innerHTML = '';
+      $('bdViews').innerHTML = ''; $('bdChart').innerHTML = '<p class="note">No stock could be computed.</p>';
+      $('bdLegend').innerHTML = ''; $('bdSens').innerHTML = ''; $('bdSignals').innerHTML = '';
       return;
     }
     const view = bdView();
-    $('bdTabs').innerHTML = ok.map(x => `<button type="button" class="bd-tab" data-stock="${esc(x.name)}" aria-pressed="${x.name === s.name}">${esc(x.name)}</button>`).join('');
-    $('bdViews').innerHTML = [['line', 'Revenue line'], ['ratio', 'Ratio']].map(([k, t]) =>
+    $('bdStockName').textContent = s.name;
+    $('bdChartWhat').textContent = view === 'line' ? 'price against its revenue line' : 'price against 45-day revenue × its average multiple';
+    $('bdViews').innerHTML = [['line', 'Line'], ['ratio', 'Ratio']].map(([k, t]) =>
       `<button type="button" class="bd-tab" data-view="${k}" aria-pressed="${k === view}">${t}</button>`).join('');
     drawBandChart(s);
-    const ratioBands = s.method === 'ratio';
     $('bdLegend').innerHTML = view === 'line'
-      ? '<span><i class="sw sw--line"></i>Share price</span><span><i class="sw sw--typical"></i>Revenue line</span>'
-        + `<span><i class="sw sw--band1"></i>±1 SD</span><span><i class="sw sw--band2"></i>±2 SD${ratioBands ? ', measured on actual ÷ line' : ', in ₹'}</span>`
-        + '<span><i class="sw sw--rib-up"></i>Ribbon: turning up (light: at lower band)</span><span><i class="sw sw--rib-down"></i>Turning down (light: at upper band)</span>'
-      : '<span><i class="sw sw--line"></i>Share price</span><span><i class="sw sw--typical"></i>45-day revenue × its average price multiple</span>'
-        + '<span><i class="sw sw--band1"></i>±1 SD</span><span><i class="sw sw--band2"></i>±2 SD of the multiple</span>'
-        + '<span>Descriptive only: no state or signal is read from this view</span>';
-    renderBandCalc(s);
-    renderBandFlags(s);
+      ? '<span><i class="sw sw--line"></i>Price</span><span><i class="sw sw--typical"></i>Line</span>'
+        + `<span><i class="sw sw--band1"></i><i class="sw sw--band2"></i>±1 / ±2 SD${s.method === 'ratio' ? ' on actual ÷ line' : ' in ₹'}</span>`
+        + '<span><i class="sw sw--tri"></i>Turning up</span><span><i class="sw sw--rib-up"></i><i class="sw sw--rib-down"></i>Strip: buy side / exit side (light: at a band)</span>'
+      : '<span><i class="sw sw--line"></i>Price</span><span><i class="sw sw--typical"></i>45-day revenue × average multiple</span>'
+        + '<span><i class="sw sw--band1"></i><i class="sw sw--band2"></i>±1 / ±2 SD of the multiple</span><span>Descriptive: no state is read from this view</span>';
+    renderBandSens(s);
+    renderBandSignals(s, BD.data.verdict);
   }
 
   function drawBandChart(s) {
@@ -1044,7 +1111,7 @@
     const w = Math.round(box.clientWidth) || 900, compact = w < 520;
     const long = ['1Y', '2Y', 'Max'].includes(rangeState.bands || '1Y') && rows.length > 200;
     const pl = compact ? 46 : 58, pr = compact ? 10 : 112, aTop = 10, aH = compact ? 200 : 280;
-    const ribY = aTop + aH + 10, ribH = 8, h = ribY + ribH + 28, iw = w - pl - pr;
+    const ribY = aTop + aH + 4, ribH = 4, h = ribY + ribH + 24, iw = w - pl - pr;
     const X = i => pl + iw * i / (rows.length - 1), step = iw / Math.max(1, rows.length - 1);
     const [aLo, aHi] = span(rows.flatMap(r => [r.close, r[K.lo2], r[K.hi2]]), 0.04);
     const YA = v => aTop + aH * (1 - (v - aLo) / (aHi - aLo));
@@ -1065,8 +1132,8 @@
           sv.push(`<path d="M${(x - 5).toFixed(1)},${(y + 7).toFixed(1)}L${(x + 5).toFixed(1)},${(y + 7).toFixed(1)}L${x.toFixed(1)},${y.toFixed(1)}Z" class="c-turn-up"/>`);
         }
       });
-      // State ribbon: one coloured run per stretch of the same state
-      stateRuns(rows).forEach(run => {
+      // State strip along the base: only the stretches outside IN BAND are coloured
+      stateRuns(rows).filter(run => run.key !== 'band').forEach(run => {
         const x0 = Math.max(pl, X(run.from) - step / 2), x1 = Math.min(w - pr, X(run.to) + step / 2);
         sv.push(`<rect x="${x0.toFixed(1)}" y="${ribY}" width="${Math.max(1, x1 - x0).toFixed(1)}" height="${ribH}" class="bd-rib-${run.key}"/>`);
       });
@@ -1076,7 +1143,6 @@
       const ia = [{ y: YA(last.close) + 4, s: `₹${num(last.close, 0)}`, cls: 'c-label' }, { y: YA(last[K.line]) + 4, s: `${lineName} ₹${num(last[K.line], 0)}`, cls: 'c-label2' },
                   { y: YA(last[K.hi2]) + 4, s: `+2 SD ₹${num(last[K.hi2], 0)}`, cls: 'c-label3' }, { y: YA(last[K.lo2]) + 4, s: `−2 SD ₹${num(last[K.lo2], 0)}`, cls: 'c-label3' }];
       V.spread(ia, 15, aTop, aTop + aH).forEach(it => sv.push(txt(xl, it.y, it.cls, it.s)));
-      if (K.states) sv.push(txt(xl, ribY + ribH - 1, 'c-label3', 'State'));
     }
     sv.push(dateTicks(rows, X, h - 6, long, compact), '</svg>');
     box.innerHTML = sv.join('');
@@ -1091,62 +1157,46 @@
     });
   }
 
-  // Revenue in, price out (the CIO's "inputs in, answer out"), for the selected stock
-  function renderBandCalc(s) {
-    const t = s.today, v = BD.calc[s.name] !== undefined ? BD.calc[s.name] : t.adr45;
-    $('bdCalcSub').textContent = `${s.name}: today’s line at a 45-day average revenue you choose`;
-    $('bdCalc').innerHTML = `<div class="bd-calc-row"><label for="bdAdr">45-day revenue, ₹ Cr</label>`
-      + `<input id="bdAdr" type="number" inputmode="decimal" min="0" step="0.1" value="${esc(String(v))}">`
-      + '<button type="button" data-step="-0.1">−10%</button><button type="button" data-step="0.1">+10%</button><button type="button" data-step="0">Today</button></div>'
-      + '<div id="bdCalcOut"></div>'
-      + `<p class="note">Line: price = ${num(t.a, 0)} + ${num(t.b, 1)} × 45-day revenue${t.method === 'ratio' ? `, × ${num(Math.exp(t.mu), 3)} (the average of actual ÷ line)` : ''}, fitted on ${num(t.n)} days before today; ${esc(bandMethodText(t))}. Line values, not targets.</p>`;
-    bandCalcOut(s);
-  }
-  function bandCalcOut(s) {
-    const r = calcLine(s.today, $('bdAdr').value);
-    $('bdCalcOut').innerHTML = r.error ? `<p class="bd-calc-err" role="alert">${esc(r.error)}</p>`
-      : '<div class="bd-calc-out">' + stat('On the line', val(`₹${num(r.line, 0)}`)) + stat('Buy-watch below', val(`₹${num(r.buyWatch, 0)}`), '−2 SD')
-        + stat('Trim above', val(`₹${num(r.trim, 0)}`), '+2 SD') + '</div>';
+  // Sensitivity: today's line and ±2 SD bands at four 45-day revenues (calcLine, as the old calculator)
+  function renderBandSens(s) {
+    const t = s.today, rows = sensRows(t);
+    const cell = (r, k) => (r.error ? '—' : `₹${num(r[k], 0)}`);
+    $('bdSens').innerHTML = '<div class="table-scroll"><table class="v2-table bd-sens-table"><thead><tr><th scope="col">If ADR45 is<small>₹ Cr</small></th>'
+      + rows.map(r => `<th scope="col"${r.k === 1 ? ' class="is-today"' : ''}>₹${num(r.adr, 2)}<small>${r.k === 1 ? 'today' : `${num(r.k, 1)}×`}</small></th>`).join('')
+      + '</tr></thead><tbody>'
+      + [['Buy-watch below', 'buyWatch', '−2 SD'], ['Line', 'line', ''], ['Trim above', 'trim', '+2 SD']].map(([lab, k, sub]) =>
+        `<tr><th scope="row">${lab}${sub ? `<small>${sub}</small>` : ''}</th>${rows.map(r => `<td${r.k === 1 ? ' class="is-today"' : ''}>${cell(r, k)}</td>`).join('')}</tr>`).join('')
+      + '</tbody></table></div>'
+      + `<p class="note">${esc(s.name)}: price = ${num(t.a, 0)} + ${num(t.b, 1)} × ADR45${t.method === 'ratio' ? `, × ${num(Math.exp(t.mu), 3)} (the average of actual ÷ line)` : ''}, fitted on ${num(t.n)} days before today; ${esc(bandMethodText(t))}. Line values, not targets.</p>`;
   }
 
-  function renderBandFlags(s) {
-    const ep = s.episodes || [];
-    if (!ep.length) { $('bdFlags').innerHTML = '<p class="note">No flags in this stock’s history yet.</p>'; return; }
-    $('bdFlags').innerHTML = '<ul class="bd-flags">' + ep.map(e => `<li>${pill(BAND, FLAG_STATE[e.flag])}`
-      + `<span>${fmt.day(e.date)}<small class="bd-card-line"> · z ${sdTxt(e.z)}</small></span>`
-      + `<span class="num">${e.ret === null ? '<span class="bd-card-line">open</span>' : `<span class="${e.ret >= 0 ? 'up' : 'down'}">${pctTxt(e.ret)}</span>`}</span></li>`).join('')
-      + '</ul><p class="note">Close to close over the next 20 revenue days, for the record; not a backtest.</p>';
-  }
-
-  function renderVerdict(v) {
-    if (!v) { $('bdVerdict').innerHTML = ''; return; }
-    $('bdVerdict').innerHTML = tradeTable(v.rules.map(r => `<tr><td>${esc(r.rule)}</td><td><strong>${esc(r.verdict)}</strong></td><td>${esc(r.detail)}</td></tr>`),
+  // Signals table for the selected stock; the pre-registered verdict also fills the method drawer
+  const STATUS_PILL = { 'Live': 'up', 'Not proven': '', 'Exit only': 'caution' };
+  function renderBandSignals(s, verdict) {
+    $('bdSigStock').textContent = s.name;
+    const rows = signalRows(s, verdict);
+    $('bdSignals').innerHTML = '<div class="table-scroll"><table class="v2-table bd-sig"><thead><tr>'
+      + ['Rule', 'Action', 'Today', 'Last fired', 'Tested', 'Status'].map(c => `<th scope="col">${c}</th>`).join('') + '</tr></thead><tbody>'
+      + rows.map(r => `<tr${r.today === 'Active' ? ' class="is-active"' : ''}>`
+        + `<th scope="row">${r.state ? pill(BAND, r.state) : `<span class="pill"><span aria-hidden="true">↑</span>${esc(r.name)}</span>`}<small>${esc(r.rule)}</small></th>`
+        + `<td>${esc(r.action)}</td><td>${r.today === 'Active' ? '<strong>Active</strong>' : '—'}</td>`
+        + `<td>${esc(r.last)}${r.ret ? `<small${r.retUp === null ? '' : ` class="${r.retUp ? 'up' : 'down'}"`}>${esc(r.ret)}</small>` : ''}</td>`
+        + `<td><strong>${esc(r.tested.verdict)}</strong>${r.tested.detail ? `<small>${esc(r.tested.detail)}</small>` : ''}</td>`
+        + `<td><span class="pill${STATUS_PILL[r.status] ? ' pill--' + STATUS_PILL[r.status] : ''}">${esc(r.status)}</span></td></tr>`).join('')
+      + '</tbody></table></div>';
+    $('mdBandsVerdict').innerHTML = verdict ? tradeTable(verdict.rules.map(r => `<tr><td>${esc(r.rule)}</td><td><strong>${esc(r.verdict)}</strong></td><td>${esc(r.detail)}</td></tr>`),
       ['Rule', 'Verdict', 'Out of sample, after costs'])
-      + `<p class="note">Pre-registered test on MCX (2022–2026), BSE (2024–2026) and Angel One (2025–2026; its revenue is a model), ${esc(fmt.day(v.as_of))}. Full memo: ${esc(v.doc)}.</p>`;
+      + `<p>Pre-registered test on MCX (2022–2026), BSE (2024–2026) and Angel One (2025–2026; its revenue is a model), ${esc(fmt.day(verdict.as_of))}. Full memo: ${esc(verdict.doc)}.</p>` : '';
   }
 
-  // Card and tab clicks select a stock; the calculator recomputes as you type
-  $('bdCards').addEventListener('click', e => { const b = e.target.closest('button[data-stock]'); if (b) bdSelect(b.dataset.stock); });
-  $('bdTabs').addEventListener('click', e => { const b = e.target.closest('button[data-stock]'); if (b) bdSelect(b.dataset.stock); });
+  // A click anywhere on a stock's rows selects it; the row's button carries the keyboard focus
+  $('bdSnap').addEventListener('click', e => { const b = e.target.closest('[data-stock]'); if (b) bdSelect(b.dataset.stock); });
   $('bdViews').addEventListener('click', e => {
     const b = e.target.closest('button[data-view]');
     if (!b || !BAND_VIEWS[b.dataset.view]) return;
     BD.view = b.dataset.view;
     MCX.storage.set('mcx.bands.view', BD.view);
     renderBandFocus();
-  });
-  $('bdCalc').addEventListener('input', e => {
-    if (e.target.id !== 'bdAdr') return;
-    const s = bdSelected(); if (!s) return;
-    BD.calc[s.name] = e.target.value; bandCalcOut(s);
-  });
-  $('bdCalc').addEventListener('click', e => {
-    const b = e.target.closest('button[data-step]'), s = bdSelected();
-    if (!b || !s) return;
-    const st = Number(b.dataset.step), cur = Number($('bdAdr').value) || s.today.adr45;
-    const nv = st === 0 ? s.today.adr45 : cur * (1 + st);
-    $('bdAdr').value = (st === 0 ? nv : Math.round(nv * 100) / 100).toString();
-    BD.calc[s.name] = $('bdAdr').value; bandCalcOut(s);
   });
   makeRangeToggle({ key: 'bands', containerId: 'bdRange', ranges: BAND_RANGES, defaultRange: '1Y', labelIds: ['bdRangeLabel'],
                     onChange: () => loadBands() });
