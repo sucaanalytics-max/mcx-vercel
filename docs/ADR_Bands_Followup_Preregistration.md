@@ -64,3 +64,35 @@ L45 must reproduce `strategy_bands.compute` (same a, b, s, z); this is checked i
 - **Ratio view.** Report only. Whether it goes on the page is the user's call at the checkpoint.
 
 The recommendation goes to the user. The page changes only after they confirm it.
+
+---
+
+## Addendum A: window grid (written 29 Nov 2026, before any of it was computed)
+
+**Why.** The user asked whether a 60-day ADR or another window and fast/slow combination gives a better R² or better backtests than the 45-day line.
+
+**Already seen (disclosure).** All results in `docs/ADR_Bands_Followup_Results.md`: ADR20 vs ADR45 under every form; M45 adopted for MCX; the turning-up and revenue-trend numbers for the 10/45 and 20/45 pairs. Windows 30, 60 and 90, and fast windows 5 and 20 against a slow line, have not been computed.
+
+**Grid.**
+- Slow window (the line's x) w ∈ {20, 30, 45, 60, 90}, each under forms L, M, P, R (as in section B): 20 variants.
+- Fast window f ∈ {5, 10, 20} with f < w, used for the turning-up condition and the revenue-trend rule (ADR_f > ADR_w).
+
+**Samples.**
+- Primary: the days on which **every** variant in the grid has a fit (set by w = 90, so it starts later than the main study). All windows are scored on the same days.
+- Secondary: each window on its own longest sample, for the error table only.
+
+**Metrics.**
+- **In-sample R²**: price on ADR_w over the primary sample. This is what the team's sheet shows. It is descriptive only, because it uses every day, including later ones, to draw the line.
+- Out-of-sample error, bias, calibration error and ±1σ width, as in section C.
+- Episodes at 5/10/20 days, as in section C4:
+  - turning up (ADR_f / ADR_w > 1 and z ≤ −1) under M_w and L_w, for every (f, w) pair;
+  - the revenue trend alone (ADR_f > ADR_w, every row in the condition, non-overlapping subsample for t), for every pair.
+
+**Decision rules (fixed now).**
+- A window w replaces 45 on the page only if, on the primary sample, M_w has all of:
+  - an out-of-sample RMSE at least **10%** lower than M45;
+  - a calibration error **no higher** than M45's;
+  - a 20-day turning-up mean excess (f = 10) **no lower** than M45's.
+- In-sample R² decides nothing.
+- The fast window stays at 10 unless another f gives a 20-day turning-up excess with **t ≥ 2.5** on non-overlapping episodes and at least 6 episodes. The bar is set high because the grid makes about 30 signal comparisons; at 5%, one or two would pass by chance.
+- Signal results otherwise remain report-only.
