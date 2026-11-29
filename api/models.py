@@ -442,14 +442,17 @@ MCX_CLEAN_FROM = "2024-09-01"
 
 
 def _mcx_band_inputs():
-    from lib.mcx_config import FINAL_ROW_SOURCES
+    from lib.mcx_config import FINAL_ROW_SOURCES, MCX_SPECIAL_SESSIONS
     today = now_ist().strftime("%Y-%m-%d")
+    # Muhurat rows carry an ordinary day_type (EXPIRY/HIGH/LOW/MEDIUM), so the day_type check alone
+    # keeps them; the calendar's special sessions are dropped as in lib/cron_valuation.
     rev = supabase_read_all("mcx_daily_revenue",
                             f"?select=trading_date,total_rev_cr,day_type,source&trading_date=gte.{MCX_CLEAN_FROM}"
                             "&order=trading_date.asc", max_rows=20000)
     rev_rows = [(r["trading_date"], float(r["total_rev_cr"])) for r in rev
                 if _f(r.get("total_rev_cr")) and float(r["total_rev_cr"]) > 0
                 and "muhurat" not in (r.get("day_type") or "").lower()
+                and r["trading_date"] not in MCX_SPECIAL_SESSIONS
                 and (r["trading_date"] < today or r.get("source") in FINAL_ROW_SOURCES)]
     px = supabase_read_all("mcx_share_price", f"?select=trading_date,close&trading_date=gte.{MCX_CLEAN_FROM}"
                            "&order=trading_date.asc", max_rows=20000)

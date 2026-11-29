@@ -136,5 +136,19 @@ check("MCX: revenue and price reads start at the clean date",
       len(mcx_calls) == 2 and all(f"trading_date=gte.{am.MCX_CLEAN_FROM}" in p for _, p in mcx_calls), mcx_calls)
 check("MCX: clean date is after the Aug 2024 backfill", am.MCX_CLEAN_FROM >= "2024-09-01")
 
+# 7b. Muhurat sessions stay out even though their day_type is an ordinary one (as in the stored rows)
+def fake_mcx_rows(table, params="", **kw):
+    if table == "mcx_daily_revenue":
+        return [{"trading_date": "2025-10-20", "total_rev_cr": 9.0, "day_type": "HIGH", "source": "mcx_historical"},
+                {"trading_date": "2025-10-21", "total_rev_cr": 1.2612, "day_type": "MEDIUM", "source": "mcx_historical"},
+                {"trading_date": "2025-10-23", "total_rev_cr": 8.0, "day_type": "LOW", "source": "mcx_historical"}]
+    return [{"trading_date": "2025-10-20", "close": 1800.0}]
+am.supabase_read_all = fake_mcx_rows
+try:
+    mrev, _ = am._mcx_band_inputs()
+finally:
+    am.supabase_read_all = orig_read
+check("MCX: the 21 Oct 2025 Muhurat is dropped (day_type MEDIUM)", [d for d, _ in mrev] == ["2025-10-20", "2025-10-23"], mrev)
+
 print(f"\n{'ALL PASS' if not failed else str(failed) + ' FAILED'}")
 sys.exit(1 if failed else 0)
