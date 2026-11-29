@@ -134,3 +134,150 @@ Each cell: non-overlapping episodes n · mean excess · hit rate (raw return > 0
 | R20 | ₹4,392 | -0.64 | ₹3,035 | ₹3,651 | ₹5,283 | ₹6,355 |
 
 House base case at today's ADR45 (no growth): ₹3,501; with FY27/28 growth: ₹4,683.
+
+---
+
+## Addendum A results: window grid (60-day and other combinations)
+
+Run 29 Nov 2026 under Addendum A of the pre-registration (committed first, e7f8e72). Script: `research/adr_bands_windows.py`. Primary sample: 367 days, 25 Jun 2025 → 27 Nov 2026. It starts later than the main study because the 90-day line needs 90 + 120 days of history.
+
+### Answer
+**Keep ADR45 and the 10-day fast window.** No window clears the pre-registered rule. The pattern, though, is clear and worth tracking: **longer windows fit better.**
+
+| Slow window | In-sample R² (linear) | Out-of-sample RMSE, M form | vs M45 | Calibration error (M) | Turning up 10/w, 20d excess | Rule |
+|---|---|---|---|---|---|---|
+| 20 | 0.546 | 0.1975 | −24% | 0.148 | −2.3% (n 2) | keep 45 |
+| 30 | 0.600 | 0.1758 | −11% | 0.164 | +1.2% (n 2) | keep 45 |
+| **45** | 0.652 | 0.1590 | — | **0.142** | +5.3% (n 4, t 1.97) | current |
+| 60 | 0.700 | 0.1435 | +9.8% | 0.172 | +7.0% (n 4, t 1.59) | misses: error gain just under 10%, calibration worse |
+| 90 | **0.784** | **0.1210** | **+23.9%** | 0.145 | +5.4% (n 6, t 1.18) | misses: calibration 0.145 vs 0.142 |
+
+(In-sample R² is descriptive: it uses later days to draw the line. The R² of about 0.78 heard in the 25 Nov meeting, unconfirmed and possibly on a different sample, is nearer the 90-day line here than the 45-day.)
+
+### What it shows
+1. **R² and out-of-sample error both improve steadily from 20 to 90 days.** Bias falls with the window too: M45 runs +8.2% above its line, M90 +1.6%. The price follows a slow revenue trend, which fits the earlier finding that price takes about 86 trading days to close half its gap to the line. A 90-day average lags the way the price does.
+2. **M90 failed on one of three tests, and narrowly:** calibration 0.145 against 0.142. Its ±2σ hit rate is 95%, the best of the grid, and its band is narrower (±12% at 1σ, against ±14%).
+3. **The 20-day window is the worst.** That answers the 26 Nov question: a 20-day line "fits" only next to a 10-day one. Against 45 and longer windows it is 24% worse out of sample.
+4. **Signals.**
+   - No fast/slow pair clears the bar (t ≥ 2.5 at 20 days with at least 6 episodes).
+   - The best 20-day result is 20/90 under M90: +9.2%, t 2.35, but only 5 episodes.
+   - 5/90 under M90 at 5 days gives +2.8% (t 2.81, n 12). With about 30 comparisons, one of that size is expected by chance.
+   - The revenue trend alone (fast > slow, every pair) shows nothing: every |t| < 1.1.
+5. **The ₹ bands (L form) get worse as the window lengthens:** calibration 0.278 → 0.328. Longer windows need the ratio bands.
+
+### Recommendation
+- Under the fixed rule, **keep ADR45**.
+- Treat **M90 as the leading candidate**. Score it forward, on data it has not seen, from 1 Dec 2026, and re-run this grid at the end of Feb 2027 (about 60 new days).
+- Switch only if M90 still leads on out-of-sample error and calibration then.
+- Changing the window now, after seeing these results, would be fitting to the sample.
+
+### Addendum A tables (the script's output)
+
+Rows: 576 revenue days 2024-09-02 → 2026-11-27. Primary sample (every variant fitted): 367 days, 2025-06-25 → 2026-11-27.
+
+#### In-sample R² on the primary sample (descriptive: uses later days to draw the line)
+
+| Window | R², price on ADR (linear) | R², log price on log ADR (power) |
+|---|---|---|
+| ADR20 | 0.546 | 0.646 |
+| ADR30 | 0.600 | 0.689 |
+| ADR45 | 0.652 | 0.737 |
+| ADR60 | 0.700 | 0.780 |
+| ADR90 | 0.784 | 0.847 |
+
+#### Out-of-sample error, calibration and width — primary sample
+
+| Variant | RMSE (log) | Bias | ±1σ hit | ±2σ hit | Calibration error | ±1σ width, latest |
+|---|---|---|---|---|---|---|
+| L20 | 0.1870 | +12.4% | 36% | 76% | 0.257 | 10.1% |
+| M20 | 0.1975 | +13.7% | 47% | 87% | 0.148 | 16.2% |
+| P20 | 0.1791 | +11.9% | 48% | 88% | 0.138 | 15.8% |
+| R20 | 0.2112 | -4.9% | 54% | 90% | 0.184 | 18.6% |
+| L30 | 0.1679 | +9.9% | 34% | 78% | 0.263 | 9.8% |
+| M30 | 0.1758 | +10.9% | 45% | 89% | 0.164 | 14.9% |
+| P30 | 0.1652 | +9.2% | 46% | 90% | 0.155 | 14.6% |
+| R30 | 0.1952 | -4.7% | 49% | 85% | 0.228 | 17.1% |
+| L45 | 0.1528 | +7.2% | 33% | 75% | 0.278 | 9.6% |
+| M45 | 0.1590 | +8.2% | 48% | 91% | 0.142 | 14.0% |
+| P45 | 0.1535 | +6.3% | 44% | 89% | 0.169 | 13.6% |
+| R45 | 0.1782 | -3.9% | 52% | 84% | 0.212 | 15.7% |
+| L60 | 0.1387 | +4.6% | 29% | 71% | 0.320 | 9.0% |
+| M60 | 0.1435 | +5.4% | 44% | 89% | 0.172 | 13.0% |
+| P60 | 0.1438 | +3.0% | 40% | 84% | 0.214 | 12.6% |
+| R60 | 0.1624 | -3.4% | 53% | 82% | 0.220 | 14.3% |
+| L90 | 0.1187 | +0.8% | 28% | 71% | 0.328 | 8.2% |
+| M90 | 0.1210 | +1.6% | 53% | 95% | 0.145 | 12.2% |
+| P90 | 0.1319 | -1.4% | 44% | 88% | 0.169 | 11.8% |
+| R90 | 0.1383 | -2.0% | 64% | 89% | 0.130 | 12.9% |
+
+#### Secondary: each window on its own longest sample
+
+| Window | Days | From | M RMSE | M calibration | L RMSE | L calibration |
+|---|---|---|---|---|---|---|
+| ADR20 | 437 | 2025-03-18 | 0.1875 | 0.156 | 0.1782 | 0.239 |
+| ADR30 | 427 | 2025-04-01 | 0.1697 | 0.182 | 0.1625 | 0.258 |
+| ADR45 | 412 | 2025-04-23 | 0.1529 | 0.136 | 0.1471 | 0.257 |
+| ADR60 | 397 | 2025-05-14 | 0.1390 | 0.155 | 0.1344 | 0.300 |
+| ADR90 | 367 | 2025-06-25 | 0.1210 | 0.145 | 0.1187 | 0.328 |
+
+#### Episodes — primary sample
+
+Baseline mean h-day return: 5d +1.1%, 10d +2.3%, 20d +4.8%. Cell: non-overlapping n · mean excess · hit rate · t.
+
+| Condition | Starts | 5d | 10d | 20d |
+|---|---|---|---|---|
+| Turning up 5/20, M20 | 5 | 3 · -1.0% · 33% · -0.26 | 2 · -4.3% · 50% · -0.80 | 2 · -2.3% · 50% · -0.40 |
+| Turning up 5/20, L20 | 4 | 4 · +2.0% · 50% · 0.50 | 3 · +7.1% · 100% · 1.91 | 3 · +7.1% · 100% · 2.05 |
+| Turning up 10/20, M20 | 6 | 4 · -0.6% · 50% · -0.22 | 3 · -2.7% · 67% · -0.77 | 2 · -2.3% · 50% · -0.40 |
+| Turning up 10/20, L20 | 4 | 4 · +2.0% · 50% · 0.50 | 3 · +7.1% · 100% · 1.91 | 3 · +7.1% · 100% · 2.05 |
+| Turning up 5/30, M30 | 4 | 4 · +2.8% · 75% · 0.63 | 3 · +4.1% · 100% · 1.13 | 2 · +1.2% · 50% · 0.18 |
+| Turning up 5/30, L30 | 4 | 4 · +2.3% · 75% · 0.66 | 3 · +6.4% · 100% · 1.62 | 2 · +4.0% · 100% · 0.59 |
+| Turning up 10/30, M30 | 4 | 3 · +3.5% · 67% · 0.58 | 2 · +4.6% · 100% · 0.74 | 2 · +1.2% · 50% · 0.18 |
+| Turning up 10/30, L30 | 3 | 3 · +3.0% · 67% · 0.60 | 2 · +8.1% · 100% · 1.30 | 2 · +4.0% · 100% · 0.59 |
+| Turning up 20/30, M30 | 5 | 4 · +3.0% · 75% · 0.68 | 3 · +4.6% · 100% · 1.28 | 2 · +1.2% · 50% · 0.18 |
+| Turning up 20/30, L30 | 3 | 3 · +3.0% · 67% · 0.60 | 2 · +8.1% · 100% · 1.30 | 2 · +4.0% · 100% · 0.59 |
+| Turning up 5/45, M45 | 8 | 6 · +2.2% · 67% · 0.83 | 4 · +2.3% · 75% · 0.56 | 4 · +4.2% · 100% · 1.40 |
+| Turning up 5/45, L45 | 6 | 6 · +0.4% · 50% · 0.16 | 4 · +3.0% · 75% · 0.70 | 4 · +4.3% · 100% · 1.69 |
+| Turning up 10/45, M45 | 7 | 5 · +2.9% · 60% · 0.89 | 4 · +2.0% · 75% · 0.50 | 4 · +5.3% · 100% · 1.97 |
+| Turning up 10/45, L45 | 6 | 6 · +1.5% · 50% · 0.52 | 4 · +2.6% · 75% · 0.60 | 4 · +3.8% · 100% · 1.35 |
+| Turning up 20/45, M45 | 7 | 4 · +2.5% · 50% · 0.56 | 2 · +1.1% · 50% · 0.12 | 2 · +3.0% · 100% · 0.60 |
+| Turning up 20/45, L45 | 4 | 4 · +2.4% · 75% · 0.61 | 3 · +7.3% · 100% · 1.98 | 3 · +6.5% · 100% · 2.01 |
+| Turning up 5/60, M60 | 7 | 6 · +1.5% · 83% · 1.08 | 5 · +3.4% · 60% · 0.84 | 5 · +6.0% · 100% · 1.63 |
+| Turning up 5/60, L60 | 10 | 9 · +0.4% · 67% · 0.23 | 6 · +3.6% · 67% · 0.99 | 5 · +3.4% · 100% · 1.41 |
+| Turning up 10/60, M60 | 7 | 6 · +0.8% · 67% · 0.47 | 4 · +2.7% · 50% · 0.53 | 4 · +7.0% · 100% · 1.59 |
+| Turning up 10/60, L60 | 8 | 7 · +0.6% · 71% · 0.33 | 5 · +5.1% · 80% · 1.25 | 4 · +4.5% · 100% · 1.68 |
+| Turning up 20/60, M60 | 10 | 6 · -0.5% · 33% · -0.29 | 4 · +2.1% · 50% · 0.42 | 4 · +5.2% · 100% · 1.64 |
+| Turning up 20/60, L60 | 6 | 5 · +0.9% · 60% · 0.33 | 4 · +6.9% · 100% · 1.56 | 4 · +6.1% · 100% · 2.09 |
+| Turning up 5/90, M90 | 16 | 12 · +2.8% · 83% · 2.81 | 9 · +3.2% · 89% · 1.67 | 6 · +6.1% · 83% · 1.93 |
+| Turning up 5/90, L90 | 9 | 9 · +2.9% · 78% · 1.29 | 7 · -0.4% · 71% · -0.21 | 5 · +2.5% · 80% · 0.97 |
+| Turning up 10/90, M90 | 17 | 12 · +1.8% · 75% · 1.64 | 8 · +2.4% · 75% · 0.94 | 6 · +5.4% · 83% · 1.18 |
+| Turning up 10/90, L90 | 7 | 7 · +1.1% · 71% · 0.45 | 5 · +0.5% · 60% · 0.18 | 4 · -1.2% · 75% · -0.28 |
+| Turning up 20/90, M90 | 15 | 11 · +1.7% · 73% · 1.37 | 6 · +1.7% · 83% · 0.95 | 5 · +9.2% · 100% · 2.35 |
+| Turning up 20/90, L90 | 7 | 7 · +1.4% · 57% · 0.48 | 4 · +1.1% · 75% · 0.37 | 3 · +5.0% · 100% · 1.02 |
+
+**Revenue trend alone (ADR_f > ADR_w), every row in the condition; t on a non-overlapping subsample:**
+
+| Pair | Rows (20d) | 5d mean excess (t) | 10d | 20d |
+|---|---|---|---|---|
+| 5/20 | 187 | +0.3% (1.01, n 49) | -0.3% (0.67, n 28) | -0.2% (0.21, n 15) |
+| 10/20 | 186 | -0.3% (0.31, n 47) | -1.2% (-0.10, n 26) | -0.4% (-0.04, n 15) |
+| 5/30 | 188 | +0.4% (1.03, n 48) | +0.1% (0.70, n 27) | +0.1% (0.18, n 14) |
+| 10/30 | 195 | +0.0% (0.24, n 48) | -0.6% (-0.42, n 27) | -0.1% (-0.81, n 14) |
+| 20/30 | 204 | -0.5% (-0.23, n 50) | -0.4% (-0.25, n 27) | -0.3% (-0.44, n 14) |
+| 5/45 | 185 | +0.4% (0.06, n 47) | -0.2% (0.38, n 27) | +0.1% (-0.09, n 14) |
+| 10/45 | 185 | -0.3% (-0.25, n 45) | -1.0% (-0.22, n 25) | -0.2% (-0.51, n 14) |
+| 20/45 | 191 | +0.3% (0.13, n 47) | +0.4% (0.17, n 26) | +0.5% (0.04, n 13) |
+| 5/60 | 201 | +0.3% (0.41, n 49) | +0.0% (-0.06, n 28) | +0.6% (-0.51, n 15) |
+| 10/60 | 203 | +0.2% (0.17, n 49) | +0.0% (-0.19, n 26) | +1.1% (-0.73, n 15) |
+| 20/60 | 202 | +0.5% (0.82, n 46) | +1.1% (0.87, n 24) | +1.3% (0.67, n 12) |
+| 5/90 | 211 | +0.3% (0.41, n 50) | +0.5% (-0.41, n 28) | +1.6% (-0.52, n 14) |
+| 10/90 | 210 | +0.2% (0.26, n 48) | +0.2% (0.01, n 25) | +1.5% (-0.21, n 14) |
+| 20/90 | 205 | +0.6% (1.00, n 46) | +1.3% (0.91, n 24) | +2.0% (0.95, n 12) |
+
+#### Decision rules applied (Addendum A)
+
+- M20 vs M45: RMSE -24.2% lower (needs ≥ +10%), calibration 0.148 vs 0.142, turning-up 20d -2.3% vs +5.3% → keep ADR45
+- M30 vs M45: RMSE -10.6% lower (needs ≥ +10%), calibration 0.164 vs 0.142, turning-up 20d +1.2% vs +5.3% → keep ADR45
+- M60 vs M45: RMSE +9.8% lower (needs ≥ +10%), calibration 0.172 vs 0.142, turning-up 20d +7.0% vs +5.3% → keep ADR45
+- M90 vs M45: RMSE +23.9% lower (needs ≥ +10%), calibration 0.145 vs 0.142, turning-up 20d +5.4% vs +5.3% → keep ADR45
+- Fast window: no other fast window reaches t ≥ 2.5 with ≥ 6 episodes → keep 10
