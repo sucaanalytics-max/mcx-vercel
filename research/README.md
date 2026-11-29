@@ -9,3 +9,7 @@ Run with the `research` extra on top of the project lock:
     scripts/mcx_uv.sh --extra research python -I research/<script>.py …
 
 The write-ups live in `docs/` (event studies, ADR stress test, options agent plan).
+
+`vix_options_signals.py` (India VIX and MCX stock-option signals; `fetch`, `inventory`, `run`, `size`) and its
+independent checker `vix_options_check.py` cache raw Dhan, yfinance and NSE bhavcopy data in
+`~/.cache/mcx-vercel/vix_options/`; see `docs/VIX_Options_Signals_*`.
