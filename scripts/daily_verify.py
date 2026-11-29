@@ -37,7 +37,7 @@ try:
 except ImportError:                             # older lib: no special sessions
     has_session, MCX_SPECIAL_SESSIONS = is_trading_day, {}
 
-# ── Relay EOD reconciliation ───────────────────────────────────────────────────
+# ── Relay EOD reconciliation ──────────────────────────────────────────────────────────────────
 # A relay EOD row is the market-watch cumulative taken just after the close;
 # MCX's historical detailed report is the exchange's own full-day figure. On
 # summer days they agree to within 1% (101 relay days, Mar–Sep 2026: median
@@ -120,7 +120,7 @@ def replace_with_historical(date_iso, hist):
     return None
 
 
-# ── Helpers ──────────────────────────────────────────────────────────────────────────
+# ── Helpers ──────────────────────────────────────────────────────────────────
 
 _hist_unavailable = None   # set when the MCX historical client can't load
 
@@ -344,7 +344,7 @@ def check_commodity_breakdown(date_iso, result):
     result["issues"].append(f"No commodity breakdown in mcx_commodity_daily ({why}: {last[0][:160]})")
 
 
-# ── Calendar coverage ─────────────────────────────────────────────────────────────────────
+# ── Calendar coverage ────────────────────────────────────────────────────────
 
 def calendar_check(status_fn=None):
     """Step 0: the MCX holiday calendar must cover the running year. When it
@@ -362,7 +362,7 @@ def calendar_check(status_fn=None):
     return True
 
 
-# ── Main Verification ──────────────────────────────────────────────────────────────────────
+# ── Main Verification ────────────────────────────────────────────────────────
 
 def dates_to_verify(t, days):
     """The last `days` trading days before t, newest first, plus any special
