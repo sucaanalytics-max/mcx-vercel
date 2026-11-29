@@ -53,6 +53,40 @@ rows2 = sb.compute([(d.strftime("%Y-%m-%d"), float(v)) for d, v in rev.items()],
 early = [(r, r2) for r, r2 in zip(rows, rows2) if r["date"] < "2023-01-01"]
 check("rows before a price change are unchanged", early and all(abs(r["z"] - r2["z"]) < 1e-12 for r, r2 in early))
 
+# 2b. Ratio method: z on ln(actual / predicted) against its prior-day mean and SD (reference: numpy, row by row)
+rev_in = [(d.strftime("%Y-%m-%d"), float(v)) for d, v in rev.items()]
+rrows = sb.compute(rev_in, px_rows, method="ratio")
+ref_m, ref_rv = {}, {}
+for i in range(sb.MIN_OBS, len(pairs)):
+    prior = pairs.iloc[:i]
+    b, a = np.polyfit(prior.x, prior.y, 1)
+    lr = np.log(prior.y / (a + b * prior.x))
+    x, y = pairs.x.iloc[i], pairs.y.iloc[i]
+    d = pairs.index[i].strftime("%Y-%m-%d")
+    ref_m[d] = ((np.log(y / (a + b * x)) - lr.mean()) / lr.std(ddof=1), (a + b * x) * np.exp(lr.mean()), lr.std(ddof=1))
+    q = np.log(prior.y / prior.x)
+    ref_rv[d] = (np.log(y / x) - q.mean()) / q.std(ddof=1)
+check("ratio: covers the same days as the rupee method", [r["date"] for r in rrows] == [r["date"] for r in rows])
+check("ratio: z equals the reference on prior days", all(abs(r["z"] - ref_m[r["date"]][0]) < 1e-3 for r in rrows))
+check("ratio: centre is line × exp(mean log ratio)", all(abs(r["line"] - ref_m[r["date"]][1]) < 0.1 for r in rrows))
+check("ratio: bands are centre × exp(±1, ±2 SD)",
+      all(abs(r["hi2"] - ref_m[r["date"]][1] * np.exp(2 * ref_m[r["date"]][2])) < 0.2
+          and abs(r["lo1"] - ref_m[r["date"]][1] * np.exp(-ref_m[r["date"]][2])) < 0.2 for r in rrows))
+check("ratio: bands widen with the price (upper gap > lower gap)", all(r["hi1"] - r["line"] > r["line"] - r["lo1"] for r in rrows))
+check("ratio: no rupee SD, method recorded", all(r["sd"] is None and r["method"] == "ratio" for r in rrows))
+check("ratio view: z equals the reference ln(price / ADR45) on prior days",
+      all(abs(r["rv_z"] - ref_rv[r["date"]]) < 1e-3 for r in rrows) and all("rv_z" in r for r in rows))
+check("line_at: rupee uses the line, ratio the centre",
+      abs(sb.line_at(rows[-1], rows[-1]["adr45"]) - rows[-1]["line"]) < 1 and abs(sb.line_at(rrows[-1], rrows[-1]["adr45"]) - rrows[-1]["line"]) < 1)
+rrows2 = sb.compute(rev_in, px2, method="ratio")
+early_r = [(r, r2) for r, r2 in zip(rrows, rrows2) if r["date"] < "2023-01-01"]
+check("ratio: rows before a price change are unchanged", early_r and all(abs(r["z"] - r2["z"]) < 1e-12 and r["rv_z"] == r2["rv_z"] for r, r2 in early_r))
+try:
+    sb.compute(rev_in, px_rows, method="log")
+    check("unknown method is refused", False)
+except ValueError:
+    check("unknown method is refused", True)
+
 # 3. States, as-of closes and flags
 check("states", [sb.state(-1.2, 1.05), sb.state(1.3, 0.97), sb.state(-2.4, 0.9), sb.state(2.1, 1.1), sb.state(0.3, 1.0)]
       == ["TURNING UP", "TURNING DOWN", "AT LOWER", "AT UPPER", "IN BAND"])
@@ -135,6 +169,24 @@ finally:
 check("MCX: revenue and price reads start at the clean date",
       len(mcx_calls) == 2 and all(f"trading_date=gte.{am.MCX_CLEAN_FROM}" in p for _, p in mcx_calls), mcx_calls)
 check("MCX: clean date is after the Aug 2024 backfill", am.MCX_CLEAN_FROM >= "2024-09-01")
+
+# 7b. Muhurat sessions stay out even though their day_type is an ordinary one (as in the stored rows)
+def fake_mcx_rows(table, params="", **kw):
+    if table == "mcx_daily_revenue":
+        return [{"trading_date": "2025-10-20", "total_rev_cr": 9.0, "day_type": "HIGH", "source": "mcx_historical"},
+                {"trading_date": "2025-10-21", "total_rev_cr": 1.2612, "day_type": "MEDIUM", "source": "mcx_historical"},
+                {"trading_date": "2025-10-23", "total_rev_cr": 8.0, "day_type": "LOW", "source": "mcx_historical"}]
+    return [{"trading_date": "2025-10-20", "close": 1800.0}]
+am.supabase_read_all = fake_mcx_rows
+try:
+    mrev, _ = am._mcx_band_inputs()
+finally:
+    am.supabase_read_all = orig_read
+check("MCX: the 21 Oct 2025 Muhurat is dropped (day_type MEDIUM)", [d for d, _ in mrev] == ["2025-10-20", "2025-10-23"], mrev)
+
+# 8. Band method per stock: ratio bands for MCX only (BSE and Angel One were not in the follow-up study)
+check("band methods: MCX ratio, the rest rupee",
+      am.BAND_METHOD.get("MCX") == "ratio" and all(am.BAND_METHOD.get(n, "rupee") == "rupee" for n, _, _ in am.BAND_STOCKS if n != "MCX"))
 
 print(f"\n{'ALL PASS' if not failed else str(failed) + ' FAILED'}")
 sys.exit(1 if failed else 0)

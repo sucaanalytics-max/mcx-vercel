@@ -331,14 +331,36 @@
     return out;
   }
 
-  // Revenue in, price out: the latest line at a chosen 45-day ADR, with the ±2 SD band
+  // Revenue in, price out: the latest line at a chosen 45-day ADR, with the ±2 SD band.
+  // Rupee method: line ± 2 SD in ₹. Ratio method: centre = line × e^mu, band = centre × e^(±2 sigma).
   function calcLine(t, adr) {
     const a = Number(adr);
     if (!(a > 0) || !isFinite(a)) return { error: 'Enter a 45-day revenue above ₹0 Cr.' };
     if (a > t.adr45 * 5) return { error: `Enter a figure within 5× today’s ₹${num(t.adr45, 2)} Cr.` };
+    if (t.method === 'ratio') {
+      const fit = t.a + t.b * a;
+      if (!(fit > 0)) return { error: 'The line is below ₹0 at that revenue; enter a higher figure.' };
+      const line = fit * Math.exp(t.mu);
+      return { line, buyWatch: line * Math.exp(-2 * t.sigma), trim: line * Math.exp(2 * t.sigma) };
+    }
     const line = t.a + t.b * a;
     return { line, buyWatch: line - 2 * t.sd, trim: line + 2 * t.sd };
   }
+
+  // How the bands are measured, for the calculator note: ₹ SD, or ± % of the line
+  function bandMethodText(t) {
+    if (t.method !== 'ratio') return `bands at ±1 and ±2 SD of ₹${num(t.sd, 0)}`;
+    const p = k => num((Math.exp(k * t.sigma) - 1) * 100, 0);
+    return `bands on actual ÷ line: ±1 SD is −${num((1 - Math.exp(-t.sigma)) * 100, 0)}% / +${p(1)}%, ±2 SD −${num((1 - Math.exp(-2 * t.sigma)) * 100, 0)}% / +${p(2)}%`;
+  }
+
+  // The focus chart's two views: the revenue line (with states) or price ÷ 45-day revenue (descriptive)
+  const BAND_VIEWS = {
+    line: { line: 'line', lo1: 'lo1', lo2: 'lo2', hi1: 'hi1', hi2: 'hi2', z: 'z', states: true },
+    ratio: { line: 'rv_line', lo1: 'rv_lo1', lo2: 'rv_lo2', hi1: 'rv_hi1', hi2: 'rv_hi2', z: 'rv_z', states: false },
+  };
+  // Rows a view can draw (the ratio view needs MIN_OBS days of its own history)
+  const viewRows = (rows, view) => rows.filter(r => r[BAND_VIEWS[view].line] !== undefined && r[BAND_VIEWS[view].line] !== null);
 
   // The count line under the headline
   function bandCount(stocks) {
@@ -369,7 +391,7 @@
   MCX.signalsModel = { HOT, COLD, W, streak, cushion, changes, momLede, overlayText, forward, contributions, ensLede, ecmText, pill,
                        MOM_RULES_FIXED, afterRules, inStudy, tradeBacktest, momCaveat,
                        COMPOSITE, REGIME, OVERLAY, ECM, ACTIVITY, optLede, legsText, trackRows, BOOK, BAND, bandLede, turnUpText,
-                       flipText, gaugeX, stateRuns, calcLine, bandCount, bandThrough, bandDateText };
+                       flipText, gaugeX, stateRuns, calcLine, bandMethodText, BAND_VIEWS, viewRows, bandCount, bandThrough, bandDateText };
   if (window.MCX_TEST) return;
 
   // ════════════════════════════════════════════════════════════════════════
@@ -911,7 +933,8 @@
   //  Action cards per stock, then one focus chart with a state ribbon, a revenue-in
   //  calculator and the recent flags for the selected stock.
   // ════════════════════════════════════════════════════════════════════════
-  const BD = { data: null, err: null, width: 0, sel: null, calc: {} };
+  const BD = { data: null, err: null, width: 0, sel: null, calc: {}, view: null };
+  const bdView = () => BD.view || (MCX.storage.get('mcx.bands.view') === 'ratio' ? 'ratio' : 'line');
   const BAND_RANGES = ['Q', '1Y', '2Y', 'Max'];
   const bdUrl = () => '/api/models?view=bands&range=' + (rangeState.bands || '1Y');
   const sdTxt = v => `${v >= 0 ? '+' : '−'}${num(Math.abs(v), 2)}`;
@@ -989,59 +1012,80 @@
   function renderBandFocus() {
     const s = bdSelected(), ok = bdOk();
     if (!s) {
-      $('bdTabs').innerHTML = ''; $('bdChart').innerHTML = '<p class="note">No stock could be computed.</p>';
+      $('bdTabs').innerHTML = ''; $('bdViews').innerHTML = ''; $('bdChart').innerHTML = '<p class="note">No stock could be computed.</p>';
       $('bdLegend').innerHTML = ''; $('bdCalc').innerHTML = ''; $('bdFlags').innerHTML = '';
       return;
     }
+    const view = bdView();
     $('bdTabs').innerHTML = ok.map(x => `<button type="button" class="bd-tab" data-stock="${esc(x.name)}" aria-pressed="${x.name === s.name}">${esc(x.name)}</button>`).join('');
-    if ((s.history || []).length > 1) bandChart($('bdChart'), s);
-    else $('bdChart').innerHTML = '<p class="note">Not enough history for a chart.</p>';
-    $('bdLegend').innerHTML = '<span><i class="sw sw--line"></i>Share price</span><span><i class="sw sw--typical"></i>Revenue line</span>'
-      + '<span><i class="sw sw--band1"></i>±1 SD</span><span><i class="sw sw--band2"></i>±2 SD</span>'
-      + '<span><i class="sw sw--rib-up"></i>Ribbon: turning up (light: at lower band)</span><span><i class="sw sw--rib-down"></i>Turning down (light: at upper band)</span>';
+    $('bdViews').innerHTML = [['line', 'Revenue line'], ['ratio', 'Ratio']].map(([k, t]) =>
+      `<button type="button" class="bd-tab" data-view="${k}" aria-pressed="${k === view}">${t}</button>`).join('');
+    drawBandChart(s);
+    const ratioBands = s.method === 'ratio';
+    $('bdLegend').innerHTML = view === 'line'
+      ? '<span><i class="sw sw--line"></i>Share price</span><span><i class="sw sw--typical"></i>Revenue line</span>'
+        + `<span><i class="sw sw--band1"></i>±1 SD</span><span><i class="sw sw--band2"></i>±2 SD${ratioBands ? ', measured on actual ÷ line' : ', in ₹'}</span>`
+        + '<span><i class="sw sw--rib-up"></i>Ribbon: turning up (light: at lower band)</span><span><i class="sw sw--rib-down"></i>Turning down (light: at upper band)</span>'
+      : '<span><i class="sw sw--line"></i>Share price</span><span><i class="sw sw--typical"></i>45-day revenue × its average price multiple</span>'
+        + '<span><i class="sw sw--band1"></i>±1 SD</span><span><i class="sw sw--band2"></i>±2 SD of the multiple</span>'
+        + '<span>Descriptive only: no state or signal is read from this view</span>';
     renderBandCalc(s);
     renderBandFlags(s);
   }
 
-  function bandChart(box, s) {
-    const rows = s.history;
+  function drawBandChart(s) {
+    const rows = viewRows(s.history || [], bdView());
+    if (rows.length > 1) bandChart($('bdChart'), s, rows, bdView());
+    else $('bdChart').innerHTML = '<p class="note">Not enough history for a chart.</p>';
+  }
+
+  function bandChart(box, s, rows, view) {
+    const K = BAND_VIEWS[view];
     const w = Math.round(box.clientWidth) || 900, compact = w < 520;
     const long = ['1Y', '2Y', 'Max'].includes(rangeState.bands || '1Y') && rows.length > 200;
     const pl = compact ? 46 : 58, pr = compact ? 10 : 112, aTop = 10, aH = compact ? 200 : 280;
     const ribY = aTop + aH + 10, ribH = 8, h = ribY + ribH + 28, iw = w - pl - pr;
     const X = i => pl + iw * i / (rows.length - 1), step = iw / Math.max(1, rows.length - 1);
-    const [aLo, aHi] = span(rows.flatMap(r => [r.close, r.lo2, r.hi2]), 0.04);
+    const [aLo, aHi] = span(rows.flatMap(r => [r.close, r[K.lo2], r[K.hi2]]), 0.04);
     const YA = v => aTop + aH * (1 - (v - aLo) / (aHi - aLo));
-    const last = rows[rows.length - 1];
-    const sv = [V.open(w, h, `${s.name}: price ₹${num(last.close, 0)} against the revenue line ₹${num(last.line, 0)}, z ${sdTxt(last.z)}, ${fmt.span(rows[0].date, last.date)}`)];
+    const last = rows[rows.length - 1], lineName = K.states ? 'Line' : 'Average';
+    const sv = [V.open(w, h, K.states
+      ? `${s.name}: price ₹${num(last.close, 0)} against the revenue line ₹${num(last[K.line], 0)}, z ${sdTxt(last[K.z])}, ${fmt.span(rows[0].date, last.date)}`
+      : `${s.name}: price ₹${num(last.close, 0)} against 45-day revenue times its average multiple, ₹${num(last[K.line], 0)}, z ${sdTxt(last[K.z])}, ${fmt.span(rows[0].date, last.date)}`)];
     V.niceTicks(aHi, compact ? 3 : 5, aLo).forEach(v => sv.push(`<line x1="${pl}" x2="${w - pr}" y1="${YA(v).toFixed(1)}" y2="${YA(v).toFixed(1)}" class="c-grid"/>`,
       txt(pl - 8, YA(v) + 4, 'c-tick', `₹${num(v, 0)}`, 'end')));
-    sv.push(`<path d="${bandPath(rows, X, YA, r => r.lo2, r => r.hi2)}" class="c-band-2"/>`,
-            `<path d="${bandPath(rows, X, YA, r => r.lo1, r => r.hi1)}" class="c-band-1"/>`,
-            `<path d="${path(rows, X, YA, 'line')}" class="c-typical"/>`, `<path d="${path(rows, X, YA, 'close')}" class="c-line"/>`);
-    // Turning-up starts as small up-triangles under the price
-    rows.forEach((r, i) => {
-      if (r.state === 'TURNING UP' && (i === 0 || rows[i - 1].state !== 'TURNING UP')) {
-        const x = X(i), y = YA(r.close) + 10;
-        sv.push(`<path d="M${(x - 5).toFixed(1)},${(y + 7).toFixed(1)}L${(x + 5).toFixed(1)},${(y + 7).toFixed(1)}L${x.toFixed(1)},${y.toFixed(1)}Z" class="c-turn-up"/>`);
-      }
-    });
-    // State ribbon: one coloured run per stretch of the same state
-    stateRuns(rows).forEach(run => {
-      const x0 = Math.max(pl, X(run.from) - step / 2), x1 = Math.min(w - pr, X(run.to) + step / 2);
-      sv.push(`<rect x="${x0.toFixed(1)}" y="${ribY}" width="${Math.max(1, x1 - x0).toFixed(1)}" height="${ribH}" class="bd-rib-${run.key}"/>`);
-    });
+    sv.push(`<path d="${bandPath(rows, X, YA, r => r[K.lo2], r => r[K.hi2])}" class="c-band-2"/>`,
+            `<path d="${bandPath(rows, X, YA, r => r[K.lo1], r => r[K.hi1])}" class="c-band-1"/>`,
+            `<path d="${path(rows, X, YA, K.line)}" class="c-typical"/>`, `<path d="${path(rows, X, YA, 'close')}" class="c-line"/>`);
+    if (K.states) {
+      // Turning-up starts as small up-triangles under the price
+      rows.forEach((r, i) => {
+        if (r.state === 'TURNING UP' && (i === 0 || rows[i - 1].state !== 'TURNING UP')) {
+          const x = X(i), y = YA(r.close) + 10;
+          sv.push(`<path d="M${(x - 5).toFixed(1)},${(y + 7).toFixed(1)}L${(x + 5).toFixed(1)},${(y + 7).toFixed(1)}L${x.toFixed(1)},${y.toFixed(1)}Z" class="c-turn-up"/>`);
+        }
+      });
+      // State ribbon: one coloured run per stretch of the same state
+      stateRuns(rows).forEach(run => {
+        const x0 = Math.max(pl, X(run.from) - step / 2), x1 = Math.min(w - pr, X(run.to) + step / 2);
+        sv.push(`<rect x="${x0.toFixed(1)}" y="${ribY}" width="${Math.max(1, x1 - x0).toFixed(1)}" height="${ribH}" class="bd-rib-${run.key}"/>`);
+      });
+    }
     if (!compact) {
       const xl = w - pr + 10;
-      const ia = [{ y: YA(last.close) + 4, s: `₹${num(last.close, 0)}`, cls: 'c-label' }, { y: YA(last.line) + 4, s: `Line ₹${num(last.line, 0)}`, cls: 'c-label2' },
-                  { y: YA(last.hi2) + 4, s: `+2 SD ₹${num(last.hi2, 0)}`, cls: 'c-label3' }, { y: YA(last.lo2) + 4, s: `−2 SD ₹${num(last.lo2, 0)}`, cls: 'c-label3' }];
+      const ia = [{ y: YA(last.close) + 4, s: `₹${num(last.close, 0)}`, cls: 'c-label' }, { y: YA(last[K.line]) + 4, s: `${lineName} ₹${num(last[K.line], 0)}`, cls: 'c-label2' },
+                  { y: YA(last[K.hi2]) + 4, s: `+2 SD ₹${num(last[K.hi2], 0)}`, cls: 'c-label3' }, { y: YA(last[K.lo2]) + 4, s: `−2 SD ₹${num(last[K.lo2], 0)}`, cls: 'c-label3' }];
       V.spread(ia, 15, aTop, aTop + aH).forEach(it => sv.push(txt(xl, it.y, it.cls, it.s)));
-      sv.push(txt(xl, ribY + ribH - 1, 'c-label3', 'State'));
+      if (K.states) sv.push(txt(xl, ribY + ribH - 1, 'c-label3', 'State'));
     }
     sv.push(dateTicks(rows, X, h - 6, long, compact), '</svg>');
     box.innerHTML = sv.join('');
     V.hover(box, { pl, pt: aTop, iw, ih: ribY + ribH - aTop, h, pb: h - ribY - ribH }, rows.map((_, i) => X(i)), i => {
       const r = rows[i];
+      if (!K.states) {
+        return `<strong>${fmt.day(r.date)}</strong><br>₹${num(r.close, 0)} vs ₹${num(r[K.line], 0)} · z ${sdTxt(r[K.z])}`
+          + `<br><span class="c-tip-sub">Price ÷ 45-day revenue ${num(r.close / r.adr45, 0)}× against an average of ${num(r.rv_mult, 0)}×</span>`;
+      }
       return `<strong>${fmt.day(r.date)}</strong> · ${esc(label(BAND, r.state))}<br>₹${num(r.close, 0)} vs line ₹${num(r.line, 0)} · z ${sdTxt(r.z)}`
         + `<br><span class="c-tip-sub">45-day revenue ₹${num(r.adr45, 2)} Cr · 10d/45d ${r.ratio === null ? '—' : num(r.ratio, 2)}</span>`;
     });
@@ -1055,7 +1099,7 @@
       + `<input id="bdAdr" type="number" inputmode="decimal" min="0" step="0.1" value="${esc(String(v))}">`
       + '<button type="button" data-step="-0.1">−10%</button><button type="button" data-step="0.1">+10%</button><button type="button" data-step="0">Today</button></div>'
       + '<div id="bdCalcOut"></div>'
-      + `<p class="note">Line: price = ${num(t.a, 0)} + ${num(t.b, 1)} × 45-day revenue, fitted on ${num(t.n)} days before today; SD ₹${num(t.sd, 0)}. Line values, not targets.</p>`;
+      + `<p class="note">Line: price = ${num(t.a, 0)} + ${num(t.b, 1)} × 45-day revenue${t.method === 'ratio' ? `, × ${num(Math.exp(t.mu), 3)} (the average of actual ÷ line)` : ''}, fitted on ${num(t.n)} days before today; ${esc(bandMethodText(t))}. Line values, not targets.</p>`;
     bandCalcOut(s);
   }
   function bandCalcOut(s) {
@@ -1084,6 +1128,13 @@
   // Card and tab clicks select a stock; the calculator recomputes as you type
   $('bdCards').addEventListener('click', e => { const b = e.target.closest('button[data-stock]'); if (b) bdSelect(b.dataset.stock); });
   $('bdTabs').addEventListener('click', e => { const b = e.target.closest('button[data-stock]'); if (b) bdSelect(b.dataset.stock); });
+  $('bdViews').addEventListener('click', e => {
+    const b = e.target.closest('button[data-view]');
+    if (!b || !BAND_VIEWS[b.dataset.view]) return;
+    BD.view = b.dataset.view;
+    MCX.storage.set('mcx.bands.view', BD.view);
+    renderBandFocus();
+  });
   $('bdCalc').addEventListener('input', e => {
     if (e.target.id !== 'bdAdr') return;
     const s = bdSelected(); if (!s) return;
@@ -1107,7 +1158,7 @@
       requestAnimationFrame(() => {
         queued = false;
         const el = $('bands'), s = bdSelected();
-        if (BD.data && s && el.clientWidth && Math.abs(el.clientWidth - BD.width) > 2) { BD.width = el.clientWidth; if ((s.history || []).length > 1) bandChart($('bdChart'), s); }
+        if (BD.data && s && el.clientWidth && Math.abs(el.clientWidth - BD.width) > 2) { BD.width = el.clientWidth; drawBandChart(s); }
       });
     }).observe($('bands'));
   }

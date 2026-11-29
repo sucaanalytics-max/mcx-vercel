@@ -538,6 +538,7 @@ html.dark .td-panel { box-shadow: none; }
 .bd-g-dot { position: absolute; top: 8px; width: 14px; height: 14px; border-radius: 50%; transform: translateX(-50%);
   background: var(--mcx-text); border: 2px solid var(--mcx-surface); }
 .bd-g-avg { position: absolute; top: 4px; height: 22px; border-left: 1.5px dashed var(--mcx-text-2); transform: translateX(-0.75px); }
+.bd-tabrow { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: flex-start; }
 .bd-tabs { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; margin: 0 0 12px; border-radius: 6px; background: var(--mcx-surface-2); }
 .bd-tab { font: inherit; font-size: 13px; padding: 5px 12px; border: 0; border-radius: 5px; background: transparent; color: var(--mcx-text-2); cursor: pointer; }
 .bd-tab[aria-pressed="true"] { background: var(--mcx-surface); color: var(--mcx-text); font-weight: 600; box-shadow: var(--mcx-shadow-sm); }

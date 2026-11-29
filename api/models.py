@@ -433,6 +433,10 @@ BAND_STOCKS = [
     ("Angel One", "ANGELONE.NS", "sb_daily_revenue, latest run (NSE-BSE project; a model, not reported revenue)"),
 ]
 ANGEL_SEGMENTS = ("fo", "cash", "comm", "mtf_net")     # as in the private tusk-strategy-research study (Addendum A)
+# Band method per stock (lib/strategy_bands): MCX moved to bands on actual / predicted after the
+# pre-registered follow-up (docs/ADR_Bands_Followup_Results.md); BSE and Angel One were not in that
+# study and keep the rupee bands the verdict tested.
+BAND_METHOD = {"MCX": "ratio"}
 
 
 # MCX revenue before Sep 2024 is the Jan 2022 - Aug 2024 backfill, scaled per quarter to reported
@@ -442,14 +446,17 @@ MCX_CLEAN_FROM = "2024-09-01"
 
 
 def _mcx_band_inputs():
-    from lib.mcx_config import FINAL_ROW_SOURCES
+    from lib.mcx_config import FINAL_ROW_SOURCES, MCX_SPECIAL_SESSIONS
     today = now_ist().strftime("%Y-%m-%d")
+    # Muhurat rows carry an ordinary day_type (EXPIRY/HIGH/LOW/MEDIUM), so the day_type check alone
+    # keeps them; the calendar's special sessions are dropped as in lib/cron_valuation.
     rev = supabase_read_all("mcx_daily_revenue",
                             f"?select=trading_date,total_rev_cr,day_type,source&trading_date=gte.{MCX_CLEAN_FROM}"
                             "&order=trading_date.asc", max_rows=20000)
     rev_rows = [(r["trading_date"], float(r["total_rev_cr"])) for r in rev
                 if _f(r.get("total_rev_cr")) and float(r["total_rev_cr"]) > 0
                 and "muhurat" not in (r.get("day_type") or "").lower()
+                and r["trading_date"] not in MCX_SPECIAL_SESSIONS
                 and (r["trading_date"] < today or r.get("source") in FINAL_ROW_SOURCES)]
     px = supabase_read_all("mcx_share_price", f"?select=trading_date,close&trading_date=gte.{MCX_CLEAN_FROM}"
                            "&order=trading_date.asc", max_rows=20000)
@@ -522,7 +529,9 @@ def generate_bands_response(range_key="1Y"):
             if why:
                 entry.update(available=False, reason=why)
             else:
-                rows = sb.compute(rev_rows, price_rows)
+                method = BAND_METHOD.get(name, "rupee")
+                rows = sb.compute(rev_rows, price_rows, method=method)
+                entry["method"] = method
                 if not rows:
                     entry.update(available=False, reason="Not enough history to fit the line")
                 else:

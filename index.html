@@ -20,11 +20,11 @@
 <script defer src="/_vercel/insights/script.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400&family=Source+Serif+4:opsz,wght@8..60,600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/assets/css/tokens.css?v=5e2b9d14">
-<link rel="stylesheet" href="/assets/css/base.css?v=5e2b9d14">
-<link rel="stylesheet" href="/assets/css/components.css?v=5e2b9d14">
-<link rel="stylesheet" href="/assets/css/shell.css?v=5e2b9d14">
-<link rel="stylesheet" href="/assets/css/v2.css?v=5e2b9d14">
+<link rel="stylesheet" href="/assets/css/tokens.css?v=7468093a">
+<link rel="stylesheet" href="/assets/css/base.css?v=7468093a">
+<link rel="stylesheet" href="/assets/css/components.css?v=7468093a">
+<link rel="stylesheet" href="/assets/css/shell.css?v=7468093a">
+<link rel="stylesheet" href="/assets/css/v2.css?v=7468093a">
 </head>
 <body>
 
@@ -412,7 +412,10 @@
   <div class="sec-head"><div><h2 id="bdChartTitle">Price against its revenue line <span id="bdRangeLabel">(1 year)</span></h2>
     <div class="sec-sub">The line on each day uses only the days before it, so past bands are what the tracker showed then</div></div>
     <span id="bdRange"></span></div>
-  <div class="bd-tabs" id="bdTabs" role="group" aria-label="Stock"></div>
+  <div class="bd-tabrow">
+    <div class="bd-tabs" id="bdTabs" role="group" aria-label="Stock"></div>
+    <div class="bd-tabs" id="bdViews" role="group" aria-label="View"></div>
+  </div>
   <div class="chart-box" id="bdChart"></div>
   <div class="legend" id="bdLegend"></div>
 </section>
@@ -436,6 +439,7 @@
     <li><span class="pill pill--strong-up"><span aria-hidden="true">&#9650;</span>Turning up</span> The live signal for BSE and Angel One: the 10-day revenue average is above the 45-day and the price is at least 1 SD below its line. Long only, small size until it has more history. On MCX it hasn&rsquo;t held up; there the signal that passed is the revenue trend alone (10-day above 45-day, long only).</li>
     <li><span class="pill pill--up"><span aria-hidden="true">&#9650;</span>At lower band</span> Buy-watch: the price is 2 SD or more below its line.</li>
     <li><span class="pill pill--caution"><span aria-hidden="true">!</span>At upper band / turning down</span> Exit flag: returns afterwards were below average. Trim longs; don&rsquo;t short.</li>
+    <li><strong>How the bands are measured.</strong> MCX&rsquo;s bands are on actual &divide; line (mean &plusmn; SD of the log ratio), so they widen as the price rises; BSE and Angel One are still in &#8377;. The switch for MCX follows a pre-registered follow-up (docs/ADR_Bands_Followup_Results.md, 29 Nov 2026); the verdict below was tested on &#8377; bands. The <em>Ratio</em> view (price &divide; 45-day revenue against its average) is descriptive only.</li>
   </ul>
   <details class="bd-details">
     <summary>What the test found</summary>
@@ -888,12 +892,12 @@ fair value   = run-rate EPS × median P/E of the last 252 days</pre>
 </dialog>
 
 <!-- ═══ JAVASCRIPT ═══════════════════════════════════════════════════════════ -->
-<script src="/assets/js/core.js?v=5e2b9d14"></script>
-<script src="/assets/js/today.js?v=5e2b9d14"></script>
-<script src="/assets/js/revenue.js?v=5e2b9d14"></script>
-<script src="/assets/js/value.js?v=5e2b9d14"></script>
-<script src="/assets/js/lab.js?v=5e2b9d14"></script>
-<script src="/assets/js/signals.js?v=5e2b9d14"></script>
-<script src="/assets/js/shell.js?v=5e2b9d14"></script>
+<script src="/assets/js/core.js?v=7468093a"></script>
+<script src="/assets/js/today.js?v=7468093a"></script>
+<script src="/assets/js/revenue.js?v=7468093a"></script>
+<script src="/assets/js/value.js?v=7468093a"></script>
+<script src="/assets/js/lab.js?v=7468093a"></script>
+<script src="/assets/js/signals.js?v=7468093a"></script>
+<script src="/assets/js/shell.js?v=7468093a"></script>
 </body>
 </html>
