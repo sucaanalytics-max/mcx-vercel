@@ -5,7 +5,10 @@ docs/VIX_Options_Signals_Preregistration.md.
 Modes:
   fetch dhan|yf|bhav     cache raw inputs in ~/.cache/mcx-vercel/vix_options/ (outside git)
   inventory              what each source holds; no feature-vs-return numbers
-  run [OUT_JSON]         the pre-registered tables; OUT_JSON gets every per-day value
+  run [OUT_JSON] [--traded-legs-only]
+                         the pre-registered tables; OUT_JSON gets every per-day value. The flag is the
+                         post-hoc sensitivity that drops settle-priced (untraded) option legs
+  explore RUN_JSON       post-hoc (not pre-registered): reversal lifts against price-only controls
   size [RUNS]            size check of the decision rules: the same run on synthetic random-walk
                          prices (real features), counting passes, which are all false by construction
 
@@ -55,6 +58,7 @@ ZIGZAG, REV_WIN = 0.10, 10
 COST = 0.0025
 COVERAGE_BAR = 0.80
 MIN_SAMPLE = 250                # an indicator with fewer scoreable rows is reported as "not scored"
+TRADED_LEGS_ONLY = False         # post-hoc sensitivity (results doc): True ignores untraded (settle-priced) legs
 OPT_START = "2021-09-01"          # inventory coverage rule (prereg A): first month from which ≥ 80% of days have a traded ATM option
 
 
@@ -297,6 +301,8 @@ def chain_features(d: str, rs: list[dict]) -> dict:
         def leg_iv(k, typ):
             x = legs.get((k, typ))
             if x is None:
+                return float("nan"), False
+            if TRADED_LEGS_ONLY and not x["traded"]:
                 return float("nan"), False
             p = x["close"] if x["traded"] and x["close"] == x["close"] and x["close"] > 0 else x["settle"]
             return implied_vol(p, F, k, T, typ == "CE"), x["traded"]
@@ -1291,6 +1297,96 @@ def size_check(runs: int):
           f"all rules {sum(r[3] > 0 for r in rows)}/{runs}.")
 
 
+def explore(run_json: str):
+    """POST-HOC (added after the pre-registered run; not part of any decision rule).
+
+    Reversal lifts can be high simply because a condition encodes recent price moves: a zig-zag
+    trough sits right after a decline. Two controls:
+      A. the same lift for price-only conditions (k-day return in its expanding 10th / 90th pct);
+      B. for every VIX / option condition with reversal p < 0.05, the lift against a price-matched
+         base: the expected hit rate of its episode starts given each start's quintile of the
+         10-day return (expanding percentile, prior rows), with a circular-shift p."""
+    J = json.loads(Path(run_json).read_text())
+    axis = build_axis()
+    dates, close = axis["dates"], axis["close"]
+    N = len(dates)
+    troughs, peaks, last_conf = zigzag(close, ZIGZAG)
+    ahead = {}
+    for nm, piv in (("trough", troughs), ("peak", peaks)):
+        ps = np.array(piv, int)
+        ahead[nm] = np.array([bool(((ps >= i) & (ps <= i + REV_WIN)).any()) for i in range(N)])
+    rk = {}
+    for k in (5, 10, 20):
+        r = np.full(N, np.nan)
+        r[k:] = close[k:] / close[:-k] - 1
+        rk[k] = exp_pct(r)
+    quint = np.where(np.isnan(rk[10]), np.nan, np.minimum(4, np.floor(rk[10] / 20)))
+    hvp = exp_pct(hv(close, 20))
+    terc = np.where(np.isnan(hvp), np.nan, np.minimum(2, np.floor(hvp / (100 / 3))))
+    strata = {"price": quint, "price+vol": np.where(np.isnan(quint) | np.isnan(terc), np.nan, quint * 3 + terc)}
+    rng = np.random.default_rng(PERM_SEED + 2)
+
+    def starts_of(v):
+        v = v.astype(bool)
+        return np.flatnonzero(v & ~np.r_[False, v[:-1]])
+
+    def lifts(cond, rows, nm, adj, by="price"):
+        st_ = strata[by]
+        rows = rows[(rows + REV_WIN < last_conf) & ~np.isnan(cond[rows]) & ~np.isnan(st_[rows])]
+        hit = ahead[nm][rows]
+        q = st_[rows].astype(int)
+        qb = np.array([hit[q == j].mean() if (q == j).any() else np.nan for j in range(15)])
+        v = cond[rows] == 1
+        def stat(vv):
+            s = starts_of(vv)
+            if not len(s):
+                return np.nan
+            exp_ = np.nanmean(qb[q[s]]) if adj else hit.mean()
+            return hit[s].mean() / exp_ if exp_ > 0 else np.nan
+        obs = stat(v)
+        null = np.array([stat(np.roll(v, o)) for o in rng.integers(MIN_SHIFT, len(rows) - MIN_SHIFT, size=N_PERM)])
+        return obs, float((1 + np.nansum(null >= obs)) / (1 + N_PERM)), len(starts_of(v))
+
+    print("# Post-hoc: are the reversal lifts more than recent price action? (not pre-registered)\n")
+    print(f"Zig-zag 10%: {len(troughs)} troughs, {len(peaks)} peaks, confirmed to {dates[last_conf]}.\n")
+    print("## A. Price-only conditions (k-day return, expanding percentile)\n")
+    print("| Condition | Sample | Starts | Trough lift (p) | Peak lift (p) |\n|---|---|---|---|---|")
+    for lab0, start in (("V sample", EVAL_START), ("O sample", OPT_START)):
+        rows = np.flatnonzero(np.array([d >= start for d in dates]) & ~np.isnan(close))
+        for k in (5, 10, 20):
+            for side, op, q in (("≤ 10th", "le", 10), ("≥ 90th", "ge", 90)):
+                c = _cmp(rk[k], op, q)
+                tl, tp, n = lifts(c, rows, "trough", False)
+                pl, pp, _ = lifts(c, rows, "peak", False)
+                print(f"| {k}d return {side} | {lab0} | {n} | {tl:.2f} ({tp:.3f}) | {pl:.2f} ({pp:.3f}) |")
+    print("\n## B. VIX / option conditions with reversal p < 0.05: lift against a price-matched base\n")
+    print("Price-matched base = mean hit rate of the 10-day-return quintile each episode start falls in. "
+          "Price + vol = the same over 10-day-return quintile × HV20 tercile (expanding percentiles): pivots of a "
+          "fixed-% zig-zag are denser when volatility is high.\n")
+    print("| Family | Condition | Event | Starts | Lift (p) | Price-matched lift (p) | Price + vol matched lift (p) |\n|---|---|---|---|---|---|---|")
+    by_date, _ = load_bhav()
+    F_, C_ = build_features(axis, option_panel(axis, by_date))
+    cmap = {c[2]: c[3] for c in C_}
+    kept, kept2, tested = 0, 0, 0
+    for r in J["results"]:
+        for nm in ("trough", "peak"):
+            rv = r["rev"][nm]
+            if rv["lift"] is None or rv["p"] >= 0.05:
+                continue
+            sm = J["samples"][f"{r['family']}|{r['indicator']}"]
+            rows = np.array(sm["common"], int)
+            la, pa, n = lifts(cmap[r["label"]], rows, nm, True)
+            lv, pv, _ = lifts(cmap[r["label"]], rows, nm, True, "price+vol")
+            tested += 1
+            kept += pa < 0.05
+            kept2 += pv < 0.05
+            print(f"| {r['family']} | {r['label']} | {nm} | {rv['n']} | {rv['lift']:.2f} ({rv['p']:.3f}) | {la:.2f} ({pa:.3f}) | "
+                  f"{lv:.2f} ({pv:.3f}) |")
+    tot = sum(1 for r in J["results"] for nm in ("trough", "peak") if r["rev"][nm]["lift"] is not None)
+    print(f"\n{tested} of {tot} condition-event lifts had p < 0.05 (about {0.05 * tot:.0f} expected by chance if independent); "
+          f"{kept} keep p < 0.05 against the price-matched base, {kept2} against the price + volatility base.")
+
+
 def _feature_families():
     out = [(f"vix_pct{L}", "V1") for L in (60, 120, 250)] + [("vix_pctexp", "V1")]
     out += [(f"vix_z{L}", "V2") for L in (10, 20, 45, 60, 90, 120)]
@@ -1316,9 +1412,13 @@ def main():
     if args[0] == "inventory":
         inventory(); return 0
     if args[0] == "run":
-        run(args[1] if len(args) > 1 else None); return 0
+        global TRADED_LEGS_ONLY
+        TRADED_LEGS_ONLY = "--traded-legs-only" in args
+        run(next((a for a in args[1:] if not a.startswith("--")), None)); return 0
     if args[0] == "size":
         size_check(int(args[1]) if len(args) > 1 else 10); return 0
+    if args[0] == "explore":
+        explore(args[1]); return 0
     print(f"unknown mode {args[0]}"); return 2
 
 
