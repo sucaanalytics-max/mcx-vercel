@@ -150,6 +150,7 @@ commodity price step; no endpoint reads it any more), `mcx_options_paper`,
 | `MCX_IMPERSONATE` | curl_cffi target (default chrome142) |
 | `MCX_PYTHON` | interpreter override for the launchd jobs |
 | `MCX_CONTRACT_EOD_DIR` | folder for the per-contract EOD CSVs (default `~/tradingone/data/mcx_contract_eod`) |
+| `MCX_TESTS_SKIP_LIVE` | `1` skips `test_bhav_refresh.py`'s live MCX sections, for machines MCX refuses (cloud sessions get HTTP 403). Set it in the cloud environment, **never on the relay Mac** |
 
 Dhan (options paper trading only; futures OI comes from MCX's Bhavcopy,
 `lib/mcx_bhavcopy.py`, no login): `~/.dhan/credentials.json`, else
