@@ -59,12 +59,49 @@ Each cell in "Shifts ≥ actual" is the share of the 409 shifts that did at leas
 
 **SH:** 5 of 8 shorts lost. The worst ran from 29 Jul to 26 Aug 2026: the share rose 23.3% against the short.
 
+## Timing and costs (added 30 Nov 2026)
+
+Each cell shows what ₹100 became.
+- **"1 day later":** every position is shifted one trading day later, so trades happen at the close two days after the signal.
+- **Higher costs:** the same trades priced at 0.25% and 0.5% per side.
+
+| Rule | As run | 1 day later | 2 days later | Cost 0.25%/side | Cost 0.5%/side |
+|---|---|---|---|---|---|
+| BH | ₹312.4 | ₹321.4 | ₹315.2 | ₹311.7 | ₹310.1 |
+| ST | ₹404.1 | ₹371.9 | **₹290.0** | ₹391.2 | ₹366.5 |
+| RT | ₹236.7 | ₹170.1 | ₹170.6 | ₹228.5 | ₹213.0 |
+| TU | ₹152.0 | ₹136.9 | ₹124.8 | ₹150.5 | ₹147.5 |
+| TR | ₹143.6 | ₹134.6 | ₹122.3 | ₹142.1 | ₹139.3 |
+| SH | ₹68.9 | ₹65.4 | ₹58.6 | ₹67.7 | ₹65.4 |
+
+- **ST's lead depends on trading at the next close.**
+  - It leads buy and hold by about ₹92 at the next close.
+  - One day later the lead is about ₹50.
+  - Two days later ST trails by ₹25.
+  - Most of the edge comes in the first day or two after the signal, which fits the follow-up's strongest result being at 5 days.
+- **Costs hardly matter.** Even at 0.5% per side, ST ends at ₹367.
+
+## Data checks (30 Nov 2026)
+
+- **Share prices against Yahoo Finance (MCX.NS):** our closes match on the 396 days both sources have. The largest gap is 0.26%, on 2 May 2025.
+  - Re-running every rule on Yahoo closes gives the same ₹100 results; only TR changes, ₹143.4 against ₹143.6.
+  - The 1:5 split of 2 Jan 2026 is already adjusted in our series.
+- **Sunday 1 Feb 2026, Budget-day special session (−11.7%):** this session is in our table but missing from Yahoo.
+  - It is consistent with Yahoo's −8.2% from 30 Jan to 2 Feb.
+- **Buy and hold by hand:** ₹1,245.10 (close 24 Apr 2025) to ₹3,900.00 (close 27 Nov 2026), after two 0.125% costs, gives ₹312.45.
+- **Dividends are excluded:** ₹6 went ex on 8 Aug 2025 and ₹8 on 28 Aug 2026.
+  - Including them gives BH ₹314.4 and ST ₹406.7; the other rules move by under ₹1.
+- **Revenue as stored today:** the revenue series is the stored one, after `daily_verify` reconciliation.
+  - The late-night figure known at the time may have differed slightly.
+  - This was not checked.
+
 ## Reading
 
 - **ST is the only rule that beat buy and hold, and the only one to pass the luck check (1 of 409 shifts).**
   - It is the follow-up's "stretched" result (−4.7% at 5 days, t −2.70) turned into an exit rule, on the same 19 months.
   - It therefore restates that evidence and does not confirm it.
   - It rests on 12 spells in one rising market.
+  - Its lead over buy and hold disappears if trades come two days after the signal instead of one (see Timing and costs).
 - **TU and TR won every trade, but they held the share for only 80 of 410 days while it tripled.**
   - Random timings matched them 10–18% of the time.
   - This is consistent with the follow-up's t of 1.49 and 0.94.
