@@ -147,16 +147,16 @@ const feed = {
            reading: { implied_move: 0.0552, threshold_rich: 0.0467, vol_view: 'rich', book: 'EVT_IFLY' } },
 };
 const ol = M.optLede(feed);
-check('options headline before entry, both bullish', ol.head, 'Bullish: next paper entry Fri 6 Nov');
+check('options headline before entry, both bullish', ol.head, 'The revenue trend is bullish, so a paper trade is lined up for Fri 6 Nov.');
 check('options deck names the results-day pricing', ol.deck,
   'Both revenue-trend signals are bullish, so the rule takes the bullish spreads. Bearish readings are logged, never traded. '
   + 'Results on Tue 3 Nov: the options price a 5.5% move, against a 4.67% threshold.');
 const flat = { ...feed, signals: { v45_20: { signal: -0.01 }, v60_40: { signal: -0.02 } }, event: null };
-check('options headline when neither signal is bullish', M.optLede(flat).head, 'No trade lined up: the revenue trend is not rising');
+check('options headline when neither signal is bullish', M.optLede(flat).head, 'No paper trade is lined up: the revenue trend is not rising.');
 check('options headline in a trade', M.optLede({ ...feed, recommendation: { phase: 'in_trade', trades: [] },
-  positions: [{ shadow: false }, { shadow: false }, { shadow: true }] }).head, 'Holding 2 paper spreads until Thu 19 Nov');
+  positions: [{ shadow: false }, { shadow: false }, { shadow: true }] }).head, 'Holding 2 paper spreads until Thu 19 Nov.');
 check('options headline between series', M.optLede({ ...feed, recommendation: { phase: 'after_exit', next_entry: '2026-12-14', trades: [] } }).head,
-  'Between series: next paper entry Mon 14 Dec');
+  'No paper trade is open; the next entry date is Mon 14 Dec.');
 check('put credit spread legs', M.legsText([{ strike: 3150, type: 'PE', qty: -1 }, { strike: 3000, type: 'PE', qty: 1 }]),
   'Sell 3,150 put · Buy 3,000 put');
 check('track rows drop shadows and attach the backtest', M.trackRows(

@@ -105,7 +105,10 @@
     const r = x => `₹${num(x, 0)}`;
     const house = st === 'near' ? `values MCX at ${r(t.base)} a share, close to the price`
       : `values MCX at ${r(t.base)} a share, ${Math.round(Math.abs(gap))}% ${gap > 0 ? 'above' : 'below'} the price`;
-    const dd = Math.abs(prem) < 5 ? 'the data-driven view has it near fair value' : `the data-driven view has it about ${Math.round(Math.abs(prem))}% ${prem > 0 ? 'overvalued' : 'undervalued'}`;
+    // Both views read the same way: their value against the price (not one as a gap, one as "overvalued").
+    const dgap = (fv.base / price - 1) * 100;
+    const dd = Math.abs(dgap) < 5 ? `the data-driven view puts it at ${r(fv.base)}, close to the price`
+      : `the data-driven view puts it at ${r(fv.base)}, ${Math.round(Math.abs(dgap))}% ${dgap > 0 ? 'above' : 'below'}`;
     const cs = k => `${k} case (${r(t[k])} at ${inp.pe[k]}×)`;
     const where = { near: `close to the house ${cs('base')}`, deep: `below even the house ${cs('bear')}`,
                     under: `between the house ${cs('bear')} and ${cs('base')}`, over: `between the house ${cs('base')} and ${cs('bull')}`,

@@ -254,11 +254,12 @@
     const live = (rec.trades || []).filter(t => !t.shadow && t.status === 'open');
     const held = (f.positions || []).filter(p => !p.shadow).length;
     let head;
-    if (ph === 'before_entry') head = bulls ? `Bullish: next paper entry ${fmt.day(f.entry_date)}` : 'No trade lined up: the revenue trend is not rising';
-    else if (ph === 'entry_day') head = live.length ? 'Paper spreads opened today' : 'No paper trade this series: the trend is not rising';
-    else if (ph === 'in_trade') head = held ? `Holding ${held} paper spread${held === 1 ? '' : 's'} until ${fmt.day(f.exit_date)}` : `No paper position this series; it ends ${fmt.day(f.exit_date)}`;
-    else if (ph === 'exit_day') head = 'Paper spreads closed today';
-    else head = rec.next_entry ? `Between series: next paper entry ${fmt.day(rec.next_entry)}` : 'Between series';
+    // Full sentences, like every other page's headline.
+    if (ph === 'before_entry') head = bulls ? `The revenue trend is bullish, so a paper trade is lined up for ${fmt.day(f.entry_date)}.` : 'No paper trade is lined up: the revenue trend is not rising.';
+    else if (ph === 'entry_day') head = live.length ? 'Paper spreads opened today.' : 'No paper trade this series: the revenue trend is not rising.';
+    else if (ph === 'in_trade') head = held ? `Holding ${held} paper spread${held === 1 ? '' : 's'} until ${fmt.day(f.exit_date)}.` : `No paper position this series; it ends ${fmt.day(f.exit_date)}.`;
+    else if (ph === 'exit_day') head = 'Paper spreads closed today.';
+    else head = rec.next_entry ? `No paper trade is open; the next entry date is ${fmt.day(rec.next_entry)}.` : 'No paper trade is open between series.';
     const trend = bulls === 2 ? 'Both revenue-trend signals are bullish'
       : bulls === 1 ? 'One of the two revenue-trend signals is bullish' : 'Neither revenue-trend signal is bullish';
     let deck = `${trend}, so the rule ${bulls ? 'takes' : 'skips'} the bullish spreads. Bearish readings are logged, never traded.`;

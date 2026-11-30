@@ -70,17 +70,17 @@ check('in words, all above', M.bandWords({ below: -3, above: 12 }), 'between 3% 
 // Headline: claims only what the whole range supports
 const avgs = [10, 11, 12, 13, 11.5, 10.5].map((value, i) => ({ key: ['d5', 'd10', 'd20', 'd45', 'qtd', 'fytd'][i], value }));
 check('above every average only when the low end clears them all',
-  M.headlineLive(16, { lo: 13.5, hi: 20, p90: 20 }, avgs, 60), 'Today is on course for about ₹16.0 Cr, above every recent average.');
+  M.headlineLive(16, { lo: 13.5, hi: 20, p90: 20 }, avgs, 60), 'Today is on course for about ₹16.00 Cr, above every recent average.');
 check('hedged when the low end does not clear them',
-  M.headlineLive(16, { lo: 12, hi: 23, p90: 30 }, avgs, 39), 'Today is tracking towards ₹16.0 Cr, but it is early: the likely range is ₹12.0 to ₹23.0 Cr.');
+  M.headlineLive(16, { lo: 12, hi: 23, p90: 30 }, avgs, 39), 'Today is tracking towards ₹16.00 Cr, but it is early: the likely range is ₹12.0 to ₹23.0 Cr.');
 check('no "early" once half the session is gone',
-  M.headlineLive(16, { lo: 12, hi: 23, p90: 30 }, avgs, 60), 'Today is tracking towards ₹16.0 Cr; the likely range is ₹12.0 to ₹23.0 Cr.');
+  M.headlineLive(16, { lo: 12, hi: 23, p90: 30 }, avgs, 60), 'Today is tracking towards ₹16.00 Cr; the likely range is ₹12.0 to ₹23.0 Cr.');
 check('below every average only when the high end is below them all',
-  M.headlineLive(7, { lo: 6, hi: 8.5, p90: 15 }, avgs, 70), 'Today is on course for about ₹7.0 Cr, below every recent average.');
+  M.headlineLive(7, { lo: 6, hi: 8.5, p90: 15 }, avgs, 70), 'Today is on course for about ₹7.00 Cr, below every recent average.');
 check('while the measured range loads, no claim about it',
-  M.headlineLive(16, null, avgs, 30, true), 'Today is tracking towards ₹16.0 Cr.');
+  M.headlineLive(16, null, avgs, 30, true), 'Today is tracking towards ₹16.00 Cr.');
 check('before 09:30 there is no range to lean on',
-  M.headlineLive(16, null, avgs, 2), 'Today is tracking towards ₹16.0 Cr, but it is too early to say how far to trust that.');
+  M.headlineLive(16, null, avgs, 2), 'Today is tracking towards ₹16.00 Cr, but it is too early to say how far to trust that.');
 
 // Where the rest of the day comes from (under the booked bar)
 check('before 17:00 the rest comes mostly in the evening', M.bookedNote(15.32, 5.28, 342),

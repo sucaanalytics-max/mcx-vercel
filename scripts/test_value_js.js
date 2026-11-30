@@ -84,10 +84,10 @@ check('house state bands', [2900, 3300, 3500, 3700, 3900, 4300].map(p => M.house
 
 const V = { snapshot: { fair_value: fvd, eps_chain: { ma45_rev_cr: 11.99 } }, pe_bands: { mean: 40.06 } };
 const fl = M.fvLede(3263.5, hc.today, INP, V);
-check('fair value headline', fl.head, 'The Tusk house model values MCX at ₹3,650 a share, 12% above the price; the data-driven view has it about 9% overvalued.');
+check('fair value headline', fl.head, 'The Tusk house model values MCX at ₹3,650 a share, 12% above the price; the data-driven view puts it at ₹2,981, 9% below.');
 check('fair value deck', fl.deck, 'At ₹3,264, the price sits between the house bear case (₹3,193 at 42×) and base case (₹3,650 at 48×), and 9% above the data-driven base of ₹2,981. '
   + 'The house case rests on ₹15.00 Cr a day in FY28, against ₹11.99 Cr over the last 45 days, and on 42–54× FY28 earnings, against the stock’s own median of 40.1× run-rate earnings.');
-check('near the base case', M.fvLede(3600, hc.today, INP, V).head, 'The Tusk house model values MCX at ₹3,650 a share, close to the price; the data-driven view has it about 21% overvalued.');
+check('near the base case', M.fvLede(3600, hc.today, INP, V).head, 'The Tusk house model values MCX at ₹3,650 a share, close to the price; the data-driven view puts it at ₹2,981, 17% below.');
 
 // Scenarios: trailing EPS from the last four reported quarters
 const acts = [{ quarter: 'Q1 FY26', pat_cr: 203 }, { quarter: 'Q2 FY26', pat_cr: 197 }, { quarter: 'Q3 FY26', pat_cr: 401 }, { quarter: 'Q4 FY26', pat_cr: 530 }, { quarter: 'Q1 FY27', pat_cr: 413 }];
