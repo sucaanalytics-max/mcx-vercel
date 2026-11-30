@@ -23,42 +23,69 @@ html { scroll-padding-top: 76px; }
 .rail {
   position: sticky; top: 0; height: 100vh; overflow-y: auto;
   display: flex; flex-direction: column;
-  padding: 20px 16px 16px;
-  background: var(--mcx-rail); border-right: 1px solid var(--mcx-border);
+  padding: 0 16px 16px;
+  background: var(--mcx-surface); border-right: 1px solid var(--mcx-border);
+  border-top: 3px solid var(--mcx-brand);
   font-family: var(--mcx-font-sans); color: var(--mcx-text);
 }
-.rail-brand { display: block; padding: 2px 12px 20px; text-decoration: none; }
-.rail-brand-name {
-  display: block; font-family: var(--mcx-font-serif); font-size: 18px; font-weight: 600;
-  line-height: 1.25; letter-spacing: -0.2px; color: var(--mcx-text);
+/* tEX brand block: the shared logo, then the product name */
+.rail-brand {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
+  margin: 0 -16px 14px; padding: 14px 28px 12px;
+  border-bottom: 1px solid var(--mcx-border); text-decoration: none;
 }
-.rail-brand-org { display: block; margin-top: 2px; font-size: 12px; font-weight: 500; color: var(--mcx-text-3); }
-.rail-nav { display: flex; flex-direction: column; gap: 20px; padding-bottom: 20px; }
+.rail-brand img {
+  display: block; height: 60px; width: auto;
+  padding: 4px; margin: -4px; border-radius: 6px; background: var(--mcx-logo-plate);
+}
+.rail-brand-name {
+  display: block; font-family: var(--mcx-font-display); font-size: 12px; font-weight: 700;
+  line-height: 1.25; letter-spacing: 0.06em; text-transform: uppercase; color: var(--mcx-text-2);
+}
+.rail-nav { display: flex; flex-direction: column; gap: 14px; padding-bottom: 16px; }
 .rail-group { display: flex; flex-direction: column; gap: 2px; }
-.rail-label { padding: 0 12px; margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--mcx-text-3); }
+.rail-label {
+  padding: 0 12px; margin-bottom: 4px;
+  font-family: var(--mcx-font-display); font-size: 11px; font-weight: 600;
+  letter-spacing: 0.06em; text-transform: uppercase; color: var(--mcx-text-3);
+}
 .rail-link {
-  display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 12px;
+  display: flex; align-items: center; gap: 12px; min-height: 32px; padding: 0 12px;
   border: 1px solid transparent; border-radius: 6px;
-  font-size: 14px; font-weight: 500; line-height: 1.3; color: var(--mcx-text-2);
+  font-family: var(--mcx-font-display); font-size: 12px; font-weight: 600; line-height: 1.3;
+  letter-spacing: 0.03em; text-transform: uppercase; color: var(--mcx-text-2);
   text-decoration: none; white-space: nowrap;
 }
-.rail-link:hover { background: var(--mcx-surface-2); color: var(--mcx-text); }
+.rail-ico { width: 16px; height: 16px; flex-shrink: 0; opacity: 0.6; }
+.rail-link:hover { background: var(--mcx-brand-hover-bg); color: var(--mcx-brand); }
+.rail-link:hover .rail-ico { opacity: 0.9; }
 .rail-group--lab .rail-link { color: var(--mcx-text-3); }
+.rail-group--lab .rail-link:hover { color: var(--mcx-brand); }
 .rail-link[aria-current="page"] {
-  background: var(--mcx-surface); border-color: var(--mcx-border); box-shadow: var(--mcx-shadow-sm);
-  color: var(--mcx-text); font-weight: 600;
+  background: var(--mcx-brand-ink); border-color: var(--mcx-brand);
+  box-shadow: inset 3px 0 0 var(--mcx-brand); color: var(--mcx-brand-on-ink);
 }
+.rail-link[aria-current="page"] .rail-ico { opacity: 1; }
 .rail-live {
   margin-left: auto; display: inline-flex; align-items: center; gap: 6px;
-  font-size: 12px; font-weight: 500; color: var(--mcx-text-2); font-variant-numeric: tabular-nums;
+  font-family: var(--mcx-font-sans); font-size: 12px; font-weight: 500; letter-spacing: 0;
+  text-transform: none; color: var(--mcx-text-2); font-variant-numeric: tabular-nums;
 }
+.rail-link[aria-current="page"] .rail-live { color: var(--mcx-brand-ink-2); }
 .rail-live:empty { display: none; }
 .rail-live::before { content: ''; width: 6px; height: 6px; border-radius: 999px; background: var(--mcx-text-3); }
 .rail-live[data-state="live"]::before { background: var(--mcx-up); }
-.rail-foot {
-  margin-top: auto; padding-top: 14px; border-top: 1px solid var(--mcx-border);
-  display: flex; align-items: center; gap: 6px;
+/* "by Tusk Investments": the firm's emblem and its wordmark's two tones (brand text) */
+.rail-credit {
+  margin-top: auto; padding: 14px 4px 0; border-top: 1px solid var(--mcx-border);
+  display: flex; align-items: center; gap: 8px;
+  font-size: 13px; color: var(--mcx-text-3);
 }
+.rail-credit img { width: 34px; height: 34px; flex-shrink: 0; border-radius: 999px; background: #FFFFFF; }
+.rail-credit span { letter-spacing: -0.01em; }
+.rail-credit b { margin-left: 3px; font-weight: 700; color: var(--mcx-wordmark-1); }
+.rail-credit i { font-style: normal; font-weight: 600; color: var(--mcx-wordmark-2); }
+.rail-foot { padding-top: 12px; display: flex; align-items: center; gap: 6px; }
 
 .icon-btn {
   width: 36px; height: 36px; flex-shrink: 0; padding: 0;
@@ -78,12 +105,20 @@ html { scroll-padding-top: 76px; }
   height: 60px; padding: 0 24px;
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
   background: var(--mcx-bg); border-bottom: 1px solid var(--mcx-border);
+  border-top: 3px solid var(--mcx-brand);
   font-family: var(--mcx-font-sans); color: var(--mcx-text);
 }
 .appbar-brand {
-  display: none; font-family: var(--mcx-font-serif); font-size: 16px; font-weight: 600;
+  display: none; align-items: center; gap: 10px;
+  font-family: var(--mcx-font-display); font-size: 14px; font-weight: 700;
+  letter-spacing: 0.04em; text-transform: uppercase;
   color: var(--mcx-text); text-decoration: none; white-space: nowrap;
 }
+.appbar-brand img {
+  display: block; height: 28px; width: auto; flex-shrink: 0;
+  padding: 2px; margin: -2px; border-radius: 4px; background: var(--mcx-logo-plate);
+}
+.appbar-brand-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .crumbs { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 14px; white-space: nowrap; }
 .crumbs span { overflow: hidden; text-overflow: ellipsis; }
 .crumb-section { color: var(--mcx-text-2); font-weight: 500; }
@@ -115,7 +150,10 @@ html { scroll-padding-top: 76px; }
   border: 1px solid var(--mcx-border); border-radius: 999px; background: var(--mcx-surface);
   font: 500 13px/1 var(--mcx-font-sans); color: var(--mcx-text-2); text-decoration: none; white-space: nowrap;
 }
-.chip[aria-current="page"] { background: var(--mcx-text); border-color: var(--mcx-text); color: var(--mcx-bg); font-weight: 600; }
+.chip[aria-current="page"] {
+  background: var(--mcx-brand-ink); border-color: var(--mcx-brand); color: var(--mcx-brand-on-ink); font-weight: 600;
+  box-shadow: inset 0 -2px 0 var(--mcx-brand);
+}
 
 /* ── Bottom bar and More sheet (below 1024 px) ──────────────────────────── */
 .bottombar {
@@ -131,7 +169,7 @@ html { scroll-padding-top: 76px; }
   font: 500 12px/1.2 var(--mcx-font-sans); color: var(--mcx-text-2); text-decoration: none;
 }
 .bb-link svg { width: 22px; height: 22px; }
-.bb-link[aria-current="page"], .bb-link.is-active { color: var(--mcx-text); font-weight: 600; }
+.bb-link[aria-current="page"], .bb-link.is-active { color: var(--mcx-brand); font-weight: 600; }
 
 .sheet {
   position: fixed; inset: auto 0 0 0; width: 100%; max-width: none; max-height: 85vh; margin: 0;
@@ -166,7 +204,7 @@ html { scroll-padding-top: 76px; }
   .app { grid-template-columns: minmax(0, 1fr); }
   .rail { display: none; }
   .appbar { height: 52px; padding: 0 16px; }
-  .appbar-brand { display: block; }
+  .appbar-brand { display: flex; }
   .crumbs { display: none; }
   .present-btn { display: none; }
   .subnav:not(:empty) { display: flex; }

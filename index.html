@@ -9,7 +9,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
-<meta name="theme-color" content="#0B3D91">
+<meta name="theme-color" content="#16181D">
 <meta property="og:title" content="Today · MCX Revenue Monitor">
 <meta property="og:type" content="website">
 <meta property="og:image" content="/og-image.png">
@@ -19,12 +19,12 @@
 <meta name="twitter:image" content="/og-image.png">
 <script defer src="/_vercel/insights/script.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400&family=Source+Serif+4:opsz,wght@8..60,600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/assets/css/tokens.css?v=67046389">
-<link rel="stylesheet" href="/assets/css/base.css?v=67046389">
-<link rel="stylesheet" href="/assets/css/components.css?v=67046389">
-<link rel="stylesheet" href="/assets/css/shell.css?v=67046389">
-<link rel="stylesheet" href="/assets/css/v2.css?v=67046389">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400&family=Source+Serif+4:opsz,wght@8..60,600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/css/tokens.css?v=67046390">
+<link rel="stylesheet" href="/assets/css/base.css?v=67046390">
+<link rel="stylesheet" href="/assets/css/components.css?v=67046390">
+<link rel="stylesheet" href="/assets/css/shell.css?v=67046390">
+<link rel="stylesheet" href="/assets/css/v2.css?v=67046390">
 </head>
 <body>
 
@@ -33,37 +33,41 @@
 
 <!-- ═══ RAIL (1024 px and wider) ════════════════════════════════════════════ -->
 <aside class="rail" aria-label="Navigation">
-  <a class="rail-brand" href="#/today"><span class="rail-brand-name">MCX Revenue Monitor</span><span class="rail-brand-org">Tusk Invest</span></a>
+  <a class="rail-brand" href="#/today"><img src="/tusk-exchange-logo.png" alt="Tusk Exchange Dashboard" width="75" height="60"><span class="rail-brand-name">MCX Revenue Monitor</span></a>
   <nav class="rail-nav" aria-label="Pages">
     <div class="rail-group">
-      <a class="rail-link" href="#/today" data-route="today">Today<span class="rail-live" id="railLive"></span></a>
+      <a class="rail-link" href="#/today" data-route="today"><svg class="rail-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Today<span class="rail-live" id="railLive"></span></a>
     </div>
     <div class="rail-group">
       <div class="rail-label">Revenue</div>
-      <a class="rail-link" href="#/revenue/trends" data-route="rev-trends">Trends</a>
-      <a class="rail-link" href="#/revenue/seasonality" data-route="rev-season">Seasonality</a>
-      <a class="rail-link" href="#/revenue/commodities" data-route="rev-cmd">Commodities</a>
+      <a class="rail-link" href="#/revenue/trends" data-route="rev-trends"><svg class="rail-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>Trends</a>
+      <a class="rail-link" href="#/revenue/seasonality" data-route="rev-season"><svg class="rail-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>Seasonality</a>
+      <a class="rail-link" href="#/revenue/commodities" data-route="rev-cmd"><svg class="rail-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg>Commodities</a>
     </div>
     <div class="rail-group">
       <div class="rail-label">Earnings &amp; value</div>
-      <a class="rail-link" href="#/value/quarter" data-route="val-q">Quarter P&amp;L</a>
-      <a class="rail-link" href="#/value/fair-value" data-route="val-fv">Fair value</a>
-      <a class="rail-link" href="#/value/scenarios" data-route="val-scen">Scenarios</a>
+      <a class="rail-link" href="#/value/quarter" data-route="val-q"><svg class="rail-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10"/></svg>Quarter P&amp;L</a>
+      <a class="rail-link" href="#/value/fair-value" data-route="val-fv"><svg class="rail-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M7 21h10"/><path d="M5 7h14"/><path d="M5 7l-3 7a3 3 0 0 0 6 0z"/><path d="M19 7l-3 7a3 3 0 0 0 6 0z"/></svg>Fair value</a>
+      <a class="rail-link" href="#/value/scenarios" data-route="val-scen"><svg class="rail-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Scenarios</a>
     </div>
     <div class="rail-group">
       <div class="rail-label">Signals</div>
-      <a class="rail-link" href="#/signals/momentum" data-route="sig-mom">Momentum</a>
-      <a class="rail-link" href="#/signals/ensemble" data-route="sig-ens">Model ensemble</a>
-      <a class="rail-link" href="#/signals/options" data-route="sig-opt">Options</a>
-      <a class="rail-link" href="#/signals/bands" data-route="sig-bands">ADR bands</a>
+      <a class="rail-link" href="#/signals/momentum" data-route="sig-mom"><svg class="rail-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18a8 8 0 1 1 16 0"/><path d="M12 18l4-6"/></svg>Momentum</a>
+      <a class="rail-link" href="#/signals/ensemble" data-route="sig-ens"><svg class="rail-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="12" r="2"/><path d="M6 7v10M8 5c5 0 8 2 8 5M8 19c5 0 8-2 8-5"/></svg>Model ensemble</a>
+      <a class="rail-link" href="#/signals/options" data-route="sig-opt"><svg class="rail-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="0.5"/></svg>Options</a>
+      <a class="rail-link" href="#/signals/bands" data-route="sig-bands"><svg class="rail-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8c4-3 7 3 11 0s5-2 7-1"/><path d="M3 16c4-3 7 3 11 0s5-2 7-1"/><path d="M3 12c4-3 7 3 11 0s5-2 7-1" stroke-dasharray="2 3"/></svg>ADR bands</a>
     </div>
     <div class="rail-group rail-group--lab">
       <div class="rail-label">Lab</div>
-      <a class="rail-link" href="#/lab/diagnostics" data-route="lab-diag">Diagnostics</a>
-      <a class="rail-link" href="#/lab/positioning" data-route="lab-pos">Positioning</a>
-      <a class="rail-link" href="#/lab/margins" data-route="lab-mar">Margins</a>
+      <a class="rail-link" href="#/lab/diagnostics" data-route="lab-diag"><svg class="rail-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/><path d="M7 15h10"/></svg>Diagnostics</a>
+      <a class="rail-link" href="#/lab/positioning" data-route="lab-pos"><svg class="rail-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 5a3 3 0 0 1 0 6M21 20a6 6 0 0 0-4-5.6"/></svg>Positioning</a>
+      <a class="rail-link" href="#/lab/margins" data-route="lab-mar"><svg class="rail-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg>Margins</a>
     </div>
   </nav>
+  <div class="rail-credit" role="img" aria-label="by Tusk Investments">
+    <img src="/tusk-investments-emblem.png" alt="" width="34" height="34">
+    <span aria-hidden="true">by <b>tusk</b><i>investments</i></span>
+  </div>
   <div class="rail-foot">
     <button type="button" class="icon-btn" data-action="theme" aria-label="Theme"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor"/></svg></button>
   </div>
@@ -72,7 +76,7 @@
 <div class="main-col">
 <!-- ═══ TOP BAR ═════════════════════════════════════════════════════════════ -->
 <header class="appbar">
-  <a class="appbar-brand" href="#/today" aria-label="MCX Revenue Monitor">MCX Revenue<span class="appbar-brand-tail"> Monitor</span></a>
+  <a class="appbar-brand" href="#/today" aria-label="MCX Revenue Monitor"><img src="/tusk-exchange-logo.png" alt="" width="35" height="28"><span class="appbar-brand-text">MCX Revenue<span class="appbar-brand-tail"> Monitor</span></span></a>
   <nav class="crumbs" id="crumbs" aria-label="Breadcrumb"></nav>
   <div class="appbar-right">
     <button type="button" class="present-btn" id="presentBtn" data-action="present" hidden>Present</button>
@@ -881,12 +885,12 @@ ratio:    z = (ln(close &divide; fit) &minus; mean) &divide; SD of that log rati
 </dialog>
 
 <!-- ═══ JAVASCRIPT ═══════════════════════════════════════════════════════════ -->
-<script src="/assets/js/core.js?v=67046389"></script>
-<script src="/assets/js/today.js?v=67046389"></script>
-<script src="/assets/js/revenue.js?v=67046389"></script>
-<script src="/assets/js/value.js?v=67046389"></script>
-<script src="/assets/js/lab.js?v=67046389"></script>
-<script src="/assets/js/signals.js?v=67046389"></script>
-<script src="/assets/js/shell.js?v=67046389"></script>
+<script src="/assets/js/core.js?v=67046390"></script>
+<script src="/assets/js/today.js?v=67046390"></script>
+<script src="/assets/js/revenue.js?v=67046390"></script>
+<script src="/assets/js/value.js?v=67046390"></script>
+<script src="/assets/js/lab.js?v=67046390"></script>
+<script src="/assets/js/signals.js?v=67046390"></script>
+<script src="/assets/js/shell.js?v=67046390"></script>
 </body>
 </html>

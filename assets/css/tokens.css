@@ -39,6 +39,17 @@
   --mcx-shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.06);
   --mcx-shadow-lg: 0 -8px 24px rgba(16, 24, 40, 0.10);
   --mcx-rail-w: 248px;
+  /* tEX brand (shared with the exchanges dashboard). Chrome only: rail, app bar,
+     page chips, bottom bar. Never for data, where red already means "down". */
+  --mcx-font-display: 'IBM Plex Sans Condensed', 'Arial Narrow', Arial, sans-serif;
+  --mcx-brand: #BD1117;
+  --mcx-brand-hover-bg: #FBF3F3;
+  --mcx-brand-ink: #16181D;
+  --mcx-brand-on-ink: #FFFFFF;
+  --mcx-brand-ink-2: #C9CAC5;     /* secondary text on the ink active item */
+  --mcx-logo-plate: transparent;  /* the logo's black "t" needs a white plate in dark */
+  --mcx-wordmark-1: #1D1D1B;      /* "tusk" */
+  --mcx-wordmark-2: #9B9B96;      /* "investments" */
 }
 html.dark {
   --mcx-bg: #111317;
@@ -74,5 +85,13 @@ html.dark {
   --mcx-scrim: rgba(0, 0, 0, 0.55);
   --mcx-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.30);
   --mcx-shadow-lg: 0 -8px 24px rgba(0, 0, 0, 0.40);
+  --mcx-brand: #F0585C;
+  --mcx-brand-hover-bg: #2A1A1B;
+  --mcx-brand-ink: #262A31;
+  --mcx-brand-on-ink: #FFFFFF;
+  --mcx-brand-ink-2: #C3C8CF;
+  --mcx-logo-plate: #FFFFFF;
+  --mcx-wordmark-1: #E8EAED;
+  --mcx-wordmark-2: #8D95A0;
   color-scheme: dark;
 }
