@@ -13,3 +13,7 @@ The write-ups live in `docs/` (event studies, ADR stress test, options agent pla
 `vix_options_signals.py` (India VIX and MCX stock-option signals; `fetch`, `inventory`, `run`, `size`) and its
 independent checker `vix_options_check.py` cache raw Dhan, yfinance and NSE bhavcopy data in
 `~/.cache/mcx-vercel/vix_options/`; see `docs/VIX_Options_Signals_*`.
+
+`adr_bands_backtest.py` trades the ADR band signals on the MCX share (descriptive, not
+pre-registered; reuses `adr_bands_followup.py`'s data and bands); see
+`docs/ADR_Bands_Backtest_Results.md`.
