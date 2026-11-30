@@ -10,6 +10,8 @@ research/adr_bands_followup.py: a signal on revenue day i is known after 23:30, 
 enters at the close of day i+1. MCX share, cash earns nothing, costs 0.125% per side
 (0.25% per round trip, delivery STT + charges, rounded up).
 
+Also prints a sensitivity table (trades 1 or 2 days later, higher costs).
+
 Strategies, fixed before the run:
   BH  Buy and hold over the sample.
   TU  Turning up (ADR10 > ADR45 and M45 z <= -1): buy on a new signal, hold 20 trading days,
@@ -159,8 +161,31 @@ def main():
         print(f"luck check {name}: gross {math.exp(act) - 1:+.1%}, median shifted {math.exp(np.median(sh)) - 1:+.1%}, "
               f"share of {len(sh)} shifts >= actual {out['strategies'][name]['p_shift']:.1%}")
 
+    # Sensitivity: trade 1 or 2 days later than the next close (every position shifted later),
+    # and higher costs. Each cell is what ₹100 became.
+    def total(P, cost):
+        eq, prev = 1.0, 0.0
+        for p, r in zip(P, R):
+            eq *= (1 - cost * abs(p - prev)) * (1 + p * r)
+            prev = p
+        return eq * (1 - cost * abs(prev)) - 1
+
+    print("\nSensitivity (₹100 became):\n")
+    print("| Strategy | As run | 1 day later | 2 days later | Cost 0.25%/side | Cost 0.5%/side |")
+    print("|---|---|---|---|---|---|")
+    for name, (pos, _) in strategies.items():
+        P = np.array([pos[k] for k in ks], dtype=float)
+        cells = {"as_run": total(P, COST)}
+        for n in (1, 2):
+            cells[f"delay_{n}"] = total(np.concatenate([np.zeros(n), P[:-n]]), COST)
+        for c in (0.0025, 0.005):
+            cells[f"cost_{c}"] = total(P, c)
+        assert abs(cells["as_run"] - out["strategies"][name]["total"]) < 1e-12
+        out["strategies"][name]["sensitivity"] = cells
+        print(f"| {name} | " + " | ".join(f"₹{100 * (1 + v):.1f}" for v in cells.values()) + " |")
+
     bh = out["strategies"]["BH"]
-    print(f"Sample {out['sample'][0]} -> {out['sample'][1]}, {out['days']} trading days; "
+    print(f"\nSample {out['sample'][0]} -> {out['sample'][1]}, {out['days']} trading days; "
           f"cost {COST:.3%} per side\n")
     print("| Strategy | Total return | Buy & hold | Max drawdown | Days in | Trades (closed) | Wins | Avg trade (net) | Best | Worst |")
     print("|---|---|---|---|---|---|---|---|---|---|")
