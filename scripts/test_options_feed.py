@@ -48,5 +48,31 @@ check("trade row keeps legs without broker ids", row["legs"], [{"strike": 3150.0
 check("trade row keeps flags", row["flags"], ["late_exit"])
 check("backtest references are Schedule B, signal > 0", (md.OPTIONS_BACKTEST["PCS"]["mean"], md.OPTIONS_BACKTEST["CDS"]["mean"]), (0.146, 0.235))
 
+# ── The daily note counts a trade both trend variants took once (scripts/options_paper.py) ──
+# options_paper imports pandas and lib.dhan_client at the top; skip where the local deps are missing.
+try:
+    import datetime as _dt
+    op_spec = importlib.util.spec_from_file_location("options_paper", os.path.join(ROOT, "scripts", "options_paper.py"))
+    op = importlib.util.module_from_spec(op_spec)
+    op_spec.loader.exec_module(op)
+except ImportError as e:
+    op = None
+    print(f"SKIP note tests: {e}")
+if op:
+    leg = lambda k, typ, q, f: {"strike": k, "type": typ, "qty": q, "entry_fill": f}
+    pcs = [leg(3500.0, "PE", -1, 120.0), leg(3350.0, "PE", 1, 60.0)]
+    cds = [leg(3500.0, "CE", 1, 110.0), leg(3700.0, "CE", -1, 40.0)]
+    base = {"status": "closed", "shadow": False, "expiry": "2026-11-23", "entry_date": "2026-11-06"}
+    closed = [{**base, "variant": v, "book": b, "legs": l, "ret": r}
+              for v in ("v45_20", "v60_40") for b, l, r in (("CDS", cds, 0.3627), ("PCS", pcs, 0.4302))]
+    check("identical trades under both variants count once", len(op.distinct_trades(closed)), 2)
+    diff = closed[:2] + [{**closed[2], "legs": [leg(3600.0, "CE", 1, 80.0), leg(3800.0, "CE", -1, 30.0)], "ret": -0.2}]
+    check("different strikes stay separate trades", len(op.distinct_trades(diff)), 3)
+    sig = {v: {"signal": 0.1, "z": 0.8} for v in op.VARIANTS}
+    note = op.note_text(_dt.datetime(2026, 11, 30, 15, 10), 3984.2, sig, "before_entry", "2026-12-29",
+                        _dt.date(2026, 12, 14), _dt.date(2026, 12, 24), [], [], None, None, closed)
+    check("note: 2 trades, counted once, 2/2 winners", note.splitlines()[-1],
+          "Paper record: 2 closed trades (a trade both signals took counts once), mean +39.6% per trade, 2/2 winners.")
+
 print(f"\n{failed} FAILED" if failed else "\nAll options feed tests passed.")
 sys.exit(1 if failed else 0)

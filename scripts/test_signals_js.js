@@ -161,7 +161,35 @@ check('put credit spread legs', M.legsText([{ strike: 3150, type: 'PE', qty: -1 
   'Sell 3,150 put · Buy 3,000 put');
 check('track rows drop shadows and attach the backtest', M.trackRows(
   [{ variant: 'v45_20', book: 'PCS', shadow: false, n: 1 }, { variant: 'v45_20', book: 'PCS', shadow: true, n: 1 }],
-  { PCS: { mean: 0.22 } }), [{ variant: 'v45_20', book: 'PCS', shadow: false, n: 1, ref: { mean: 0.22 } }]);
+  { PCS: { mean: 0.22 } }), [{ variant: 'v45_20', book: 'PCS', shadow: false, n: 1, variants: ['v45_20'], ref: { mean: 0.22 } }]);
+// Both variants holding the same trade show it once (live feed, 30 Nov 2026)
+const legP = [{ strike: 3500, type: 'PE', qty: -1, fill: 120 }, { strike: 3350, type: 'PE', qty: 1, fill: 60 }];
+const legC = [{ strike: 3500, type: 'CE', qty: 1, fill: 110 }, { strike: 3700, type: 'CE', qty: -1, fill: 40 }];
+const ledger = ['v45_20', 'v60_40'].flatMap(v => [
+  { variant: v, book: 'CDS', status: 'closed', shadow: false, expiry: '2026-11-23', entry_date: '2026-11-06', ret: 0.3627, legs: legC },
+  { variant: v, book: 'PCS', status: 'closed', shadow: false, expiry: '2026-11-23', entry_date: '2026-11-06', ret: 0.4302, legs: legP }]);
+const tr = ['v45_20', 'v60_40'].flatMap(v => [{ variant: v, book: 'CDS', shadow: false, n: 1, mean_ret: 0.3627 }, { variant: v, book: 'PCS', shadow: false, n: 1, mean_ret: 0.4302 }]);
+const merged = M.trackRows(tr, {}, ledger);
+check('track rows: same trades under both variants merge', merged.map(r => [r.book, r.n, M.variantText(r.variants)]),
+  [['CDS', 1, '45- and 60-day trend'], ['PCS', 1, '45- and 60-day trend']]);
+const split = M.trackRows(tr, {}, ledger.map(t => t.variant === 'v60_40' && t.book === 'PCS' ? { ...t, legs: legC.map(l => ({ ...l, strike: l.strike + 100 })) } : t));
+check('track rows: different trades stay apart', split.map(r => [r.book, M.variantText(r.variants)]),
+  [['CDS', '45- and 60-day trend'], ['PCS', '45-day trend'], ['PCS', '60-day trend']]);
+check('track rows without the ledger do not merge', M.trackRows(tr, {}).length, 4);
+const recs = ['v45_20', 'v60_40'].flatMap(v => [{ variant: v, book: 'PCS', shadow: false, net_entry: -79.8, legs: legP },
+  { variant: v, book: 'CDS', shadow: false, net_entry: 77.5, legs: legC }]);
+check('recommended trades merge per book', M.mergeVariants(recs, M.recKey).map(t => [t.book, t.variants.length]), [['PCS', 2], ['CDS', 2]]);
+check('a shadow trade does not merge into a live one',
+  M.mergeVariants([recs[0], { ...recs[2], shadow: true }], M.recKey).length, 2);
+check('headline counts a position both variants hold once', M.optLede({ ...feed, recommendation: { phase: 'in_trade', trades: [] },
+  positions: ['v45_20', 'v60_40'].map(v => ({ variant: v, book: 'PCS', shadow: false, entry_date: '2026-12-14', mtm_per_lot: 500, legs: legP })) }).head,
+  'Holding 1 paper spread until Thu 19 Nov.');
+// The results stat: pending before the day, history once the exit day has gone
+check('results stat while pending', M.eventStat(feed), { label: 'Results-day move priced', value: '5.5%', sub: 'Tue 3 Nov · above the 4.67% rich line' });
+const pastFeed = { ...feed, trading_date: '2026-11-30', event: { results_date: '2026-11-03', entry: '2026-11-03', exit: '2026-11-04', status: 'no_trade', trade: null,
+  reading: { implied_move: 0.0417, threshold_rich: 0.0467, vol_view: 'fair', book: null } } };
+check('results stat after the event', M.eventStat(pastFeed), { label: 'Last results: move priced', value: '4.2%', sub: 'Tue 3 Nov · under the 4.67% rich line · no trade' });
+check('results stat with no date', M.eventStat({ ...feed, event: null }), { label: 'Results day', value: '—', sub: 'no date set' });
 
 // ── ADR bands (lib/strategy_bands.py; /api/models?view=bands on 20 Nov 2026) ─────
 const bSrc = fs.readFileSync(path.join(__dirname, '..', 'lib', 'strategy_bands.py'), 'utf8');

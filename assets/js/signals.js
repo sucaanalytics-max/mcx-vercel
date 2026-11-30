@@ -247,12 +247,34 @@
   const legsText = legs => (legs || []).map(l => `${l.qty > 0 ? 'Buy' : 'Sell'} ${num(l.strike)} ${l.type === 'CE' ? 'call' : 'put'}`).join(' · ');
   const isBull = s => !!s && s.signal > 0;
 
+  // The two trend variants are separate ledger entries, but when both are bullish they open the same
+  // strikes at the same fills. The page shows such a trade once, labelled with both signals.
+  const legsKey = legs => (legs || []).map(l => `${l.qty}${l.type}${l.strike}@${l.fill == null ? '' : l.fill}`).join(',');
+  const variantText = vs => {
+    const known = Object.keys(VARIANT).filter(k => (vs || []).includes(k));
+    if (known.length === 2 && vs.length === 2) return '45- and 60-day trend';
+    return (vs || []).map(v => VARIANT[v] || v).join(', ');
+  };
+  function mergeVariants(rows, key) {
+    const out = [], byKey = new Map();
+    rows.forEach(r => {
+      const k = key(r), hit = k == null ? null : byKey.get(k);
+      if (hit && r.variant && !hit.variants.includes(r.variant)) { hit.variants.push(r.variant); return; }
+      const m = { ...r, variants: r.variant ? [r.variant] : [] };
+      if (k != null && !hit) byKey.set(k, m);
+      out.push(m);
+    });
+    return out;
+  }
+  const recKey = t => `${t.book}|${t.shadow ? 1 : 0}|${t.net_entry}|${legsKey(t.legs)}`;
+  const posKey = p => `${p.book}|${p.event ? 1 : 0}|${p.entry_date}|${p.mtm_per_lot}|${legsKey(p.legs)}`;
+
   // Headline and deck for the latest feed row
   function optLede(f) {
     const sig = f.signals || {}, rec = f.recommendation || {}, ph = rec.phase;
     const bulls = Object.keys(VARIANT).filter(k => isBull(sig[k])).length;
     const live = (rec.trades || []).filter(t => !t.shadow && t.status === 'open');
-    const held = (f.positions || []).filter(p => !p.shadow).length;
+    const held = mergeVariants((f.positions || []).filter(p => !p.shadow), posKey).length;
     let head;
     // Full sentences, like every other page's headline.
     if (ph === 'before_entry') head = bulls ? `The revenue trend is bullish, so a paper trade is lined up for ${fmt.day(f.entry_date)}.` : 'No paper trade is lined up: the revenue trend is not rising.';
@@ -269,9 +291,30 @@
     return { head, deck, bulls };
   }
 
+  // The feed keeps the last results event until a new date is set: once its exit day has gone, it is history
+  const eventPast = f => { const ev = f && f.event; return !!ev && !!f.trading_date && f.trading_date > (ev.exit || ev.results_date); };
+  const EVENT_ACT = { EVT_IFLY: 'iron butterfly', EVT_STRADDLE: 'long straddle' };
+  function eventStat(f) {
+    const ev = f.event, r = ev && ev.reading;
+    if (!ev) return { label: 'Results day', value: '—', sub: 'no date set' };
+    const value = r ? `${num(r.implied_move * 100, 1)}%` : '—';
+    const line = r ? `${r.implied_move > r.threshold_rich ? 'above' : 'under'} the ${num(r.threshold_rich * 100, 2)}% rich line` : '';
+    if (eventPast(f)) {
+      const did = ev.trade ? (EVENT_ACT[ev.trade.book] || 'traded') : 'no trade';
+      return { label: 'Last results: move priced', value, sub: [fmt.day(ev.results_date), line, did].filter(Boolean).join(' · ') };
+    }
+    return { label: 'Results-day move priced', value, sub: [fmt.day(ev.results_date), line || (ev.status || '').replace('_', ' ')].filter(Boolean).join(' · ') };
+  }
+
   // Closed-trade summary rows next to the backtest's reference for the same structure
-  function trackRows(track, backtest) {
-    return (track || []).filter(t => !t.shadow).map(t => ({ ...t, ref: (backtest || {})[t.book] || null }));
+  // Rows of the two variants merge when they hold exactly the same closed trades (from the API's `trades`)
+  function trackRows(track, backtest, trades) {
+    const closedKeys = r => (trades || []).filter(t => t.status === 'closed' && !t.shadow && t.ret != null
+        && t.variant === r.variant && t.book === r.book)
+      .map(t => `${t.expiry}|${t.entry_date}|${t.ret}|${legsKey(t.legs)}`).sort().join(';');
+    const key = r => { const k = trades ? closedKeys(r) : ''; return k ? `${r.book}|${k}` : null; };
+    return mergeVariants((track || []).filter(t => !t.shadow), key)
+      .map(t => ({ ...t, ref: (backtest || {})[t.book] || null }));
   }
 
   // ── ADR bands (lib/strategy_bands.py; verdict in the private tusk-strategy-research repo) ──
@@ -454,7 +497,7 @@
 
   MCX.signalsModel = { HOT, COLD, W, streak, cushion, changes, momLede, overlayText, forward, contributions, ensLede, ecmText, pill,
                        MOM_RULES_FIXED, afterRules, inStudy, tradeBacktest, momCaveat,
-                       COMPOSITE, REGIME, OVERLAY, ECM, ACTIVITY, optLede, legsText, trackRows, BOOK, BAND, bandHead, turnUpText,
+                       COMPOSITE, REGIME, OVERLAY, ECM, ACTIVITY, optLede, legsText, trackRows, mergeVariants, recKey, posKey, variantText, eventStat, BOOK, BAND, bandHead, turnUpText,
                        gaugeX, stateRuns, calcLine, bandMethodText, BAND_VIEWS, viewRows, bandThrough, bandDateText,
                        snapRow, sensRows, signalRows, SIGNAL_RULES };
   if (window.MCX_TEST) return;
@@ -915,28 +958,27 @@
         `${signed(s.signal * 100, 1)}% vs ${k === 'v45_20' ? 20 : 40} days ago${s.z !== null && s.z !== undefined ? ` · z ${num(s.z, 2)}` : ''}`, lead);
     };
     const ev = f.event, r = ev && ev.reading;
+    const es = eventStat(f);
     $('opStats').innerHTML = trendStat('v45_20', true) + trendStat('v60_40')
       + stat('This series', val(fmt.dayMonth(f.series_expiry)), `expiry · entry ${fmt.day(f.entry_date)}, exit ${fmt.day(f.exit_date)}`)
-      + (ev ? stat('Results-day move priced', val(r ? `${num(r.implied_move * 100, 1)}%` : '—'),
-          `${fmt.day(ev.results_date)} · ${r ? (r.vol_view === 'rich' ? 'rich' : r.vol_view) + ` vs ${num(r.threshold_rich * 100, 2)}%` : (ev.status || '').replace('_', ' ')}`)
-        : stat('Results day', val('—'), 'no date set'));
+      + stat(es.label, val(es.value), es.sub);
 
     renderOpRec(f);
     renderOpPos(f);
-    renderOpEvent(ev);
+    renderOpEvent(ev, f);
     renderOpTrack(d, f);
     $('opNote').innerHTML = `<p class="op-note">${esc(f.note || '')}</p>`;
     $('opFoot').textContent = `Paper trades only: no orders are placed. From the paper trader's run on ${fmt.day(f.trading_date)}${runAt ? ` at ${runAt} IST` : ''}; fills at the live bid and ask, costs included.`;
   }
 
-  function tradeTable(rows, cols) {
-    return `<div class="table-scroll"><table class="v2-table"><thead><tr>${cols.map(c => `<th scope="col">${c}</th>`).join('')}</tr></thead><tbody>`
+  function tradeTable(rows, cols, cls) {
+    return `<div class="table-scroll"><table class="v2-table${cls ? ' ' + cls : ''}"><thead><tr>${cols.map(c => `<th scope="col">${c}</th>`).join('')}</tr></thead><tbody>`
       + rows.join('') + '</tbody></table></div>';
   }
 
   function renderOpRec(f) {
     const rec = f.recommendation || {}, box = $('opRec');
-    const trades = (rec.trades || []).filter(t => t.legs);
+    const trades = mergeVariants((rec.trades || []).filter(t => t.legs), recKey);
     $('opRecSub').textContent = rec.phase === 'entry_day' ? 'Opened today at the live bid and ask, one lot each'
       : rec.phase === 'before_entry' ? 'What the rule would open if today were the entry day, at the live bid and ask, one lot each'
       : 'New trades open on the entry day of each monthly series';
@@ -946,27 +988,30 @@
       return;
     }
     if (!trades.length) { box.innerHTML = '<p class="note">No trade: neither revenue-trend signal is bullish.</p>'; return; }
-    const rows = trades.map(t => `<tr${t.shadow ? ' class="muted"' : ''}><td>${esc(BOOK[t.book] || t.book)}<small>${esc(VARIANT[t.variant] || t.variant)}${t.shadow ? ' · shadow (bearish, not traded)' : ''}</small></td>`
+    const rows = trades.map(t => `<tr${t.shadow ? ' class="muted"' : ''}><td>${esc(BOOK[t.book] || t.book)}<small>${esc(variantText(t.variants))}${t.shadow ? ' · shadow (bearish, not traded)' : ''}</small>`
+      + `<small class="op-legs-phone">${esc(legsText(t.legs))}</small></td>`
       + `<td>${esc(legsText(t.legs))}<small>${t.legs.map(x => `${num(x.strike)} ${x.type === 'CE' ? 'call' : 'put'} ${num(x.bid, 2)}/${num(x.ask, 2)}`).join(' · ')}</small></td>`
       + `<td>${rs(Math.abs(t.net_entry))}<small>${t.net_entry < 0 ? 'credit' : 'debit'} per share</small></td>`
       + `<td>${rs(t.risk_per_lot, 0)}</td><td>${t.max_gain != null && t.lot ? rs(t.max_gain * t.lot, 0) : '—'}</td></tr>`);
-    box.innerHTML = tradeTable(rows, ['Trade', 'Legs (bid/ask)', 'Net', 'At risk per lot', 'Most it can make per lot'])
-      + '<p class="note">Both variants pick the same strikes when both are bullish; they are tracked separately so the paper record can tell them apart. Held to two trading days before expiry, no stops.</p>';
+    box.innerHTML = tradeTable(rows, ['Trade', 'Legs (bid/ask)', 'Net', 'At risk per lot', 'Most it can make per lot'], 'op-rec')
+      + '<p class="note">When both signals are bullish they pick the same strikes, so the trade shows once. The ledger keeps one entry per signal so the paper record can tell them apart if they ever differ. Held to two trading days before expiry, no stops.</p>';
   }
 
   function renderOpPos(f) {
-    const ps = (f.positions || []).filter(p => !p.shadow), box = $('opPos');
+    const ps = mergeVariants((f.positions || []).filter(p => !p.shadow), posKey), box = $('opPos');
     if (!ps.length) { box.innerHTML = '<p class="note">No open paper positions.</p>'; return; }
-    box.innerHTML = tradeTable(ps.map(p => `<tr><td>${esc(BOOK[p.book] || p.book)}<small>${esc(p.event ? 'Results day' : VARIANT[p.variant] || p.variant)} · ${esc(legsText(p.legs))}</small></td>`
+    box.innerHTML = tradeTable(ps.map(p => `<tr><td>${esc(BOOK[p.book] || p.book)}<small>${esc(p.event ? 'Results day' : variantText(p.variants))} · ${esc(legsText(p.legs))}</small></td>`
       + `<td>${p.entry_date ? fmt.dayMonth(p.entry_date) : '—'}</td><td>${p.mtm_per_lot != null ? `${p.mtm_per_lot >= 0 ? '+' : '−'}₹${num(Math.abs(p.mtm_per_lot))}` : '—'}</td>`
       + `<td>${pctOf(p.mtm_pct)}</td></tr>`), ['Position', 'Opened', 'Marked per lot', 'Of capital at risk']);
   }
 
-  function renderOpEvent(ev) {
+  function renderOpEvent(ev, f) {
     const box = $('opEvent');
     if (!ev) { box.innerHTML = '<p class="note">No results date set. Once MCX files its board-meeting notice, set it with <code>options_paper.py set-results-date</code>.</p>'; return; }
-    const r = ev.reading;
-    let h = `<p class="note">Results ${esc(fmt.day(ev.results_date))}. The trade is decided at 15:10 on ${esc(fmt.day(ev.entry))} and closed at 15:10 on ${esc(fmt.day(ev.exit))}.</p>`;
+    const r = ev.reading, past = eventPast(f);
+    let h = past
+      ? `<p class="note">Last results: ${esc(fmt.day(ev.results_date))}. The trade was decided at 15:10 on ${esc(fmt.day(ev.entry))}${ev.trade ? ` and closed at 15:10 on ${esc(fmt.day(ev.exit))}` : ''}.</p>`
+      : `<p class="note">Results ${esc(fmt.day(ev.results_date))}. The trade is decided at 15:10 on ${esc(fmt.day(ev.entry))} and closed at 15:10 on ${esc(fmt.day(ev.exit))}.</p>`;
     if (r) {
       const act = r.book === 'EVT_IFLY' ? 'an iron butterfly (sell the at-the-money call and put, buy wings about 7% away)'
         : r.book === 'EVT_STRADDLE' ? 'a long straddle' : 'no trade';
@@ -976,20 +1021,22 @@
     }
     if (ev.trade && ev.trade.legs) h += `<p class="note">${esc(legsText(ev.trade.legs))} · ${rs(Math.abs(ev.trade.net_entry))} ${ev.trade.net_entry < 0 ? 'credit' : 'debit'}, ${rs(ev.trade.risk_per_lot, 0)} at risk per lot.</p>`;
     if (ev.status && ev.status !== 'pending') h += `<p class="note">Status: ${esc(ev.status.replace('_', ' '))}.</p>`;
+    if (past) h += '<p class="note">The next results date is not set yet; it is set once MCX files its board-meeting notice.</p>';
     box.innerHTML = h;
   }
 
   function renderOpTrack(d, f) {
-    const rows = trackRows(d.track, d.backtest), box = $('opTrack');
+    const rows = trackRows(d.track, d.backtest, d.trades), box = $('opTrack');
     const ref = Object.entries(d.backtest || {}).map(([k, b]) => `${esc(b.label)} ${signed(b.mean * 100, 0)}% per trade, ${num(b.hit * 100, 0)}% winners (${b.n} trades)`).join('; ');
     if (!rows.length) {
       box.innerHTML = `<p class="note">No closed paper trades yet. The first series closes ${esc(fmt.day(f.exit_date))}. Backtest for comparison (2022–2026, bullish signal only): ${ref}. The review comes after six series.</p>`;
       return;
     }
-    box.innerHTML = tradeTable(rows.map(t => `<tr><td>${esc(BOOK[t.book] || t.book)}<small>${esc(VARIANT[t.variant] || t.variant)}</small></td>`
+    box.innerHTML = tradeTable(rows.map(t => `<tr><td>${esc(BOOK[t.book] || t.book)}<small>${esc(variantText(t.variants))}</small></td>`
       + `<td>${num(t.n)}</td><td>${pctOf(t.mean_ret)}</td><td>${num(t.hit * 100, 0)}%</td><td>${t.pnl_per_lot >= 0 ? '+' : '−'}₹${num(Math.abs(t.pnl_per_lot))}</td>`
       + `<td>${t.ref ? `${signed(t.ref.mean * 100, 0)}%<small>${num(t.ref.hit * 100, 0)}% winners</small>` : '—'}</td></tr>`),
       ['Book', 'Trades', 'Mean return', 'Winners', 'P&amp;L, one lot', 'Backtest'])
+      + (rows.some(t => t.variants.length > 1) ? '<p class="note">A row labelled with both signals is the same trades, counted once.</p>' : '')
       + '<p class="note">Too few trades to judge yet; the review after six series checks for a clear failure, not for proof.</p>';
   }
 

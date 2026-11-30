@@ -392,6 +392,17 @@ def pct(x, dp=1) -> str:
     return f"{x * 100:+.{dp}f}%"
 
 
+def distinct_trades(trades: list[dict]) -> list[dict]:
+    """One entry per actual trade. The two trend variants are separate ledger entries, but when both
+    are bullish they open the same strikes at the same fills; the record counts such a trade once."""
+    seen = {}
+    for t in trades:
+        legs = tuple((l.get("strike"), l.get("type"), l.get("qty"), l.get("entry_fill")) for l in t.get("legs") or [])
+        key = (t.get("book"), t.get("expiry"), t.get("entry_date"), legs) if legs else t.get("id") or id(t)
+        seen.setdefault(key, t)
+    return list(seen.values())
+
+
 def note_text(ts, spot, sig, phase, expiry, entry_d, exit_d, rec, positions, ev, spreads, closed) -> str:
     day = f"{ts:%a} {ts.day} {ts:%b}"
     lines = [f"{day}, {ts:%H:%M} IST · MCX ₹{spot:,.1f}" + (f" · near-month half-spread {spreads['half_pct_atm']:.2f}%" if spreads and spreads.get("half_pct_atm") else "")]
@@ -432,8 +443,10 @@ def note_text(ts, spot, sig, phase, expiry, entry_d, exit_d, rec, positions, ev,
                          f"({dt.date.fromisoformat(ev['entry']):%a} {dt.date.fromisoformat(ev['entry']).day} {dt.date.fromisoformat(ev['entry']):%b}).")
         elif ev.get("status"):
             lines.append(f"Results {rd:%a} {rd.day} {rd:%b}: event trade {ev['status'].replace('_', ' ')}.")
-    done = [t for t in closed if not t.get("shadow") and t.get("ret") is not None]
-    lines.append(f"Paper record: {len(done)} closed trade{'s' if len(done) != 1 else ''}"
+    entries = [t for t in closed if not t.get("shadow") and t.get("ret") is not None]
+    done = distinct_trades(entries)
+    both = " (a trade both signals took counts once)" if len(done) < len(entries) else ""
+    lines.append(f"Paper record: {len(done)} closed trade{'s' if len(done) != 1 else ''}{both}"
                  + (f", mean {pct(sum(t['ret'] for t in done) / len(done))} per trade, "
                     f"{sum(t['ret'] > 0 for t in done)}/{len(done)} winners." if done else " yet."))
     return "\n".join(lines)
