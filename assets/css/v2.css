@@ -119,6 +119,11 @@ html.dark .c-soft { opacity: 0.72; }
 .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .table-scroll:focus-visible { outline: 2px solid var(--mcx-focus); outline-offset: 2px; border-radius: 2px; }
 .table-scroll .v2-table { min-width: 560px; }
+/* Side by side (1280px and up) a column is ~330–450px, so the 560px floor cut tables off
+   mid-number on laptops; there they shrink to fit and the headers wrap instead. */
+@media (min-width: 1280px) {
+  .two-col .table-scroll .v2-table, .sg-lower .table-scroll .v2-table { min-width: 0; }
+}
 .more-btn { margin-top: 10px; padding: 4px 10px; border: 1px solid var(--mcx-border); border-radius: 6px; background: var(--mcx-surface);
   font: 500 12px/1.4 var(--mcx-font-sans); color: var(--mcx-text-2); cursor: pointer; }
 .more-btn:hover { color: var(--mcx-text); border-color: var(--mcx-border-strong); }
@@ -579,6 +584,11 @@ html.dark .td-panel { box-shadow: none; }
 .bd-sens-table td, .bd-sens-table thead th { white-space: nowrap; }
 .bd-sig th, .bd-sig td { vertical-align: top; text-align: left; }
 .table-scroll .bd-sig { min-width: 760px; }
+/* On a 1024px laptop both ADR tables fit once the floors go and the snapshot's headers wrap. */
+@media (min-width: 1024px) {
+  .table-scroll .bd-snap, .table-scroll .bd-sig { min-width: 0; }
+  .bd-snap thead th { white-space: normal; }
+}
 .bd-sig tbody th { white-space: nowrap; padding-right: 20px; }
 .bd-sig tbody th small { display: block; margin-top: 4px; font-size: 12px; font-weight: 400; color: var(--mcx-text-2); }
 .bd-sig td small { display: block; margin-top: 2px; font-size: 12px; line-height: 1.4; }

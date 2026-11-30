@@ -68,7 +68,7 @@
 
   function headlineLive(P, range, avgs, elapsedPct, pending) {
     const vals = avgs.filter(a => a.value !== null).map(a => a.value);
-    const p1 = `₹${num(P, 1)} Cr`;
+    const p1 = `₹${num(P, 2)} Cr`;                                  // same precision as the card and chart
     if (pending) return `Today is tracking towards ${p1}.`;          // measured range still loading
     if (range && vals.length && range.lo > Math.max(...vals)) return `Today is on course for about ${p1}, above every recent average.`;
     if (range && range.hi !== null && vals.length && range.hi < Math.min(...vals)) return `Today is on course for about ${p1}, below every recent average.`;
@@ -693,7 +693,13 @@
     $('tdAvgTable').innerHTML = changeTable(avgs);
     const q = avgs.find(a => a.key === 'qtd'), y = avgs.find(a => a.key === 'fytd');
     const parts = [d.h.today_final ? 'Completed MCX trading days, including today’s final figure.' : 'Completed MCX trading days only, so today is not included.'];
-    if (q && y) parts.push(`${q.period} so far covers ${q.n} day${q.n === 1 ? '' : 's'} and ${y.period} so far ${y.n}.`);
+    if (q && y) {
+      // The averages leave out special sessions (an hour-long Muhurat), so name them:
+      // otherwise the quarter's day count here is one short of the quarter bar below.
+      const left = (d.h.daily || []).filter(r => r.special && y.first && r.date >= y.first && r.date <= y.last);
+      const out = left.length ? `, leaving out the ${left.map(r => fmt.dayMonth(r.date)).join(' and ')} Muhurat session${left.length === 1 ? '' : 's'}` : '';
+      parts.push(`${q.period} so far covers ${q.n} day${q.n === 1 ? '' : 's'} and ${y.period} so far ${y.n}${out}.`);
+    }
     if (y && y.prev && y.same_stretch_chg_pct !== null && y.same_stretch_chg_pct !== undefined) {
       parts.push(`The quarter and year are compared with the whole previous quarter and year; against the same stretch of ${y.prev.label}, ${y.period} so far is ${y.same_stretch_chg_pct >= 0 ? 'up' : 'down'} ${Math.abs(y.same_stretch_chg_pct).toFixed(0)}%.`);
     }
