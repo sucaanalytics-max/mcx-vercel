@@ -14,6 +14,8 @@
 .v2 .muted { color: var(--mcx-text-2); }
 .v2 .up { color: var(--mcx-up); font-weight: 600; }
 .v2 .down { color: var(--mcx-down); font-weight: 600; }
+/* A change figure ("▲ 107%") stays on one line in a narrow table cell. */
+.v2-table span.up, .v2-table span.down { white-space: nowrap; }
 .phone-only { display: none; }
 
 /* ── Lede ───────────────────────────────────────────────────────────────── */
@@ -119,6 +121,18 @@ html.dark .c-soft { opacity: 0.72; }
 .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .table-scroll:focus-visible { outline: 2px solid var(--mcx-focus); outline-offset: 2px; border-radius: 2px; }
 .table-scroll .v2-table { min-width: 560px; }
+/* Phones: the row name stays put while the figures scroll, and a soft edge shadow shows there is
+   more to the right (it goes once the end is reached). --ts-bg is the surface the table sits on. */
+@media (max-width: 639px) {
+  .table-scroll {
+    background:
+      linear-gradient(to left, var(--ts-bg, var(--mcx-bg)) 40%, transparent) right / 28px 100% no-repeat local,
+      linear-gradient(to left, var(--mcx-scroll-edge), transparent) right / 14px 100% no-repeat scroll;
+  }
+  :where(.table-scroll .v2-table) :is(th, td):first-child {
+    position: sticky; left: 0; z-index: 1; background: var(--ts-bg, var(--mcx-bg)); box-shadow: inset -1px 0 0 var(--mcx-border);
+  }
+}
 /* Side by side (1280px and up) a column is ~330–450px, so the 560px floor cut tables off
    mid-number on laptops; there they shrink to fit and the headers wrap instead. */
 @media (min-width: 1280px) {
@@ -340,7 +354,7 @@ html.dark .td-panel { box-shadow: none; }
 .td-cmp { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--mcx-border); font-size: 13px; line-height: 1.45; color: var(--mcx-text-2); }
 .v2 .soft { color: var(--mcx-text-2); font-weight: 600; }
 
-.td-card { margin-top: 20px; padding: 22px 28px 18px; border: 1px solid var(--mcx-border); border-radius: 12px; background: var(--mcx-surface); }
+.td-card { margin-top: 20px; padding: 22px 28px 18px; border: 1px solid var(--mcx-border); border-radius: 12px; background: var(--mcx-surface); --ts-bg: var(--mcx-surface); }
 .td-card .sec-head { margin-bottom: 8px; }
 .td-card .takeaway { max-width: 920px; margin-bottom: 14px; }
 .ld-row { display: grid; grid-template-columns: 200px minmax(0, 1fr) 84px 132px; column-gap: 20px; align-items: center;
@@ -600,4 +614,14 @@ html.dark .td-panel { box-shadow: none; }
   .bd-sens-table td + td, .bd-sens-table th + th { padding-left: 12px; }
   .bd-sens-table tbody th { white-space: normal; }
   #bands .deck { display: block; margin-top: 8px; font-size: 14px; }   /* the date and band method stay on a phone */
+}
+
+/* ── Phones: tap areas and inputs ────────────────────────────────────────── */
+@media (max-width: 639px) {
+  /* Small controls get a 44px-tall tap area without changing how they look */
+  .v2 .range-chips .margin-chip, .seg button, .bd-tab, .more-btn, .info-btn { position: relative; }
+  .v2 .range-chips .margin-chip::after, .seg button::after, .bd-tab::after, .more-btn::after { content: ''; position: absolute; inset: -10px 0; }
+  .info-btn::after { content: ''; position: absolute; inset: -10px; }
+  /* 16px text so iOS Safari does not zoom the page when a box is focused, and a 40px box to tap */
+  .hin input, .sc-slider-row .hin-box input, .cell-input { font-size: 16px; min-height: 40px; }
 }

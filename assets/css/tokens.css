@@ -38,6 +38,7 @@
   --mcx-scrim: rgba(21, 24, 29, 0.40);
   --mcx-shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.06);
   --mcx-shadow-lg: 0 -8px 24px rgba(16, 24, 40, 0.10);
+  --mcx-scroll-edge: rgba(16, 24, 40, 0.12); /* shadow at a table's edge while more scrolls in */
   --mcx-rail-w: 248px;
   /* tEX brand (shared with the exchanges dashboard). Chrome only: rail, app bar,
      page chips, bottom bar. Never for data, where red already means "down". */
@@ -49,7 +50,7 @@
   --mcx-brand-ink-2: #C9CAC5;     /* secondary text on the ink active item */
   --mcx-logo-plate: transparent;  /* the logo's black "t" needs a white plate in dark */
   --mcx-wordmark-1: #1D1D1B;      /* "tusk" */
-  --mcx-wordmark-2: #9B9B96;      /* "investments" */
+  --mcx-wordmark-2: #6E6E69;      /* "investments": the brand's light grey, darkened to 4.8:1 on the rail */
 }
 html.dark {
   --mcx-bg: #111317;
@@ -85,6 +86,7 @@ html.dark {
   --mcx-scrim: rgba(0, 0, 0, 0.55);
   --mcx-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.30);
   --mcx-shadow-lg: 0 -8px 24px rgba(0, 0, 0, 0.40);
+  --mcx-scroll-edge: rgba(0, 0, 0, 0.45);
   --mcx-brand: #F0585C;
   --mcx-brand-hover-bg: #2A1A1B;
   --mcx-brand-ink: #262A31;
