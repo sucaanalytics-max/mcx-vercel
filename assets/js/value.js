@@ -103,12 +103,16 @@
     const st = houseState(price, t);
     const gap = (t.base / price - 1) * 100, prem = (price / fv.base - 1) * 100;
     const r = x => `₹${num(x, 0)}`;
-    const house = st === 'near' ? `values MCX at ${r(t.base)} a share, close to the price`
-      : `values MCX at ${r(t.base)} a share, ${Math.round(Math.abs(gap))}% ${gap > 0 ? 'above' : 'below'} the price`;
     // Both views read the same way: their value against the price (not one as a gap, one as "overvalued").
     const dgap = (fv.base / price - 1) * 100;
+    // Two gaps under a point apart that round to different whole numbers (8% and 9%) look like a
+    // real difference, so both get one decimal then.
+    const dp = Math.abs(gap - dgap) < 1 && Math.round(Math.abs(gap)) !== Math.round(Math.abs(dgap)) ? 1 : 0;
+    const pc = x => `${num(Math.abs(x), dp)}%`;
+    const house = st === 'near' ? `values MCX at ${r(t.base)} a share, close to the price`
+      : `values MCX at ${r(t.base)} a share, ${pc(gap)} ${gap > 0 ? 'above' : 'below'} the price`;
     const dd = Math.abs(dgap) < 5 ? `the data-driven view puts it at ${r(fv.base)}, close to the price`
-      : `the data-driven view puts it at ${r(fv.base)}, ${Math.round(Math.abs(dgap))}% ${dgap > 0 ? 'above' : 'below'}`;
+      : `the data-driven view puts it at ${r(fv.base)}, ${pc(dgap)} ${dgap > 0 ? 'above' : 'below'}`;
     const cs = k => `${k} case (${r(t[k])} at ${inp.pe[k]}×)`;
     const where = { near: `close to the house ${cs('base')}`, deep: `below even the house ${cs('bear')}`,
                     under: `between the house ${cs('bear')} and ${cs('base')}`, over: `between the house ${cs('base')} and ${cs('bull')}`,
@@ -377,10 +381,10 @@
     const labW = compact ? 0 : 280, valW = compact ? 0 : 190;
     const X = v => labW + (w - labW - valW) * (v - lo) / (hi - lo);
     let y = 34;
-    const body = [];
+    const body = [], over = [];   // over: compact name/value labels, drawn above the price line with a halo
     rows.forEach(r => {
       if (r.group) { y += 8; body.push(V.text(0, y + 4, 'c-label3', esc(r.group))); y += 20; return; }
-      if (compact) { body.push(V.text(0, y + 2, 'c-label', esc(r.name)) + V.text(w, y + 2, 'c-label', r.value, 'end')); y += 12; }
+      if (compact) { over.push(V.text(0, y + 2, 'c-label', esc(r.name), null, true) + V.text(w, y + 2, 'c-label', r.value, 'end', true)); y += 12; }
       else { body.push(V.text(0, y + 9, r.kind === 'blend' ? 'c-label' : 'c-label', esc(r.name)) + V.text(0, y + 25, 'c-label2', r.sub)); }
       const hgt = r.kind === 'blend' ? 18 : 14, cy = y + 8;
       if (r.kind === 'whisker') {
@@ -397,12 +401,14 @@
     const s = [V.open(w, h, 'Valuation methods on one scale: ' + rows.filter(r => !r.group).map(r => `${r.name} ${rs(r.lo)} to ${rs(r.hi)}`).join('; ') + `; price ${rs(price)}`)];
     for (let v = lo; v <= hi; v += step) {
       s.push(`<line x1="${X(v).toFixed(1)}" x2="${X(v).toFixed(1)}" y1="26" y2="${h - 18}" class="c-grid"/>`);
-      s.push(V.text(X(v), h - 2, 'c-tick', `₹${num(v, 0)}`, 'middle'));
+      // On a phone the end ticks sit at the edges, so they anchor inward instead of being cut in half
+      s.push(V.text(X(v), h - 2, 'c-tick', `₹${num(v, 0)}`, compact && v === lo ? 'start' : compact && v + step > hi ? 'end' : 'middle'));
     }
     s.push(...body);
     const px = X(price);
     s.push(`<line x1="${px.toFixed(1)}" x2="${px.toFixed(1)}" y1="20" y2="${h - 18}" class="c-price"/>`);
     s.push(V.text(px, 13, 'c-label', `Price ${rs(price)}`, 'middle', true));
+    s.push(...over);
     s.push('</svg>');
     return s.join('');
   }
