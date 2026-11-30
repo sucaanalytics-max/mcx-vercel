@@ -300,6 +300,12 @@ html.dark .c-soft { opacity: 0.72; }
 
 /* ── Today ──────────────────────────────────────────────────────────────── */
 .td-hero { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 48px; margin-top: 36px; align-items: start; }
+/* A hero with no figure beside it (Signals → Options): the stats run across the width, as they do below 1280 px */
+@media (min-width: 1280px) {
+  .sg-hero--solo { grid-template-columns: minmax(0, 1fr); }
+  .sg-hero--solo .td-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; }
+  .sg-hero--solo .td-stats .stat { padding: 0; border-top: 0; }
+}
 .td-figure { margin: 0; min-width: 0; }
 .td-figure figcaption { margin-bottom: 6px; font-size: 13px; color: var(--mcx-text-2); }
 .td-figure figcaption strong { color: var(--mcx-text); font-weight: 600; }
@@ -531,6 +537,15 @@ html.dark .td-panel { box-shadow: none; }
 
 /* Signals → Options: the daily note keeps its line breaks */
 .op-note { margin: 0; white-space: pre-line; font-size: 14px; line-height: 1.6; }
+/* Recommended trades: on phones the legs move under the trade name and the bid/ask column goes, so
+   net, risk and the most it can make fit on screen without scrolling sideways */
+.op-rec .op-legs-phone { display: none; }
+@media (max-width: 639px) {
+  .table-scroll .op-rec { min-width: 0; }
+  .op-rec :is(th, td):nth-child(2) { display: none; }
+  .op-rec .op-legs-phone { display: block; margin-top: 2px; }
+  .op-rec :is(th, td):first-child { position: static; box-shadow: none; }
+}
 
 /* ── ADR bands page (/signals/bands): snapshot table, focus chart + sensitivity, signals table ── */
 .bd-snap-wrap { margin: 8px 0 36px; }
