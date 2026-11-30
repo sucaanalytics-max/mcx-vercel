@@ -85,7 +85,6 @@ html { scroll-padding-top: 76px; }
 .rail-credit span { letter-spacing: -0.01em; }
 .rail-credit b { margin-left: 3px; font-weight: 700; color: var(--mcx-wordmark-1); }
 .rail-credit i { font-style: normal; font-weight: 600; color: var(--mcx-wordmark-2); }
-.rail-foot { padding-top: 12px; display: flex; align-items: center; gap: 6px; }
 
 .icon-btn {
   width: 36px; height: 36px; flex-shrink: 0; padding: 0;
@@ -207,6 +206,7 @@ html { scroll-padding-top: 76px; }
   .appbar-brand { display: flex; }
   .crumbs { display: none; }
   .present-btn { display: none; }
+  .appbar-theme { display: none; }   /* phones and tablets switch theme from the More sheet */
   .subnav:not(:empty) { display: flex; }
   .bottombar { display: flex; }
   #main { padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
