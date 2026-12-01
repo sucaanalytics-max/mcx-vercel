@@ -76,14 +76,27 @@ def pit_total_rev(iso, total_rev_cr, source=None):
     return (float(total_rev_cr) - NONTX_CR) / own * k_known(iso) + NONTX_CR
 
 
-def pit_rows(rows):
+def pit_rows(rows, log=None):
     """Copies of mcx_daily_revenue rows (dicts with trading_date, total_rev_cr and, if selected,
-    source) with total_rev_cr made point-in-time; rows without revenue pass through."""
-    out = []
+    source) with total_rev_cr made point-in-time; rows without revenue pass through.
+    With `log` (a list), appends how many rows were rescaled and flags backfill-period rows that
+    were not (a changed source label would otherwise turn the rescaling off silently)."""
+    out, rescaled, skipped, first = [], 0, 0, min(K_BY_QUARTER)
     for r in rows:
         v = r.get("total_rev_cr")
         if v is None:
             out.append(r)
             continue
-        out.append({**r, "total_rev_cr": round(pit_total_rev(r["trading_date"], float(v), r.get("source")), 4)})
+        new = pit_total_rev(r["trading_date"], float(v), r.get("source"))
+        if first <= r["trading_date"] < SCALED_END:
+            if r.get("source") is None or r.get("source") == SCALED_SOURCE:
+                rescaled += 1
+            else:
+                skipped += 1
+        out.append({**r, "total_rev_cr": round(new, 4)})
+    if log is not None:
+        log.append(f"Point-in-time revenue: {rescaled} backfill rows rescaled")
+        if skipped:
+            log.append(f"WARNING: {skipped} rows before {SCALED_END} have a source other than "
+                       f"{SCALED_SOURCE} and were left as stored (check lib/revenue_pit.py)")
     return out

@@ -100,7 +100,7 @@ def compute_momentum(mode="recent"):
 
     # Fetch raw data
     # Point-in-time revenue (lib/revenue_pit.py): no quarterly look-ahead in the 10/45-day MAs.
-    rev_rows = pit_rows(fetch_all("mcx_daily_revenue", "trading_date,total_rev_cr,source"))
+    rev_rows = pit_rows(fetch_all("mcx_daily_revenue", "trading_date,total_rev_cr,source"), log)
     log.append(f"Revenue rows: {len(rev_rows)}")
 
     price_rows = fetch_all("mcx_share_price", "trading_date,close")

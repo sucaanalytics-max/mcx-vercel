@@ -78,6 +78,10 @@ check("pit_rows rescales and keeps the other columns",
       close(out[0]["total_rev_cr"], round(10.0 / K["2024-07-01"] * K["2024-01-01"] + 0.95, 4)) and out[0]["fut_notl_cr"] == 1.0)
 check("pit_rows leaves None and later rows alone", out[1]["total_rev_cr"] is None and out[2]["total_rev_cr"] == 9.0)
 check("pit_rows does not modify its input", rows[0]["total_rev_cr"] == 10.95)
+log = []
+rp.pit_rows(rows + [{"trading_date": "2023-03-01", "total_rev_cr": 5.0, "source": "renamed_backfill"}], log)
+check("pit_rows logs the rescaled count and warns on an unknown pre-Sep-2024 source",
+      log[0].endswith("1 backfill rows rescaled") and len(log) == 2 and "WARNING: 1 rows" in log[1], str(log))
 
 
 # 5. The signal crons read revenue through pit_rows (with the source column)
@@ -140,7 +144,7 @@ check("cron_models: revenue z = turnover z while one k is known (no quarter jump
       str([(r["trading_date"], r["mf_revenue_z"], r["mf_turnover_z"]) for r in sig][-3:]))
 real_pit = cm.pit_rows
 try:
-    cm.pit_rows = lambda rows: rows                    # the stored series, as before this change
+    cm.pit_rows = lambda rows, log=None: rows          # the stored series, as before this change
     _, cap = run_with(cm, cm.compute_signals, tables)
 finally:
     cm.pit_rows = real_pit

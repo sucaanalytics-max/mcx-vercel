@@ -57,7 +57,7 @@ def compute_signals(mode="recent"):
     # Point-in-time revenue: the stored 2022 - Aug 2024 rows are scaled to quarterly results
     # published ~45 days later (lib/revenue_pit.py); turnover is notional and needs no change.
     rev_rows = pit_rows(fetch_all("mcx_daily_revenue",
-                                  "trading_date,total_rev_cr,fut_notl_cr,opt_prem_cr,source"))
+                                  "trading_date,total_rev_cr,fut_notl_cr,opt_prem_cr,source"), log)
     log.append(f"Revenue rows: {len(rev_rows)}")
 
     price_rows = fetch_all("mcx_share_price",
