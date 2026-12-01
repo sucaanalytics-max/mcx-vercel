@@ -99,7 +99,11 @@ constants. Find and stop it if you can.
 Other tables: `mcx_share_price` (price_refresh / valuation cron),
 `mcx_icomdex_daily`, `mcx_commodity_prices` (written by daily_verify's
 commodity price step; no endpoint reads it any more), `mcx_options_paper`,
-`mcx_options_feed` (options_paper). Quarterly actuals are **code**, not a table:
+`mcx_options_feed` (options_paper), `mcx_daily_revenue_revisions` (a trigger keeps
+the old row on every real change or delete of `mcx_daily_revenue`; the view
+`mcx_daily_revenue_first_print` gives each day's first value: use it, not the
+table, for backtests; `scripts/sql/create_revenue_revisions.sql`; history starts
+when that was run). Quarterly actuals are **code**, not a table:
 `QUARTERLY_ACTUALS` in `api/quarterly.py` (process: `.claude/agents/quarterly-updater.md`).
 
 ## Rules
