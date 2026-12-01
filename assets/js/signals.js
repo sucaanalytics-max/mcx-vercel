@@ -321,7 +321,8 @@
   // [pill state, glyph, label]. Turning up is the live signal (long only); the others are context.
   const BAND = { 'TURNING UP': ['strong-up', '▲', 'Turning up'], 'AT LOWER': ['up', '▲', 'At lower band'],
                  'IN BAND': ['', '■', 'In band'], 'AT UPPER': ['caution', '!', 'At upper band'],
-                 'TURNING DOWN': ['caution', '▼', 'Turning down'], 'NO DATA': ['none', '', 'No data'] };
+                 'TURNING DOWN': ['caution', '▼', 'Turning down'], 'NO DATA': ['none', '', 'No data'],
+                 'NO FIT': ['none', '–', 'No fit'] };
 
   const sdTxt = v => `${v >= 0 ? '+' : '−'}${num(Math.abs(v), 2)}`;
   const pctTxt = v => `${v >= 0 ? '+' : '−'}${num(Math.abs(v * 100), 1)}%`;
@@ -333,12 +334,16 @@
   // Stocks shown for context, whose states are not counted as flags: Motilal Oswal joined on 1 Dec 2026, and
   // on its own 2024–26 history (unseen by the rules) no signal passed and turning down went the wrong way.
   const BAND_CONTEXT_ONLY = new Set(['Motilal Oswal']);
-  const bandCounted = s => !BAND_CONTEXT_ONLY.has(s.name);
+  // A stock whose line slopes down (fit_ok false from /api/models) gets a note instead of bands: never
+  // charted, selected or counted.
+  const fitOk = s => s.fit_ok !== false;
+  const bandCounted = s => !BAND_CONTEXT_ONLY.has(s.name) && fitOk(s);
 
   function bandHead(stocks) {
     const ok = okStocks(stocks);
     if (!ok.length) return { kicker: 'ADR bands', head: 'No stock could be computed.', deck: '' };
-    const counted = ok.filter(bandCounted), context = ok.filter(s => !bandCounted(s)).map(s => s.name);
+    const counted = ok.filter(bandCounted), context = ok.filter(s => !bandCounted(s) && fitOk(s)).map(s => s.name);
+    const noFit = ok.filter(s => !fitOk(s)).map(s => s.name);
     const flagged = counted.filter(s => isBuy(s.today.state)), exits = counted.filter(s => isExit(s.today.state));
     // Exit flags (trim longs, not shorts): the verdict found below-average returns follow these
     const exitTxt = exits.length ? ` Exit flag: ${exits.map(s => `${s.name} (${label(BAND, s.today.state).toLowerCase()})`).join(', ')}.` : '';
@@ -347,10 +352,11 @@
     const head = flagged.length
       ? `${flagged.map(s => s.name).join(' and ')} ${flagged.length === 1 ? 'is' : 'are'} flagged: ${flagged.map(s => label(BAND, s.today.state).toLowerCase()).join(', ')}.${exitTxt}`
       : exits.length ? `No buy flag today.${exitTxt}` : n ? `No buy or exit flag today: ${all} in band.` : 'No buy or exit flag today.';
-    const ratio = ok.filter(s => (s.method || s.today.method) === 'ratio').map(s => s.name);
+    const ratio = ok.filter(fitOk).filter(s => (s.method || s.today.method) === 'ratio').map(s => s.name);
     const how = ratio.length ? `${ratio.join(' and ')} bands on actual ÷ line` : 'bands in ₹';
     const ctx = context.length ? `${context.join(' and ')}: shown for context, not counted as flags` : '';
-    return { kicker: 'ADR bands', head, deck: [bandThrough(stocks), how, ctx].filter(Boolean).join(' · ') };
+    const nf = noFit.length ? `${noFit.join(' and ')}: revenue line doesn't fit, no bands` : '';
+    return { kicker: 'ADR bands', head, deck: [bandThrough(stocks), how, ctx, nf].filter(Boolean).join(' · ') };
   }
 
   // What it would take to turn up: price below line − 1 SD, with the 10-day above the 45-day
@@ -431,6 +437,7 @@
   // 45-day, or the price is within 0.5 SD of −1 SD (the turn-up trigger), and the stock is not already turning up.
   function snapRow(s) {
     if (!s.available || !s.today) return { name: s.name, available: false, state: 'NO DATA', reason: s.reason || 'Not available' };
+    if (!fitOk(s)) return { name: s.name, available: false, state: 'NO FIT', reason: s.fit_note || "Revenue line doesn't fit, so no bands are shown" };
     const t = s.today, ratioBands = (s.method || t.method) === 'ratio';
     const near = t.ratio > 1 || Math.abs(t.z + 1) <= 0.5, tu = turnUpText(t);
     return { name: s.name, available: true, state: t.state, close: `₹${num(t.close, 0)}`, date: bandDateText(t), line: `₹${num(t.line, 0)}`,
@@ -505,7 +512,7 @@
 
   MCX.signalsModel = { HOT, COLD, W, streak, cushion, changes, momLede, overlayText, forward, contributions, ensLede, ecmText, pill,
                        MOM_RULES_FIXED, afterRules, inStudy, tradeBacktest, momCaveat,
-                       COMPOSITE, REGIME, OVERLAY, ECM, ACTIVITY, optLede, legsText, trackRows, mergeVariants, recKey, posKey, variantText, eventStat, BOOK, BAND, bandHead, turnUpText,
+                       COMPOSITE, REGIME, OVERLAY, ECM, ACTIVITY, optLede, legsText, trackRows, mergeVariants, recKey, posKey, variantText, eventStat, BOOK, BAND, bandHead, snapRow, fitOk, turnUpText,
                        gaugeX, stateRuns, calcLine, bandMethodText, BAND_VIEWS, viewRows, bandThrough, bandDateText,
                        snapRow, sensRows, signalRows, SIGNAL_RULES };
   if (window.MCX_TEST) return;
@@ -1057,7 +1064,7 @@
   const bdView = () => BD.view || (MCX.storage.get('mcx.bands.view') === 'ratio' ? 'ratio' : 'line');
   const BAND_RANGES = ['Q', '1Y', '2Y', 'Max'];
   const bdUrl = () => '/api/models?view=bands&range=' + (rangeState.bands || '1Y');
-  const bdOk = () => (BD.data ? BD.data.stocks.filter(s => s.available && s.today) : []);
+  const bdOk = () => (BD.data ? BD.data.stocks.filter(s => s.available && s.today && fitOk(s)) : []);
 
   function loadBands() {
     return fetchRanged(bdUrl()).then(d => {
@@ -1118,7 +1125,7 @@
       const r = snapRow(s);
       if (!r.available) {
         return `<tbody class="bd-stock bd-stock--na"><tr><th scope="row">${esc(r.name)}</th>`
-          + `<td colspan="5" class="bd-na">${esc(r.reason)}</td><td>${pill(BAND, 'NO DATA')}</td><td colspan="3"></td></tr></tbody>`;
+          + `<td colspan="5" class="bd-na">${esc(r.reason)}</td><td>${pill(BAND, r.state)}</td><td colspan="3"></td></tr></tbody>`;
       }
       const on = sel && sel.name === s.name;
       return `<tbody class="bd-stock${on ? ' is-sel' : ''}" data-stock="${esc(r.name)}"><tr>`
@@ -1245,7 +1252,8 @@
       + `<p>Pre-registered test on MCX (2022–2026), BSE (2024–2026) and Angel One (2025–2026; its revenue is a model), ${esc(fmt.day(verdict.as_of))}. Full memo: ${esc(verdict.doc)}.</p>`
       + '<p>Motilal Oswal was added on 1 Dec 2026; its revenue is a model of its broking business. On its own 2024–26 history, '
       + 'which the rules had not seen, no signal passed and turning down went the wrong way (right 2 times in 12), so its states are '
-      + 'shown for context and are not counted as flags.</p>' : '';
+      + 'shown for context and are not counted as flags. While its revenue line slopes down (the price falls as revenue rises), '
+      + 'the page shows no bands for it.</p>' : '';
   }
 
   // A click anywhere on a stock's rows selects it; the row's button carries the keyboard focus
