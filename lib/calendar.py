@@ -75,6 +75,10 @@ def fmt_ist_minutes(m: int) -> str:
 
 # ─── MCX HOLIDAYS — Official calendar (2026 verified Feb 25, 2026) ────────────
 # Source: mcxindia.com / 5paisa.com / ICICI Direct
+# 2024 and 2025 added 1 Dec 2026 from chittorgarh.com's MCX holiday tables (session-level),
+# plus 1 Jan 2024 (evening closed) and 20 Nov 2024 (Maharashtra election, morning closed)
+# from Zerodha's bulletins. Cross-checked against mcx_daily_revenue: no row on any full-day
+# closure; Sep 2024 - Dec 2025 morning-closed days printed 0.54-0.78x of nearby full days.
 # FULL-DAY = both sessions closed (zero revenue)
 # MORNING-ONLY = morning closed, evening session OPEN (~67% revenue)
 # EVENING-ONLY = morning open, evening closed (~33% revenue)
@@ -84,8 +88,18 @@ def fmt_ist_minutes(m: int) -> str:
 #   warning if the current year has no holiday data, so a year rollover never
 #   silently turns a holiday into a normal trading day.
 MCX_HOLIDAYS = {
-    # ── 2025 tail (within 45-day lookback) ──
-    "2025-12-25",  # Christmas (full day)
+    # ── 2024 FULL-DAY closures ──
+    "2024-01-26",  # Republic Day
+    "2024-03-29",  # Good Friday
+    "2024-08-15",  # Independence Day
+    "2024-10-02",  # Gandhi Jayanti
+    "2024-12-25",  # Christmas
+    # ── 2025 FULL-DAY closures ──
+    "2025-04-18",  # Good Friday
+    "2025-08-15",  # Independence Day
+    "2025-10-02",  # Gandhi Jayanti / Dussehra
+    "2025-10-21",  # Diwali Laxmi Pujan (Muhurat only: MCX_SPECIAL_SESSIONS)
+    "2025-12-25",  # Christmas
     # ── 2026 FULL-DAY closures ──
     "2026-01-26",  # Republic Day
     "2026-04-03",  # Good Friday
@@ -95,6 +109,26 @@ MCX_HOLIDAYS = {
 }
 # Morning-only closures (evening session trades — partial revenue day)
 MCX_MORNING_CLOSE = {
+    "2024-03-08",  # Maha Shivratri
+    "2024-03-25",  # Holi
+    "2024-04-11",  # Id-ul-Fitr
+    "2024-04-17",  # Ram Navami
+    "2024-05-01",  # Maharashtra Day
+    "2024-05-20",  # Lok Sabha election (Mumbai)
+    "2024-06-17",  # Bakri Id
+    "2024-07-17",  # Moharram
+    "2024-11-01",  # Diwali Laxmi Pujan (evening Muhurat: MCX_SPECIAL_SESSIONS)
+    "2024-11-15",  # Guru Nanak Jayanti
+    "2024-11-20",  # Maharashtra Assembly election
+    "2025-02-26",  # Maha Shivratri
+    "2025-03-14",  # Holi
+    "2025-03-31",  # Id-ul-Fitr
+    "2025-04-10",  # Mahavir Jayanti
+    "2025-04-14",  # Ambedkar Jayanti
+    "2025-05-01",  # Maharashtra Day
+    "2025-08-27",  # Ganesh Chaturthi
+    "2025-10-22",  # Diwali-Balipratipada
+    "2025-11-05",  # Guru Nanak Jayanti
     "2026-03-03",  # Holi (2nd day)
     "2026-03-26",  # Shri Ram Navmi
     "2026-03-31",  # Mahavir Jayanti
@@ -110,6 +144,7 @@ MCX_MORNING_CLOSE = {
 }
 # Evening-only closure
 MCX_EVENING_CLOSE = {
+    "2024-01-01",  # New Year Day
     "2025-01-01",  # New Year Day (MCX revenue Rs 0.426 Cr, morning only)
     "2026-01-01",  # New Year Day
     # ── 2027: ADD when published ──
@@ -125,7 +160,7 @@ MCX_SPECIAL_SESSIONS = {
     # listed so they stay out of averages like the 2026 one (MCX's historical
     # report: 2024 Rs 0.4964 Cr, 2025 Rs 1.2612 Cr).
     "2024-11-01": "Muhurat trading (Diwali, Friday; morning closed)",
-    "2025-10-21": "Muhurat trading (Diwali, Tuesday; morning closed)",
+    "2025-10-21": "Muhurat trading (Diwali, Tuesday; regular sessions closed)",
     "2026-11-08": "Muhurat trading (Diwali, Sunday) — timings not yet notified",
 }
 # Years whose MCX holiday circular has been entered IN FULL above (full-day,
@@ -133,7 +168,7 @@ MCX_SPECIAL_SESSIONS = {
 # "uncovered": its holidays would be treated as normal trading days. Add the
 # year here in the same commit that adds its dates. The 2027 circular was not
 # published as of 17 Nov 2026 (MCX issued the 2026 one on 15 Dec 2025).
-MCX_CALENDAR_YEARS = {2026}
+MCX_CALENDAR_YEARS = {2024, 2025, 2026}
 # Days before 1 January from which a missing next-year calendar is reported as
 # DUE (MCX normally publishes in mid-December).
 CALENDAR_LEAD_DAYS = 21
