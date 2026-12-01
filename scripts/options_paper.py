@@ -228,7 +228,7 @@ def close_positions(led, oc, today, ts, late: bool, event: bool = False):
 
 # ---------------------------------------------------------------- results-day event (H3)
 EVENT_CFG = OUT / "event.json"
-# Fixed by Docs/Results_Event_Study_Q2FY27.md (pre-registered rules): direction is neutral
+# Fixed by the results-day event study, 28 Oct 2026 (pre-registered rules): direction is neutral
 # (our-vs-consensus sign hit 3/7 < 60%); realised/implied median 0.87 < 1; IV falls to 0.865×.
 H3 = {"direction": "neutral", "median_realised": 0.0389, "ratio_realised_implied": 0.87,
       "iv_post_pre": 0.865, "wing": 0.07}

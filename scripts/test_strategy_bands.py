@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Offline tests for the ADR band tracker: lib/strategy_bands.py and /api/models?view=bands.
-The study behind it lives in the private tusk-strategy-research repo. No network.
+No network.
 Run:  python3 scripts/test_strategy_bands.py"""
 import os
 import sys

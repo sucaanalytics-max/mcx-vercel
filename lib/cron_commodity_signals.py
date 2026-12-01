@@ -26,7 +26,7 @@ ROLLING_WINDOW = 60
 MIN_AVG_TURNOVER_CR = 50  # minimum avg daily turnover to process
 
 # OI z-score is computed and shown but kept OUT of the composite. Tested 18 Nov
-# 2026 (docs/OI_Zscore_Results.md, pre-registered): OI in Rs value adds a small
+# 2026 (pre-registered OI z-score study): OI in Rs value adds a small
 # real increment over turnover + volume (test IC 0.11 at 10 days), but averaged
 # in at equal weight it lowers the 1-2 week accuracy, so it stays out.
 OI_IN_COMPOSITE = False

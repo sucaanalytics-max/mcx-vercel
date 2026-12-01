@@ -360,7 +360,7 @@ def generate_momentum_response(range_key=DEFAULT_RANGE):
 # ─── Options feed (Signals → Options) ─────────────────────────────────────
 # Written by scripts/options_paper.py after each 15:10 IST run (tables:
 # scripts/sql/create_options_feed.sql). Paper trades only; no orders are placed.
-# Backtest references: Docs/ADR_Edge_StressTest_Results.md — Schedule B, signal > 0,
+# Backtest references: the ADR edge stress test (pre-registered, 28 Oct 2026) — Schedule B, signal > 0,
 # 2.5% half-spread per leg plus costs, 2022–2026, on point-in-time revenue (correction of
 # 20 Nov 2026; was PCS +22.0% / 75%, CDS +32.0% / 61% on revenue scaled to reported results).
 OPTIONS_BACKTEST = {
@@ -432,9 +432,9 @@ BAND_STOCKS = [
     ("BSE", "BSE.NS", "codex_bse_daily (NSE-BSE project)"),
     ("Angel One", "ANGELONE.NS", "sb_daily_revenue, latest run (NSE-BSE project; a model, not reported revenue)"),
 ]
-ANGEL_SEGMENTS = ("fo", "cash", "comm", "mtf_net")     # as in the private tusk-strategy-research study (Addendum A)
+ANGEL_SEGMENTS = ("fo", "cash", "comm", "mtf_net")     # the segments the band study used for Angel One
 # Band method per stock (lib/strategy_bands): MCX moved to bands on actual / predicted after the
-# pre-registered follow-up (docs/ADR_Bands_Followup_Results.md); BSE and Angel One were not in that
+# pre-registered follow-up (29 Nov 2026); BSE and Angel One were not in that
 # study and keep the rupee bands the verdict tested.
 BAND_METHOD = {"MCX": "ratio"}
 
