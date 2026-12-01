@@ -126,6 +126,8 @@ def supabase_read(table, params="", timeout=10):
 PAGINATION_KEYS = {
     "mcx_snapshots": ("id",),
     "mcx_daily_revenue": ("trading_date",),
+    "mcx_daily_revenue_revisions": ("id",),
+    "mcx_daily_revenue_first_print": ("trading_date",),
     "mcx_commodity_daily": ("trading_date", "commodity", "instrument_type"),
     "mcx_margin_daily": ("id",),
     "mcx_icomdex_daily": ("trading_date", "index_code"),
