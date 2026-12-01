@@ -93,6 +93,10 @@ begin
 end;
 $$;
 revoke all on function public.mcx_daily_revenue_log_revision() from public;
+-- Supabase also grants EXECUTE on new public functions to anon / authenticated by default
+-- (the advisor flags it). A trigger function can't be called directly, and EXECUTE is checked
+-- when the trigger is created, not when it fires, so revoking it costs writers nothing.
+revoke execute on function public.mcx_daily_revenue_log_revision() from anon, authenticated;
 
 drop trigger if exists mcx_daily_revenue_revisions_log on public.mcx_daily_revenue;
 create trigger mcx_daily_revenue_revisions_log

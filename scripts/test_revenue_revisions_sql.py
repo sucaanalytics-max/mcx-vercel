@@ -50,6 +50,7 @@ end $$;
 grant usage on schema public to anon, authenticated;
 grant select, insert, update, delete on public.mcx_daily_revenue to anon;   -- today's anon writers (pre-lock)
 grant usage, select on sequence public.mcx_daily_revenue_id_seq to anon;
+alter default privileges in schema public grant execute on functions to anon, authenticated;   -- as Supabase does
 """
 
 
@@ -90,6 +91,8 @@ def main():
             check(f"{f} applies", r.returncode == 0, r.stderr)
         r = run(BIN["psql"], "-v", "ON_ERROR_STOP=1", "-X", "-q", "-f", str(SQL / "create_revenue_revisions.sql"))
         check("revisions SQL is safe to run twice", r.returncode == 0, r.stderr)
+        ex = q("select has_function_privilege('anon', 'public.mcx_daily_revenue_log_revision()', 'execute')")
+        check("anon has no EXECUTE on the logging function", ex == "f", ex)
 
         n = lambda d: int(q(f"select count(*) from public.mcx_daily_revenue_revisions where trading_date = '{d}'"))
         psql(upsert("2026-12-01", 14.10, "mcx_relay_eod"), role="anon")
