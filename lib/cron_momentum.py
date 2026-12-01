@@ -24,6 +24,7 @@ from lib.mcx_config import (
 )
 
 from lib.supabase import fetch_all, upsert_batches  # one REST client (Phase 3)
+from lib.revenue_pit import pit_rows  # Jan 2022 - Aug 2024 revenue as known on the day
 
 import os
 
@@ -98,7 +99,8 @@ def compute_momentum(mode="recent"):
     log = []
 
     # Fetch raw data
-    rev_rows = fetch_all("mcx_daily_revenue", "trading_date,total_rev_cr")
+    # Point-in-time revenue (lib/revenue_pit.py): no quarterly look-ahead in the 10/45-day MAs.
+    rev_rows = pit_rows(fetch_all("mcx_daily_revenue", "trading_date,total_rev_cr,source"), log)
     log.append(f"Revenue rows: {len(rev_rows)}")
 
     price_rows = fetch_all("mcx_share_price", "trading_date,close")
