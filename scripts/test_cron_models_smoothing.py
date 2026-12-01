@@ -29,7 +29,9 @@ def z60(x):
 def run(rev, turn, dates=None):
     """compute_signals('backfill') on synthetic rows; returns the upserted rows by date."""
     n = len(rev)
-    dates = dates or [d.strftime("%Y-%m-%d") for d in pd.bdate_range("2025-01-01", periods=n)]
+    # 2023 onward has no part-day or special session in the calendar for 400 weekdays (1 Jan 2025
+    # is evening-closed and would be left out of Model C; test_part_day_signals.py covers that).
+    dates = dates or [d.strftime("%Y-%m-%d") for d in pd.bdate_range("2023-01-02", periods=n)]
     tables = {
         "mcx_valuation": [{"trading_date": d, "close_price": 2500.0 + i, "fair_value_base": 2400.0} for i, d in enumerate(dates)],
         "mcx_daily_revenue": [{"trading_date": d, "total_rev_cr": r, "fut_notl_cr": None if t is None else t * 0.8,

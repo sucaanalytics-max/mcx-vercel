@@ -2,7 +2,8 @@
 /api/cron_models — Daily refresh for Models B (ECM) + C (Multi-Factor) + Ensemble
 
 Reads mcx_valuation + mcx_daily_revenue + mcx_share_price,
-computes rolling 60-day z-scores (Model C on 5-day mean revenue and turnover),
+computes rolling 60-day z-scores (Model C on 5-day mean revenue and turnover,
+full sessions only),
 and upserts to mcx_model_signals.
 
 Vercel Cron: runs after cron_valuation (which refreshes Model A first).
@@ -12,7 +13,7 @@ import json, math
 from urllib.parse import urlparse, parse_qs
 
 from lib.mcx_config import (
-    now_ist, make_cors_headers,
+    now_ist, make_cors_headers, is_full_session,
     safe_float as _f,
 )
 
@@ -28,6 +29,11 @@ ROLLING_WINDOW = 60
 # mean halves that and tracks the next 20 days' revenue better, with no lag cost a day ahead.
 # Pre-registered test, 1 Dec 2026 (internal research memo). A share-return gain is not claimed.
 SMOOTH_DAYS = 5
+# Revenue and turnover z-scores use full sessions only. A part-day session (New Year's evening
+# closure, Muhurat, a Budget-day weekend session) prints 10-40% of a normal day; in the 5-day mean
+# it dragged five rows and in the 60-day window it inflated the SD for three months. Such a day is
+# left out of the mean and the window and carries the last full session's z (is_full_session).
+# MCX's morning-closed holidays never reach this series: NSE is shut too, so there is no share price.
 
 # Factor weights for Model C  (Phase 3 optimised — Vol/InvVol dropped per factor decomposition)
 # Within MF composite: Rev 30 / TO 40 → normalised to 3:4 ratio
@@ -61,6 +67,19 @@ def _trailing_mean(values, n=SMOOTH_DAYS):
     for i in range(len(values)):
         w = values[i - n + 1:i + 1] if i >= n - 1 else []
         out.append(sum(w) / n if len(w) == n and all(v is not None for v in w) else None)
+    return out
+
+
+def _full_session_z(values, full, window=ROLLING_WINDOW):
+    """Rolling z of the SMOOTH_DAYS-day mean, both over full sessions only (full[i] True).
+    A row that is not a full session carries the z of the last full session before it."""
+    idx = [i for i, f in enumerate(full) if f]
+    smooth = _trailing_mean([values[i] for i in idx])
+    z_at = {i: _zscore(smooth, k, window) for k, i in enumerate(idx)}
+    out, last = [], None
+    for i in range(len(values)):
+        last = z_at.get(i, last)
+        out.append(last)
     return out
 
 
@@ -123,8 +142,10 @@ def compute_signals(mode="recent"):
 
     # Extract arrays for z-score computation
     spreads = [s["spread_pct"] for s in series]
-    revs = _trailing_mean([s["rev"] for s in series])          # Model C: 5-day means (SMOOTH_DAYS)
-    turns = _trailing_mean([s["turnover"] for s in series])
+    full = [is_full_session(s["date"]) for s in series]   # part days out (see SMOOTH_DAYS)
+    rev_zs = _full_session_z([s["rev"] for s in series], full)       # Model C: 5-day means
+    turn_zs = _full_session_z([s["turnover"] for s in series], full)
+    log.append(f"Part-day / special sessions left out of Model C: {full.count(False)}")
     vols = [s["volume"] for s in series]
     ivols = [s["ivol"] for s in series]
 
@@ -132,8 +153,8 @@ def compute_signals(mode="recent"):
     results = []
     for i, s in enumerate(series):
         ecm_z = _zscore(spreads, i, ROLLING_WINDOW)
-        rev_z = _zscore(revs, i, ROLLING_WINDOW)
-        turn_z = _zscore(turns, i, ROLLING_WINDOW)
+        rev_z = rev_zs[i]
+        turn_z = turn_zs[i]
         vol_z = _zscore(vols, i, ROLLING_WINDOW)
         # Invert volatility z (high intraday vol = bearish for stock)
         raw_ivol_z = _zscore(ivols, i, ROLLING_WINDOW)

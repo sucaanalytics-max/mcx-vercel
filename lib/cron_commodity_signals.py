@@ -2,7 +2,7 @@
 /api/cron_commodity_signals — Daily refresh: commodity-level z-scores & signals
 
 Reads mcx_commodity_daily, aggregates by (date, commodity), computes rolling
-60-day z-scores on turnover, OI, and volume, then upserts to mcx_commodity_signals.
+60-day z-scores on turnover, OI, and volume (full sessions only), then upserts to mcx_commodity_signals.
 
 Schedule: 19:50 IST (after cron_models at 19:45).
 """
@@ -12,7 +12,7 @@ from urllib.parse import urlparse, parse_qs
 
 from lib.mcx_config import (
     COMMODITY_MAP, COMMODITY_HEAD,
-    now_ist, make_cors_headers,
+    now_ist, make_cors_headers, is_full_session,
 )
 
 from lib.supabase import fetch_all, upsert_batches  # one REST client (Phase 3)
@@ -34,6 +34,12 @@ OI_IN_COMPOSITE = False
 # across a complex adds 1 g gold-petal lots to 1 kg gold lots, and the study
 # found value beats lots at every horizon (lots added nothing over the composite).
 OI_Z_BASIS = "value"
+# z-scores use full sessions only. On a part-day session a commodity trades 0.3x to several times
+# a normal day (base metals and cotton mostly in the closed morning, an expiry can land in the
+# evening), and a Muhurat or Budget-day weekend session about 0.05x, so one weight cannot rescale
+# it. The day is left out of the 60-day window and gets no z-scores (NO_DATA), so it is not shown
+# as a signal or counted in momentum averages (lib.calendar.is_full_session); its turnover, volume
+# and OI are still stored. Not carried forward: that would repeat the previous day's z.
 
 
 def _zscore(values, idx, window):
@@ -146,6 +152,12 @@ def compute_commodity_signals(mode="recent"):
         ois = [None if h.get("oi_missing") or not h[oi_field] or h[oi_field] <= 0
                else float(h[oi_field]) for h in hist]
         volumes = [float(h["total_volume_lots"]) for h in hist]
+        # z-scores run on the full-session subsequence; pos maps a full row to its index there.
+        full_idx = [i for i, h in enumerate(hist) if is_full_session(h["trading_date"])]
+        pos = {i: k for k, i in enumerate(full_idx)}
+        turnovers = [turnovers[i] for i in full_idx]
+        ois = [ois[i] for i in full_idx]
+        volumes = [volumes[i] for i in full_idx]
 
         # Determine slice based on mode
         if mode == "backfill":
@@ -159,9 +171,10 @@ def compute_commodity_signals(mode="recent"):
             h = hist[i]
             dt = h["trading_date"]
 
-            to_z = _zscore(turnovers, i, ROLLING_WINDOW)
-            oi_z = _zscore(ois, i, ROLLING_WINDOW)
-            vol_z = _zscore(volumes, i, ROLLING_WINDOW)
+            k = pos.get(i)   # None on a part-day / special session: no z-scores
+            to_z = _zscore(turnovers, k, ROLLING_WINDOW) if k is not None else None
+            oi_z = _zscore(ois, k, ROLLING_WINDOW) if k is not None else None
+            vol_z = _zscore(volumes, k, ROLLING_WINDOW) if k is not None else None
 
             # Composite = average of available z-scores (see OI_IN_COMPOSITE)
             zs = [z for z in [to_z, oi_z if OI_IN_COMPOSITE else None, vol_z]

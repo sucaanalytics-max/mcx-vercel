@@ -99,7 +99,8 @@ from lib.calendar import (  # noqa: E402,F401
     MCX_CALENDAR_YEARS, CALENDAR_LEAD_DAYS, calendar_status,
     MCX_HOLIDAYS_2026, MCX_MORNING_CLOSE_2026, MCX_EVENING_CLOSE_2026,
     EVENING_SESSION_START, SESSION_FULL, SESSION_EVENING_ONLY, SESSION_MORNING_ONLY,
-    SESSION_CLOSED, session_shape, PART_DAY_REVENUE_WEIGHT, session_weight, session_clock,
+    SESSION_CLOSED, session_shape, PART_DAY_REVENUE_WEIGHT, session_weight, is_full_session,
+    session_clock,
     traded_minutes, now_ist, is_trading_day, has_session, is_market_open,
     fy_label, fy_start, quarter_label, quarter_start, prev_quarter, yoy_quarter,
 )
