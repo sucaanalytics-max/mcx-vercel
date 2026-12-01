@@ -159,6 +159,13 @@ check("Motilal Oswal: its own price ticker", any("ticker=eq.MOTILALOFS.NS" in p 
 check("bands: Motilal Oswal is listed with ₹ bands", any(n == "Motilal Oswal" for n, *_ in am.BAND_STOCKS)
       and am.BAND_METHOD.get("Motilal Oswal", "rupee") == "rupee")
 
+# 5c. A line that slopes down is flagged: no bands on the page
+ok_fit, note = am._fit_check({"b": 215.5})
+bad_fit, bad_note = am._fit_check({"b": -62.8})
+check("fit check: a positive slope fits", (ok_fit, note) == (True, None))
+check("fit check: a negative slope doesn't, with a note", bad_fit is False and "slope -62.8" in bad_note and "no bands" in bad_note, bad_note)
+check("fit check: a zero or missing slope doesn't", am._fit_check({"b": 0.0})[0] is False and am._fit_check({})[0] is False)
+
 # 6. A run id that isn't a UUID never reaches a query filter
 RUN, calls[:] = "x&segment=eq.fo", []
 sbase.nsebse_read_all, sbase.NSEBSE_SUPABASE_KEY = fake_read, "test-key"

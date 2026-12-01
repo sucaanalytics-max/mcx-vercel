@@ -549,7 +549,9 @@ def generate_bands_response(range_key="1Y"):
                     entry.update(available=False, reason="Not enough history to fit the line")
                 else:
                     today = sb.summary(rows)
+                    fit_ok, fit_note = _fit_check(today)
                     entry.update(available=True, today=today, flags=sb.flags(rows), episodes=sb.episodes(rows),
+                                 fit_ok=fit_ok, fit_note=fit_note,
                                  line_at={str(a): sb.line_at(today, a) for a in _adr_steps(today["adr45"])},
                                  history=rows[-days:] if days else rows)
         except Exception as e:
@@ -561,6 +563,16 @@ def generate_bands_response(range_key="1Y"):
     return {"success": any(s.get("available") for s in stocks), "as_of": now_ist().strftime("%Y-%m-%d %H:%M IST"),
             "window": sb.WINDOW, "fast": sb.FAST, "min_obs": sb.MIN_OBS, "verdict": sb.VERDICT, "stocks": stocks,
             "error": None if any(s.get("available") for s in stocks) else "No stock could be computed"}
+
+
+def _fit_check(today):
+    """(fit_ok, note): a line whose slope on ADR45 is zero or negative says the price falls as revenue
+    rises, so its bands and states mean nothing; the page then shows the note instead of bands."""
+    b = today.get("b")
+    if b is not None and b > 0:
+        return True, None
+    return False, (f"Revenue line doesn't fit: price falls as revenue rises (slope {b:+.1f} per ₹1 Cr of ADR45), "
+                   "so no bands are shown") if b is not None else "Revenue line has no slope, so no bands are shown"
 
 
 def _adr_steps(adr):
