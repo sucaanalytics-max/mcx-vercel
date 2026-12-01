@@ -1,6 +1,6 @@
 # MCX Ltd Options: Paper-Trading Rules (v1, bull-only)
 
-Fixed 28 Oct 2026, before the first paper trade. Implements v1 from `Docs/ADR_Edge_StressTest_Results.md`. Code: `scripts/options_paper.py`. Ledger: `data/options_paper/`. **No real orders are placed.**
+Fixed 28 Oct 2026, before the first paper trade. Implements v1 from the ADR edge stress test (28 Oct 2026; corrected 20 Nov). Code: `scripts/options_paper.py`. Ledger: `data/options_paper/`. **No real orders are placed.**
 
 ## Spread calibration (Dhan live bid/ask, 28 Oct 2026, 10:45–10:48 IST, 3 snapshots)
 
@@ -36,7 +36,7 @@ Crossing the bid/ask on a whole structure in the near month cost **0.8% of capit
 
 ## Results-day event trade (H3), added 28 Oct 2026
 
-Rules come from `Docs/Results_Event_Study_Preregistration.md`; the evidence is in `Docs/Results_Event_Study_Q2FY27.md`.
+Rules come from the pre-registered results-day event study (28 Oct 2026).
 
 - **Arming:** the event trade runs only once a **confirmed** results date has been set with `options_paper.py set-results-date YYYY-MM-DD`, which writes `data/options_paper/event.json`.
 - **Days:** MCX announces after the close. The pre-day is the results date (or the trading day before it, if the results date isn't a trading day). The reaction day is the next NSE trading day.
@@ -71,6 +71,6 @@ After **6 completed series** (about April 2027), compare each book's mean return
 | PCS, signal > 0, Schedule B | +14.6% per trade, 68% hit rate (2.5% spread haircut) |
 | CDS, signal > 0, Schedule B | +23.5% per trade, 61% hit rate |
 
-Corrected 20 Nov 2026 to point-in-time revenue (was +22.0% / 75% and +32.0% / 61%). The stress test now fails its pre-registered criterion 1, so these books test a hypothesis, not a passed edge; see the correction in `Docs/ADR_Edge_StressTest_Results.md`.
+Corrected 20 Nov 2026 to point-in-time revenue (was +22.0% / 75% and +32.0% / 61%). The stress test now fails its pre-registered criterion 1, so these books test a hypothesis, not a passed edge; see the stress test's 20 Nov correction.
 
 Real-money trading is considered only if PCS for at least one variant has a mean > 0, and the paper fills' realised spread cost stays within the calibration above. Six trades cannot prove anything statistically. The gate is there to catch a clear failure (consistent losses, or fills much worse than modelled), not to confirm success.

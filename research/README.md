@@ -8,12 +8,8 @@ Run with the `research` extra on top of the project lock:
 
     scripts/mcx_uv.sh --extra research python -I research/<script>.py …
 
-The write-ups live in `docs/` (event studies, ADR stress test, options agent plan).
-
-`vix_options_signals.py` (India VIX and MCX stock-option signals; `fetch`, `inventory`, `run`, `size`) and its
-independent checker `vix_options_check.py` cache raw Dhan, yfinance and NSE bhavcopy data in
-`~/.cache/mcx-vercel/vix_options/`; see `docs/VIX_Options_Signals_*`.
-
-`adr_bands_backtest.py` trades the ADR band signals on the MCX share (descriptive, not
-pre-registered; reuses `adr_bands_followup.py`'s data and bands); see
-`docs/ADR_Bands_Backtest_Results.md`.
+The trading-strategy studies (ADR bands, the ADR edge stress test, VIX and options
+signals, the results-day event study, the OI z-score study) and their write-ups
+moved out of this repo on 1 Dec 2026. The live code they informed stays here:
+`lib/strategy_bands.py`, `/api/models?view=bands`, `scripts/options_paper.py`,
+`lib/cron_commodity_signals.py`.

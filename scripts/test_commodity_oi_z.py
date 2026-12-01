@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Commodity signals: the OI z-score is computed on futures OI in Rs value, not
-lots (docs/OI_Zscore_Results.md), and OI stays out of the composite, so
+lots (the pre-registered OI z-score study, 18 Nov 2026), and OI stays out of the composite, so
 composite_z and the signal do not depend on OI at all. Pure: the Supabase read
 and write are stubbed.
 """

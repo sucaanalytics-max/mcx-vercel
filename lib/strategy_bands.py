@@ -1,8 +1,7 @@
 """ADR band tracker: price against the line fitted on the 45-day average daily revenue.
 
-The production copy of the band maths in the private tusk-strategy-research repo
-(strategy/bands.py), in pure Python (no numpy/pandas)
-so /api/models?view=bands can compute it on request. Same maths, same timing:
+The band maths in pure Python (no numpy/pandas), so /api/models?view=bands can compute it on
+request. Same maths and timing as the study it comes from:
 
 - ADR45 / ADR10: rolling means of daily revenue (Muhurat sessions excluded upstream).
 - Line: OLS close = a + b * ADR45 fitted on every day BEFORE t (expanding, at least
@@ -10,11 +9,11 @@ so /api/models?view=bands can compute it on request. Same maths, same timing:
 - Bands, two methods (BAND_METHOD in api/models picks one per stock):
     "rupee": z = (close - line) / residual SD in Rs; bands at line +-1 and +-2 SD (the tested method).
     "ratio": z on ln(close / line), against the mean and SD of that log ratio over the prior days
-             (Pranay's "mean and SD of actual / predicted"); the centre is line * exp(mean) and the
-             bands are centre * exp(+-1, +-2 SD), so they widen with the price. Chosen for MCX by
-             docs/ADR_Bands_Followup_Results.md (calibration error 0.136 vs 0.257).
+             ("mean and SD of actual / predicted"); the centre is line * exp(mean) and the
+             bands are centre * exp(+-1, +-2 SD), so they widen with the price. Chosen for MCX by a
+             pre-registered follow-up, 29 Nov 2026 (calibration error 0.136 vs 0.257).
 - Ratio view (descriptive, every stock): price / ADR45 against its own prior-day mean +- SD (in logs).
-- State (the CIO's rules; verdict in tusk-strategy-research docs/2026-11-ADR-band-verdict.md):
+- State (the rules under test; verdict summarised in VERDICT below):
   TURNING UP   ADR10 > ADR45 and z <= -1   (the live signal, long only)
   TURNING DOWN ADR10 < ADR45 and z >= +1   (shown; the verdict found it does not work as a short)
   AT LOWER     z <= -2                     (buy-watch)
@@ -37,7 +36,7 @@ VERDICT = {
     # Rerun on point-in-time MCX revenue (21 Nov 2026): the stored Jan 2022 - Aug 2024 MCX series
     # was scaled to each quarter's reported revenue, which is only known later.
     "as_of": "2026-11-21",
-    "doc": "tusk-strategy-research (private): docs/2026-11-ADR-band-verdict.md",
+    "doc": "internal research memo (not published)",
     "rules": [
         {"rule": "Line as fair value", "verdict": "Descriptive for exchanges",
          "detail": "R² 0.88 (MCX), 0.88 (BSE), 0.24 (Angel One); MCX price does not revert to the line (half-life about 86 trading days)"},
