@@ -29,8 +29,6 @@ def z60(x):
 def run(rev, turn, dates=None):
     """compute_signals('backfill') on synthetic rows; returns the upserted rows by date."""
     n = len(rev)
-    # 2023 onward has no part-day or special session in the calendar for 400 weekdays (1 Jan 2025
-    # is evening-closed and would be left out of Model C; test_part_day_signals.py covers that).
     dates = dates or [d.strftime("%Y-%m-%d") for d in pd.bdate_range("2023-01-02", periods=n)]
     tables = {
         "mcx_valuation": [{"trading_date": d, "close_price": 2500.0 + i, "fair_value_base": 2400.0} for i, d in enumerate(dates)],
@@ -43,6 +41,12 @@ def run(rev, turn, dates=None):
     }
     out = {}
     cm.fetch_all = lambda table, select, **kw: tables[table]
+    # This file tests the smoothing alone. Synthetic 2023-24 dates would otherwise hit the
+    # point-in-time revenue rescaling (#87, test_revenue_pit.py) and the 2024 calendar's part
+    # days (#88, test_part_day_signals.py), which have their own tests.
+    cm.pit_rows = lambda rows, log=None: rows
+    cm.fair_value_scale = lambda stored, pit: {}
+    cm.is_full_session = lambda d: True
     cm.upsert_batches = lambda table, rows, **kw: out.update({r["trading_date"]: r for r in rows}) or []
     res = cm.compute_signals("backfill")
     assert res["success"], res
