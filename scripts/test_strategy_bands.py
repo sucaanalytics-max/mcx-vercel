@@ -145,6 +145,20 @@ check("Angel One: four segments summed, incomplete day dropped", (rev_rows, why)
 check("Angel One: reads the latest run only", all(f"run_id=eq.{RUN}" in p for t, p in calls if t == "sb_daily_revenue"))
 check("Angel One: price read starts at the first revenue day", any("trade_date=gte.2026-01-02" in p for t, p in calls if t == "sb_share_prices"))
 
+# 5b. Motilal Oswal: the same loader with its own broker, three segments and ticker
+calls[:] = []
+sbase.nsebse_read_all, sbase.NSEBSE_SUPABASE_KEY = fake_read, "test-key"
+try:
+    mo_rows, mo_px, mo_why = am._mosl_band_inputs()
+finally:
+    sbase.nsebse_read_all, sbase.NSEBSE_SUPABASE_KEY = orig
+check("Motilal Oswal: fo + cash + comm summed, both days complete", (mo_rows, mo_why) == ([("2026-01-02", 3.0), ("2026-01-05", 6.0)], None), mo_rows)
+check("Motilal Oswal: its own broker run", any("broker_id=eq.MOSL" in p for t, p in calls if t == "sb_runs"), calls)
+check("Motilal Oswal: no MTF segment requested", not any("segment=eq.mtf" in p for t, p in calls), calls)
+check("Motilal Oswal: its own price ticker", any("ticker=eq.MOTILALOFS.NS" in p for t, p in calls if t == "sb_share_prices"), calls)
+check("bands: Motilal Oswal is listed with ₹ bands", any(n == "Motilal Oswal" for n, *_ in am.BAND_STOCKS)
+      and am.BAND_METHOD.get("Motilal Oswal", "rupee") == "rupee")
+
 # 6. A run id that isn't a UUID never reaches a query filter
 RUN, calls[:] = "x&segment=eq.fo", []
 sbase.nsebse_read_all, sbase.NSEBSE_SUPABASE_KEY = fake_read, "test-key"
