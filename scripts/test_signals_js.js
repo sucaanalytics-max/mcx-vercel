@@ -220,7 +220,7 @@ check('bands: other flags still headlined beside it', M.bandHead([{ name: 'Angel
   'No buy flag today. Exit flag: Angel One (turning down).');
 check('bands: only Motilal Oswal computed', M.bandHead([mo]).head, 'No buy or exit flag today.');
 // A line that slopes down: a note instead of bands, never counted or charted
-const noFit = { ...mo, fit_ok: false, fit_note: "Revenue line doesn't fit: price falls as revenue rises (slope -62.8 per ₹1 Cr of ADR45), so no bands are shown" };
+const noFit = { ...mo, fit_ok: false, fit_note: "Revenue line doesn't fit: price falls as revenue rises (slope −62.8 per ₹1 Cr of ADR45), so no bands are shown" };
 check('no fit: the row is a note with a No fit label', (({ available, state, reason }) => ({ available, state, reason }))(M.snapRow(noFit)),
   { available: false, state: 'NO FIT', reason: noFit.fit_note });
 check('no fit: fitOk false only when the API says so', [M.fitOk(noFit), M.fitOk(mo), M.fitOk({ name: 'MCX' })], [false, true, true]);

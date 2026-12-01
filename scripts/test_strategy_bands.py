@@ -163,7 +163,8 @@ check("bands: Motilal Oswal is listed with ₹ bands", any(n == "Motilal Oswal" 
 ok_fit, note = am._fit_check({"b": 215.5})
 bad_fit, bad_note = am._fit_check({"b": -62.8})
 check("fit check: a positive slope fits", (ok_fit, note) == (True, None))
-check("fit check: a negative slope doesn't, with a note", bad_fit is False and "slope -62.8" in bad_note and "no bands" in bad_note, bad_note)
+check("fit check: a negative slope doesn't, with a note", bad_fit is False and "slope \u221262.8" in bad_note and "no bands" in bad_note, bad_note)
+check("fit check: the note uses a real minus sign, not a hyphen", "-" not in bad_note.split("slope ")[1].split(" ")[0], bad_note)
 check("fit check: a zero or missing slope doesn't", am._fit_check({"b": 0.0})[0] is False and am._fit_check({})[0] is False)
 
 # 6. A run id that isn't a UUID never reaches a query filter
