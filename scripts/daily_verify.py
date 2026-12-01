@@ -592,21 +592,22 @@ def main():
         print("  backfill_contract_eod FAILED (non-fatal; the next run retries the missing days)")
 
     # 6. Derived signal tables (models / momentum / commodity_signals).
-    # The Vercel crons that own these fire at 14:10-14:20 UTC, but mcx_valuation
-    # for the same session is not written until ~20:27 UTC — so those runs can
-    # only ever see the PREVIOUS session and the tables sit one day behind from
-    # ~02:00 IST until ~19:45 IST daily. By 07:00 IST every input is present
-    # (valuation 01:57 IST, revenue 23:30 IST, commodity_daily backfilled above),
-    # so recomputing here closes that window. Order matters: models/momentum
-    # depend on valuation, commodity_signals on the bhav backfill and the OI
-    # backfill above.
+    # The Vercel crons that own these fire at 14:00-14:20 UTC (19:30-19:50 IST),
+    # before the session closes (23:30 / 23:55 IST) and its EOD revenue lands —
+    # so those runs can only ever see the PREVIOUS session and the tables sit
+    # one day behind until this run. By 07:00 IST every input is present
+    # (revenue 23:30 IST, commodity_daily backfilled above), so recomputing
+    # here closes that window. Order matters: models/momentum depend on
+    # valuation, commodity_signals on the bhav backfill and the OI backfill
+    # above.
     # Idempotent upserts, soft-fail like the blocks above.
-    # valuation first: models reads mcx_valuation.fair_value_base. An outside
-    # writer (20:27 UTC, ~01:57 IST) has been rewriting recent mcx_valuation
-    # rows with the pre-29-Sep constants (252 days, Rs 527 Cr non-F&O) since
-    # mid-Oct 2026; recomputing the last 30 days here puts them back on the
-    # current constants before models reads them. Until that writer is found
-    # and stopped, rows written after 01:57 and before 07:00 are on its basis.
+    # valuation first: models reads mcx_valuation.fair_value_base, and this run
+    # is what writes the newest session's valuation row. Until 16 Nov 2026 an
+    # old Vercel deployment (20:01 / 20:27 / 20:46 UTC weekdays, legacy anon
+    # key) also overwrote recent valuation, model and commodity signal rows
+    # with the pre-29-Sep constants (252 days, Rs 527 Cr non-F&O); its writes
+    # are refused since 17 Nov (anon is read-only), but recomputing the last
+    # 30 days here keeps them on the current constants either way.
     # models runs in full ("backfill"): its rows hold each day's fair value and
     # 60-day z-scores, so a recent-only run leaves every older row on whatever
     # fair values it last saw. After the Nov 2026 valuation backfill, 1,127 rows

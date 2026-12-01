@@ -94,10 +94,14 @@ interpreter that can import curl_cffi + pandas).
 | 09:00 (optional) | `com.mcx.freshness` → headless `/freshness-check` (also repairs data) | `.claude/state/freshness-status.json` |
 
 The session closes 23:30, or 23:55 while the US is on standard time
-(`lib.calendar.session_end`). An unidentified writer also rewrites recent
-`mcx_valuation` rows at 01:57 IST with pre-29-Sep-2026 constants; the 07:00
-recompute puts them back, and `/api/valuation` rebuilds history on current
-constants. Find and stop it if you can.
+(`lib.calendar.session_end`). A second, old Vercel deployment (not in this
+repo's `vercel.json`; legacy anon JWT, pre-29-Sep-2026 constants) still POSTs
+`mcx_model_signals` ~20:01, `mcx_valuation` ~20:27 and
+`mcx_commodity_signals` ~20:46 UTC on weekdays. Since 17 Nov 2026 anon has
+SELECT-only policies, so every write gets 401 (42501) and changes nothing;
+rows before that were overwritten nightly and put back by the 07:00
+recompute. Never grant anon writes again; delete that Vercel project's crons
+when found (details: `tasks/todo.md`, "20:27 UTC writer").
 
 Other tables: `mcx_share_price` (price_refresh / valuation cron),
 `mcx_icomdex_daily`, `mcx_commodity_prices` (written by daily_verify's
