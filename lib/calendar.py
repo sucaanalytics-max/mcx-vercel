@@ -162,6 +162,10 @@ MCX_SPECIAL_SESSIONS = {
     "2024-11-01": "Muhurat trading (Diwali, Friday; morning closed)",
     "2025-10-21": "Muhurat trading (Diwali, Tuesday; regular sessions closed)",
     "2026-11-08": "Muhurat trading (Diwali, Sunday) — timings not yet notified",
+    # Union Budget weekend sessions: Rs 0.86 Cr (Sat 2025) and Rs 6.93 Cr (Sun
+    # 2026), 0.23x and 0.43x of nearby full days, so kept out of averages too.
+    "2025-02-01": "Union Budget special session (Saturday)",
+    "2026-02-01": "Union Budget special session (Sunday)",
 }
 # Years whose MCX holiday circular has been entered IN FULL above (full-day,
 # morning-closed and evening-closed dates). A year that is missing here is

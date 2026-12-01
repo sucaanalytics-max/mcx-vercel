@@ -80,6 +80,10 @@ def test_calendar():
     # Past sessions filled from MCX's historical report on 17 Nov 2026
     check("2024 and 2025 Muhurat are special sessions (out of averages)",
           {"2024-11-01", "2025-10-21"} <= set(m.MCX_SPECIAL_SESSIONS))
+    check("Budget-day weekend sessions are special sessions, not trading days",
+          {"2025-02-01", "2026-02-01"} <= set(m.MCX_SPECIAL_SESSIONS)
+          and all(m.has_session(d) and not m.is_trading_day(d) and not m.is_full_session(d)
+                  for d in (date(2025, 2, 1), date(2026, 2, 1))))
     check("1 Jan 2025 was evening-closed", "2025-01-01" in m.MCX_EVENING_CLOSE
           and m.session_weight("2025-01-01") == 0.15)
 
