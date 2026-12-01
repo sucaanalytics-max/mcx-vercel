@@ -154,5 +154,42 @@ check("control: on the stored series revenue z runs far above turnover z after 1
       leak and max(r["mf_revenue_z"] - r["mf_turnover_z"] for r in leak) > 1.0,
       str([(r["trading_date"], r["mf_revenue_z"], r["mf_turnover_z"]) for r in leak][:3]))
 
+# 6. Model B: fair value rescaled to the EPS on point-in-time revenue (mcx_valuation untouched)
+import lib.cron_valuation as cv
+check("VALUATION_MA_WINDOW = cron_valuation.MA_WINDOW", rp.VALUATION_MA_WINDOW == cv.MA_WINDOW)
+check("cron_models uses revenue_pit.fair_value_scale", cm.fair_value_scale is rp.fair_value_scale)
+# 120 days from Jun 2024 into Nov 2024: backfill rows to 30 Aug, then actual rows
+days2, d = [], date(2024, 6, 3)
+while len(days2) < 120:
+    if d.weekday() < 5:
+        days2.append(d.isoformat())
+    d += timedelta(days=1)
+stored2 = [{"trading_date": x, "total_rev_cr": backfill_rev(30000.0 + 50 * i, 0.0, K[rp._quarter_start(x)])
+            if x < rp.SCALED_END else 6.0 + 0.01 * i,
+            "source": rp.SCALED_SOURCE if x < rp.SCALED_END else "excel_daily_data"} for i, x in enumerate(days2)]
+pit2 = rp.pit_rows(stored2)
+scale = rp.fair_value_scale(stored2, pit2)
+px2 = [{"trading_date": x, "close": 1000.0} for x in days2]
+eb = {v["trading_date"]: v["eps"] for v in cv.compute_valuations(stored2, px2, pe_mean=40, pe_sd=5)[0]}
+ea = {v["trading_date"]: v["eps"] for v in cv.compute_valuations(pit2, px2, pe_mean=40, pe_sd=5)[0]}
+check("fair_value_scale = cron_valuation EPS ratio (PIT / stored) on every date",
+      all(close(scale.get(x, 1.0), ea[x] / eb[x], 2e-3) for x in eb), str([(x, scale.get(x), ea[x] / eb[x]) for x in list(eb)[:2]]))
+check("fair_value_scale is absent once the 45-day window holds no backfill row",
+      scale and all(x not in scale for x in days2[days2.index(min(x for x in days2 if x >= rp.SCALED_END)) + 44:]),
+      str(max(scale) if scale else None))
+check("fair_value_scale moves fair value in Jul 2024 (k 1050 stored vs 652 known)",
+      any(v < 0.9 for x, v in scale.items() if "2024-08-01" <= x < "2024-08-14"))
+
+val2 = [{"trading_date": x, "close_price": 1000.0, "fair_value_base": 1100.0} for x in days2]
+rev2 = [dict(r, fut_notl_cr=30000.0, opt_prem_cr=0.0) for r in stored2]
+_, cap = run_with(cm, cm.compute_signals, {"mcx_daily_revenue": rev2, "mcx_share_price": [dict(p, high=1001.0, low=999.0, volume=1e5) for p in px2],
+                                           "mcx_valuation": val2})
+sig2 = {r["trading_date"]: r for r in cap.get("mcx_model_signals", [])}
+check("cron_models: Model B uses the rescaled fair value",
+      sig2 and all(close(r["fair_value_base"], round(1100.0 * scale.get(x, 1.0), 2), 0.011) for x, r in sig2.items()),
+      str([(x, r["fair_value_base"], scale.get(x)) for x, r in list(sig2.items())[40:43]]))
+check("cron_models: fair value stored as is after the backfill window",
+      all(r["fair_value_base"] == 1100.0 for x, r in sig2.items() if x not in scale))
+
 print(f"\n{'OK' if not failed else f'{failed} FAILED'}")
 sys.exit(1 if failed else 0)

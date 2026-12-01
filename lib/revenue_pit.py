@@ -100,3 +100,46 @@ def pit_rows(rows, log=None):
             log.append(f"WARNING: {skipped} rows before {SCALED_END} have a source other than "
                        f"{SCALED_SOURCE} and were left as stored (check lib/revenue_pit.py)")
     return out
+
+
+VALUATION_MA_WINDOW = 45           # lib/cron_valuation.MA_WINDOW (the test keeps them equal)
+
+
+def _ma45_by_date(rows, special_sessions):
+    """lib/cron_valuation's 45-day MA of revenue, by date (same rows kept, same window)."""
+    revs = [(r["trading_date"], float(r["total_rev_cr"])) for r in rows
+            if r.get("total_rev_cr") is not None and r["trading_date"] not in special_sessions]
+    revs.sort()
+    out, s = {}, 0.0
+    for i, (d, v) in enumerate(revs):
+        s += v
+        if i >= VALUATION_MA_WINDOW:
+            s -= revs[i - VALUATION_MA_WINDOW][1]
+        if i >= VALUATION_MA_WINDOW - 1:
+            out[d] = s / VALUATION_MA_WINDOW
+    return out
+
+
+def fair_value_scale(stored_rows, pit_rows_):
+    """{date: EPS on point-in-time revenue / EPS on stored revenue} for the dates where they differ.
+
+    mcx_valuation's fair values are EPS x P/E with EPS from the 45-day MA of the stored revenue
+    (lib/cron_valuation). Multiplying a row's fair value by this ratio gives the fair value the
+    same P/E would have put on the revenue known that day. Both MAs are recomputed here from the
+    same rows, so the ratio is exactly 1 (and the date absent) once the window holds no backfill
+    row. Used by lib/cron_models for Model B only; mcx_valuation and the Fair Value page keep the
+    stored series."""
+    from lib.mcx_config import TRADING_DAYS, NON_FO_REV_ANNUAL_CR
+    try:
+        from lib.mcx_config import MCX_SPECIAL_SESSIONS
+    except ImportError:
+        MCX_SPECIAL_SESSIONS = {}
+    stored = _ma45_by_date(stored_rows, MCX_SPECIAL_SESSIONS)
+    pit = _ma45_by_date(pit_rows_, MCX_SPECIAL_SESSIONS)
+    out = {}
+    for d, ma in stored.items():
+        den = ma * TRADING_DAYS + NON_FO_REV_ANNUAL_CR
+        num = pit.get(d, ma) * TRADING_DAYS + NON_FO_REV_ANNUAL_CR
+        if den > 0 and abs(num / den - 1) > 1e-9:
+            out[d] = num / den
+    return out

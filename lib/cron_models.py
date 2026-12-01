@@ -16,7 +16,7 @@ from lib.mcx_config import (
 )
 
 from lib.supabase import fetch_all, upsert_batches  # one REST client (Phase 3)
-from lib.revenue_pit import pit_rows  # Jan 2022 - Aug 2024 revenue as known on the day
+from lib.revenue_pit import pit_rows, fair_value_scale  # Jan 2022 - Aug 2024 revenue as known on the day
 
 import os
 
@@ -56,8 +56,13 @@ def compute_signals(mode="recent"):
 
     # Point-in-time revenue: the stored 2022 - Aug 2024 rows are scaled to quarterly results
     # published ~45 days later (lib/revenue_pit.py); turnover is notional and needs no change.
-    rev_rows = pit_rows(fetch_all("mcx_daily_revenue",
-                                  "trading_date,total_rev_cr,fut_notl_cr,opt_prem_cr,source"), log)
+    stored_rev_rows = fetch_all("mcx_daily_revenue",
+                                "trading_date,total_rev_cr,fut_notl_cr,opt_prem_cr,source")
+    rev_rows = pit_rows(stored_rev_rows, log)
+    # Model B too: mcx_valuation's fair value is built on the stored 45-day MA; rescale it to the
+    # MA of the point-in-time revenue (mcx_valuation and the Fair Value page are left as stored).
+    fv_scale = fair_value_scale(stored_rev_rows, rev_rows)
+    log.append(f"Point-in-time fair value: {len(fv_scale)} days rescaled")
     log.append(f"Revenue rows: {len(rev_rows)}")
 
     price_rows = fetch_all("mcx_share_price",
@@ -79,6 +84,8 @@ def compute_signals(mode="recent"):
         dt = v["trading_date"]
         cp = _f(v.get("close_price"))
         fv = _f(v.get("fair_value_base"))
+        if fv is not None and dt in fv_scale:
+            fv = round(fv * fv_scale[dt], 2)
         r = rev_map.get(dt, {})
         p = price_map.get(dt, {})
 
