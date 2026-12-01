@@ -134,17 +134,22 @@ Scope: "verify and update all tabs and all data" (all 10 tabs, 16 endpoints,
       daily_verify's >1% reconciliation writes. The relay's same-night
       historical fallback and bhav-style rows stay refused. Tested on local
       Postgres 17 (guard.sql and lock.sql, as service_role).
-- [ ] After merging PR #8: re-run scripts/sql/guard_mcx_daily_revenue.sql in
+- [x] After merging PR #8: re-run scripts/sql/guard_mcx_daily_revenue.sql in
       the Supabase SQL editor if the guard is already live (create or replace;
       changes no permission). If the lock is applied, daily_verify needs
       SUPABASE_SERVICE_KEY in .env.local on its machine.
-- [ ] Repo plist runs daily_verify under /usr/bin/python3 (no curl_cffi), where
+      (1 Dec: the database accepts the reconciled replacements, 3–16 Nov rows
+      tagged mcx_historical_reconciled, so the updated guard is in effect.)
+- [x] Repo plist runs daily_verify under /usr/bin/python3 (no curl_cffi), where
       the historical fetch can't load. It now reports this instead of silently
       skipping; the production plist on the relay Mac should use homebrew python.
-- [ ] Side finding: 46 excel_calibrated rows (2025-12-22 → 2026-02-25) have the
+      (1 Dec: repo and installed plists are identical and run scripts/mcx_python.sh.)
+- [x] Side finding: 46 excel_calibrated rows (2025-12-22 → 2026-02-25) have the
       right total_rev_cr but opt_prem_cr off MCX by median 4.8% (max 53%).
-- [ ] Side finding: recompute backtest (no drift) under-projects ~15–18% over
+      (Replaced from MCX's historical report 17 Nov; see Phase 2 below.)
+- [x] Side finding: recompute backtest (no drift) under-projects ~15–18% over
       the last 5 days on HEAD too — pre-existing, unrelated to this change.
+      (Superseded: the projection was reworked in PRs #42 and #44, 18–19 Nov.)
 
 # Options recommendation agent — planning (2026-10-28)
 
@@ -167,20 +172,26 @@ Dhan Pro data probe 29 Oct (`Docs/Dhan_Pro_Data_Opportunities.md`): token renewe
       favicon-logo, interesting-jones, quizzical). Both stashes dropped after
       line-by-line checks; the May partial-session prototype is kept as branch
       wip/partial-session-may-2026.
-- [ ] PR #17: bhav_refresh counts only turnover_cr > 0 rows as coverage (the
+- [x] PR #17: bhav_refresh counts only turnover_cr > 0 rows as coverage (the
       July fixes were never committed). After merge, fill the two holes it
       exposes: `python3 scripts/backfill_commodity_gaps.py 2026-05-27 2026-05-28`
       from the main checkout (writes production data, so it needs a go-ahead).
-- [ ] **Part-day sessions project as full days.** api/refresh.py and
+      (PR #17 merged 29 Oct; 27 and 28 May now have 34 and 31 commodities with
+      turnover, in line with the days around them.)
+- [x] **Part-day sessions project as full days.** api/refresh.py and
       scripts/mcx_relay.py ignore MCX_MORNING_CLOSE / MCX_EVENING_CLOSE (only
       home_view excludes them from range stats). Next: 10 Nov 2026
       (Diwali-Balipratipada, morning closed), then 24 Nov. The prototype is on
       wip/partial-session-may-2026; it predates PR #8's session_end(d).
-- [ ] com.mcx.freshness.plist is not loaded on this Mac (no morning freshness run).
-- [ ] options-agent-research: superseded by PRs #6/#10/#11; delete with
+      (Fixed by 167c231: both use `lib.calendar.session_shape(d)`, the real hours.)
+- [x] com.mcx.freshness.plist is not loaded on this Mac (no morning freshness run).
+      (Intentional: CLAUDE.md lists it as optional. com.mcx.freshness-alert runs
+      the read-only scan at 09:00 Mon–Sat and is loaded.)
+- [x] options-agent-research: superseded by PRs #6/#10/#11; delete with
       `git branch -D options-agent-research && git push origin --delete options-agent-research`.
-- [ ] refresh_dhan_oi.py has no scheduled callers (backfill_commodity_oi.py replaced it).
-      Delete it, or keep it for manual use.
+      (Gone, locally and on GitHub.)
+- [x] refresh_dhan_oi.py has no scheduled callers (backfill_commodity_oi.py replaced it).
+      Delete it, or keep it for manual use. (Deleted.)
 
 ---
 
@@ -229,26 +240,30 @@ that launchd runs. JVB's MacBook is not the relay host: it only runs
 `com.mcx.options-paper` (commodity-oi was unloaded and disabled there on
 29 Nov), and that folder was pulled to f60e8a9 on 29 Nov.
 
-- [ ] Confirm the folder is on a clean `main` (`git branch --show-current`,
+Done 1 Dec 2026 on the relay Mac: the production folder is on a clean `main`
+at c0fd0a9 (PR #68), the installed plists match `scripts/launchd/`, the relay
+was restarted on #90's code (pid 41385), and all 38 test files pass.
+
+- [x] Confirm the folder is on a clean `main` (`git branch --show-current`,
       `git status --porcelain`; untracked files are fine). Note the starting
       commit (`git log -1 --oneline`): it may be many PRs behind, as JVB's
       folder was (at #20).
-- [ ] `git pull --ff-only origin main` → at least f60e8a9 (PR #65).
+- [x] `git pull --ff-only origin main` → at least f60e8a9 (PR #65).
       **Deadline: before 25 Dec 2026**, the next NSE holiday. PR #65 adds
       `lib/share_price.py`, which skips yfinance's stale placeholder bars
       (volume 0, O = H = L = C = the prior close). Without it, daily_verify's
       07:00 valuation step (`lib/cron_valuation._refresh_recent_prices`) writes
       a fake row on every NSE holiday. The 8 bad rows already in
       `mcx_share_price` were fixed by hand on 29 Nov (PR #64 audit).
-- [ ] Compare `~/Library/LaunchAgents/com.mcx.*.plist` with `scripts/launchd/`
+- [x] Compare `~/Library/LaunchAgents/com.mcx.*.plist` with `scripts/launchd/`
       (the repo moved its plists there, added `install.sh`, and dropped
       `com.mcx.commodity-oi`: OI now runs inside daily_verify). If they differ,
       run `scripts/launchd/install.sh` **outside market hours** (it restarts
       jobs; the relay runs 08:55 to close).
-- [ ] The relay (`mcx_relay.py --loop`) is a long-running process: it keeps
+- [x] The relay (`mcx_relay.py --loop`) is a long-running process: it keeps
       the old code until restarted. Restart it after the pull (install.sh does
       this), outside market hours.
-- [ ] `scripts/run_tests.sh -q`: all green.
+- [x] `scripts/run_tests.sh -q`: all green.
 - [x] ~~Look for the 20:27 UTC `mcx_valuation` writer on this laptop.~~ Not
       needed: it is a Vercel deployment, not a laptop (see "20:27 UTC writer"
       below).
