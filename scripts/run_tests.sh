@@ -21,7 +21,9 @@ else
   PY=(python3)
 fi
 
-LOG="$(mktemp -t mcx_tests)"
+# An explicit template works with both BSD (macOS) and GNU (Linux) mktemp;
+# `mktemp -t name` is BSD-only and fails on Linux, which made every test "fail".
+LOG="$(mktemp "${TMPDIR:-/tmp}/mcx_tests.XXXXXX")" || exit 2
 trap 'rm -f "$LOG"' EXIT
 FAILED=(); N=0
 # Only git-tracked tests gate: an untracked local test (work in progress) must

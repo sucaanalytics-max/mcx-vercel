@@ -4,7 +4,10 @@ scripts/launchd/install.sh: a re-install waits for launchd to finish the
 bootout before bootstrapping (18 Nov 2026: bootstrap ran too soon, failed
 with error 5 and left the relay unloaded), retries a failed bootstrap, and
 exits non-zero unless the job ends up loaded. launchctl is a fake that keeps
-state in a temp folder; nothing touches the real launchd.
+state in a temp folder; nothing touches the real launchd. plutil is a fake
+too (both are macOS-only, and this runs on Linux as well); it still parses
+the plist, with Python's plistlib, so a malformed plist in the repo fails here.
+HOME is the temp folder, so the script's log folder lands there too.
 """
 import os, subprocess, sys, tempfile, textwrap
 
@@ -44,17 +47,28 @@ FAKE = textwrap.dedent('''\
     exit 0
     ''')
 
+FAKE_PLUTIL = textwrap.dedent('''\
+    #!/bin/bash
+    # fake plutil: -lint <file> parses the plist with Python's plistlib.
+    echo "plutil $*" >> "$FAKE_DIR/calls"
+    [ "$1" = "-lint" ] || exit 64
+    exec "$FAKE_PY" -c 'import plistlib, sys; plistlib.load(open(sys.argv[1], "rb"))' "$2"
+    ''')
+
 
 def run(lag=0, bfails=0, loaded=True):
     d = tempfile.mkdtemp()
     agents = os.path.join(d, "agents"); os.mkdir(agents)
     fake = os.path.join(d, "launchctl")
     open(fake, "w").write(FAKE); os.chmod(fake, 0o755)
+    plutil = os.path.join(d, "plutil")
+    open(plutil, "w").write(FAKE_PLUTIL); os.chmod(plutil, 0o755)
     if loaded:
         open(os.path.join(d, "com.mcx.relay.loaded"), "w").close()
     if bfails:
         open(os.path.join(d, "bfails"), "w").write(str(bfails))
     env = dict(os.environ, FAKE_DIR=d, FAKE_LAG=str(lag), MCX_LAUNCHCTL=fake,
+               MCX_PLUTIL=plutil, FAKE_PY=sys.executable, HOME=d,
                MCX_LAUNCH_AGENTS=agents, MCX_WAIT_STEP="0")
     p = subprocess.run(["bash", INSTALL, "relay"], env=env, capture_output=True, text=True)
     calls = open(os.path.join(d, "calls")).read().split("\n")
@@ -69,6 +83,8 @@ check("bootstrap only after the old job is gone (one call, no error 5)", len(boo
 check("job loaded and plist copied", os.path.exists(os.path.join(d, "com.mcx.relay.loaded"))
       and os.path.exists(os.path.join(agents, "com.mcx.relay.plist")))
 check("says installed", "installed com.mcx.relay" in p.stdout)
+lint = [i for i, c in enumerate(calls) if c.startswith("plutil -lint") and c.endswith("com.mcx.relay.plist")]
+check("plist linted before the bootstrap", lint and lint[0] < calls.index(boots[0]) if boots else False, calls)
 
 print("\n[2] transient bootstrap failure is retried")
 p, calls, d, _ = run(bfails=2)

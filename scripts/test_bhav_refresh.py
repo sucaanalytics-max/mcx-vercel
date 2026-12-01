@@ -19,6 +19,12 @@ has_session(), see [4]):
 
 Run:  python3 scripts/test_bhav_refresh.py
 Network-dependent (hits MCX + Supabase read APIs).
+
+MCX_TESTS_SKIP_LIVE=1 skips [1]-[3], the sections that call MCX's live
+endpoint, and prints each skip. It is for machines MCX refuses: its Akamai
+front end returns HTTP 403 to cloud IPs (a cloud Claude session). Never set
+it on the relay Mac: there a 403 is the fault this test exists to catch.
+Every other section still runs.
 """
 import sys, os, json, urllib.request
 from datetime import date
@@ -28,12 +34,22 @@ import scripts.bhav_refresh as br
 import lib.supabase as sb
 
 FAILED = []
+SKIP_LIVE = os.environ.get("MCX_TESTS_SKIP_LIVE") == "1"   # see the docstring; exactly "1"
+SKIPPED = []
 
 
 def check(name, cond, detail=""):
     print(f"  {'PASS' if cond else 'FAIL'}  {name}" + (f"  — {detail}" if detail else ""))
     if not cond:
         FAILED.append(name)
+
+
+def live_mcx(section):
+    """False (and a printed SKIP) when MCX_TESTS_SKIP_LIVE=1, else True."""
+    if SKIP_LIVE:
+        print("  SKIP  calls MCX live; skipped by MCX_TESTS_SKIP_LIVE=1")
+        SKIPPED.append(section)
+    return not SKIP_LIVE
 
 
 def db_revenue(date_iso):
@@ -48,6 +64,8 @@ def db_revenue(date_iso):
 
 def test_endpoint_returns_rows():
     print("\n[1] MCX historical endpoint")
+    if not live_mcx("[1]"):
+        return None
     rows, err = br._fetch_mcx_raw("2026-06-05")
     check("fetch returns rows", rows is not None, err or f"{len(rows or [])} rows")
     if not rows:
@@ -62,6 +80,8 @@ def test_endpoint_returns_rows():
 
 def test_reconciles_to_db():
     print("\n[2] Parsed totals reconcile to mcx_daily_revenue")
+    if not live_mcx("[2]"):
+        return
     for d in ["2026-06-05", "2026-05-27"]:
         truth = db_revenue(d)
         if not truth:
@@ -79,6 +99,8 @@ def test_reconciles_to_db():
 
 def test_commodity_rows_have_turnover():
     print("\n[3] Commodity aggregation")
+    if not live_mcx("[3]"):
+        return
     rows, _ = br._fetch_mcx_raw("2026-06-05")
     if not rows:
         check("raw rows available", False)
@@ -309,4 +331,7 @@ if __name__ == "__main__":
     if FAILED:
         print(f"{len(FAILED)} FAILED: {', '.join(FAILED)}")
         sys.exit(1)
-    print("All tests passed.")
+    if SKIPPED:
+        print(f"All tests passed; live MCX sections {', '.join(SKIPPED)} SKIPPED (MCX_TESTS_SKIP_LIVE=1).")
+    else:
+        print("All tests passed.")
