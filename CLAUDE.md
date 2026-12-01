@@ -42,6 +42,9 @@ lib/            Shared code, imported by api/ and scripts/
   share_price.py  yfinance → mcx_share_price rows for both price writers;
                   skips yfinance's stale holiday rows (volume 0, O=H=L=C)
   cron_*.py       signal / valuation / margin / OI jobs (Vercel cron + local)
+  revenue_pit.py  point-in-time revenue for the Jan 2022 - Aug 2024 backfill rows
+                  (scaled to quarterly results published ~45 days later); used by
+                  cron_models + cron_momentum, never by the revenue pages
   home_view.py, intraday_curves.py, hourly_analysis.py, margin_dashboard.py,
   oi_participants_dashboard.py, house_model.py, strategy_bands.py (ADR band tracker), options_costs.py, dhan_client.py,
   mcx_bhavcopy.py (futures OI from MCX's daily Bhavcopy; local only),
