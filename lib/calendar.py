@@ -230,6 +230,15 @@ def session_weight(d) -> float:
     return PART_DAY_REVENUE_WEIGHT.get(shape["type"], 1.0)
 
 
+def is_full_session(d) -> bool:
+    """True for an ordinary full trading day: not a part-day session, not a
+    weekend or holiday, not a special session such as Muhurat or a Budget-day
+    weekend session. Signal z-scores use full sessions only."""
+    d = _as_date(d)
+    return (session_shape(d)["type"] == SESSION_FULL
+            and d.strftime("%Y-%m-%d") not in MCX_SPECIAL_SESSIONS)
+
+
 def session_clock(t, d=None):
     """(elapsed_min, traded_min, shape) at IST time t on trading date d
     (default: t's date). elapsed_min counts from 09:00, capped at the day's
