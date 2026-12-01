@@ -384,8 +384,8 @@
     return out;
   }
 
-  // Revenue in, price out: the latest line at a chosen 45-day ADR, with the ±2 SD band.
-  // Rupee method: line ± 2 SD in ₹. Ratio method: centre = line × e^mu, band = centre × e^(±2 sigma).
+  // Revenue in, price out: the latest line at a chosen 45-day ADR, with the ±1 and ±2 SD bands.
+  // Rupee method: line ± k SD in ₹. Ratio method: centre = line × e^mu, band = centre × e^(±k sigma).
   function calcLine(t, adr) {
     const a = Number(adr);
     if (!(a > 0) || !isFinite(a)) return { error: 'Enter a 45-day revenue above ₹0 Cr.' };
@@ -394,10 +394,11 @@
       const fit = t.a + t.b * a;
       if (!(fit > 0)) return { error: 'The line is below ₹0 at that revenue; enter a higher figure.' };
       const line = fit * Math.exp(t.mu);
-      return { line, buyWatch: line * Math.exp(-2 * t.sigma), trim: line * Math.exp(2 * t.sigma) };
+      const at = k => line * Math.exp(k * t.sigma);
+      return { line, buyWatch: at(-2), lo1: at(-1), hi1: at(1), trim: at(2) };
     }
     const line = t.a + t.b * a;
-    return { line, buyWatch: line - 2 * t.sd, trim: line + 2 * t.sd };
+    return { line, buyWatch: line - 2 * t.sd, lo1: line - t.sd, hi1: line + t.sd, trim: line + 2 * t.sd };
   }
 
   // How the bands are measured, for the calculator note: ₹ SD, or ± % of the line
@@ -447,7 +448,7 @@
              hint: t.state !== 'TURNING UP' && near ? `Turning up ${tu[0].toLowerCase()}${tu.slice(1)}` : '' };
   }
 
-  // Sensitivity: the latest line and ±2 SD bands at 0.8 / 1.0 / 1.2 / 1.4 × today's 45-day revenue
+  // Sensitivity: the latest line and ±1 / ±2 SD bands at 0.8 / 1.0 / 1.2 / 1.4 × today's 45-day revenue
   // (the steps /api/models' line_at uses), each through calcLine, as the old calculator did
   const SENS_STEPS = [0.8, 1, 1.2, 1.4];
   const sensRows = t => SENS_STEPS.map(k => ({ k, adr: t.adr45 * k, ...calcLine(t, t.adr45 * k) }));
@@ -1120,21 +1121,21 @@
   function renderBandSnap(d) {
     const sel = bdSelected();
     const head = ['Stock', 'Close', 'Line', 'Gap', 'z <small>5-day avg</small>', 'ADR10/45', 'State',
-                  'Buy-watch below <small>−2 SD</small>', 'Trim above <small>+2 SD</small>', 'Method'];
+                  'Buy-watch below <small>−2 SD</small>', 'Trim above <small>+2 SD</small>'];
     const body = d.stocks.map(s => {
       const r = snapRow(s);
       if (!r.available) {
         return `<tbody class="bd-stock bd-stock--na"><tr><th scope="row">${esc(r.name)}</th>`
-          + `<td colspan="5" class="bd-na">${esc(r.reason)}</td><td>${pill(BAND, r.state)}</td><td colspan="3"></td></tr></tbody>`;
+          + `<td colspan="5" class="bd-na">${esc(r.reason)}</td><td>${pill(BAND, r.state)}</td><td colspan="2"></td></tr></tbody>`;
       }
       const on = sel && sel.name === s.name;
       return `<tbody class="bd-stock${on ? ' is-sel' : ''}" data-stock="${esc(r.name)}"><tr>`
-        + `<th scope="row"><button type="button" class="bd-row-btn" data-stock="${esc(r.name)}" aria-pressed="${on}">${esc(r.name)}</button></th>`
+        + `<th scope="row"><button type="button" class="bd-row-btn" data-stock="${esc(r.name)}" aria-pressed="${on}">${esc(r.name)}</button>`
+        + `<small class="bd-method-tag" title="${esc(r.methodNote)}">${r.method === 'ratio' ? 'bands on ÷ line' : 'bands in ₹'}</small></th>`
         + `<td>${r.close}<small>${r.date}</small></td><td>${r.line}</td><td>${r.gap}</td>`
         + `<td><span class="bd-zcell">${gaugeHtml(r.zVal, r.zWeekVal)}<span>${r.z}<small>${r.zWeek}</small></span></span></td>`
-        + `<td>${r.trend}</td><td>${pill(BAND, r.state)}</td><td>${r.buyWatch}</td><td>${r.trim}</td>`
-        + `<td><abbr title="${esc(r.methodNote)}">${r.method}</abbr></td></tr>`
-        + (r.hint ? `<tr class="bd-hint"><td colspan="10"><span>${esc(r.hint)}</span></td></tr>` : '') + '</tbody>';
+        + `<td>${r.trend}</td><td>${pill(BAND, r.state)}</td><td>${r.buyWatch}</td><td>${r.trim}</td></tr>`
+        + (r.hint ? `<tr class="bd-hint"><td colspan="9"><span>${esc(r.hint)}</span></td></tr>` : '') + '</tbody>';
     }).join('');
     $('bdSnap').innerHTML = `<div class="table-scroll bd-snap-scroll" tabindex="0" role="region" aria-label="Where each stock sits">`
       + `<table class="v2-table bd-snap"><thead><tr>${head.map(c => `<th scope="col">${c}</th>`).join('')}</tr></thead>${body}</table></div>`;
@@ -1220,15 +1221,18 @@
     });
   }
 
-  // Sensitivity: today's line and ±2 SD bands at four 45-day revenues (calcLine, as the old calculator)
+  // Sensitivity: today's line and ±1 / ±2 SD bands at four 45-day revenues (calcLine, as the old calculator).
+  // ±1 SD is where the turning rules fire (with the 10-day/45-day condition); ±2 SD is buy-watch / trim.
   function renderBandSens(s) {
     const t = s.today, rows = sensRows(t);
     const cell = (r, k) => (r.error ? '—' : `₹${num(r[k], 0)}`);
     $('bdSens').innerHTML = '<div class="table-scroll"><table class="v2-table bd-sens-table"><thead><tr><th scope="col">If ADR45 is<small>₹ Cr</small></th>'
       + rows.map(r => `<th scope="col"${r.k === 1 ? ' class="is-today"' : ''}>₹${num(r.adr, 2)}<small>${r.k === 1 ? 'today' : `${num(r.k, 1)}×`}</small></th>`).join('')
       + '</tr></thead><tbody>'
-      + [['Buy-watch below', 'buyWatch', '−2 SD'], ['Line', 'line', ''], ['Trim above', 'trim', '+2 SD']].map(([lab, k, sub]) =>
-        `<tr><th scope="row">${lab}${sub ? `<small>${sub}</small>` : ''}</th>${rows.map(r => `<td${r.k === 1 ? ' class="is-today"' : ''}>${cell(r, k)}</td>`).join('')}</tr>`).join('')
+      + [['Buy-watch below', 'buyWatch', '−2 SD', 'is-outer'], ['Turning up below', 'lo1', '−1 SD · 10-day above 45-day', ''],
+         ['Line', 'line', '', 'is-line'], ['Turning down above', 'hi1', '+1 SD · 10-day below 45-day', ''],
+         ['Trim above', 'trim', '+2 SD', 'is-outer']].map(([lab, k, sub, cls]) =>
+        `<tr${cls ? ` class="${cls}"` : ''}><th scope="row">${lab}${sub ? `<small>${sub}</small>` : ''}</th>${rows.map(r => `<td${r.k === 1 ? ' class="is-today"' : ''}>${cell(r, k)}</td>`).join('')}</tr>`).join('')
       + '</tbody></table></div>'
       + `<p class="note">${esc(s.name)}: price = ${num(t.a, 0)} + ${num(t.b, 1)} × ADR45${t.method === 'ratio' ? `, × ${num(Math.exp(t.mu), 3)} (the average of actual ÷ line)` : ''}, fitted on ${num(t.n)} days before today; ${esc(bandMethodText(t))}. Line values, not targets.</p>`;
   }

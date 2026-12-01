@@ -249,6 +249,8 @@ check('calculator: implausibly large refused', /within 5×/.test(M.calcLine(mcxL
 const mcxRatio = { a: -384.0, b: 286.9, mu: 0.02, sigma: 0.13, sd: null, adr45: 12.96, method: 'ratio' };
 const r15 = M.calcLine(mcxRatio, 15);
 check('calculator, ratio bands: centre × e^(±2σ) at ₹15 Cr', [Math.round(r15.line), Math.round(r15.buyWatch), Math.round(r15.trim)], [3999, 3083, 5186]);
+check('calculator, ratio bands: ±1 SD is centre × e^(±σ)', [Math.round(r15.lo1), Math.round(r15.hi1)], [Math.round(r15.line * Math.exp(-mcxRatio.sigma)), Math.round(r15.line * Math.exp(mcxRatio.sigma))]);
+check('calculator, rupee: ±1 SD is line ± 1 SD in ₹', [Math.round(c15.hi1 - c15.line), Math.round(c15.line - c15.lo1), Math.round(c15.trim - c15.line)], [Math.round(mcxLine.sd), Math.round(mcxLine.sd), Math.round(2 * mcxLine.sd)]);
 check('calculator, ratio bands: a line below ₹0 is refused', /below ₹0/.test(M.calcLine(mcxRatio, 1).error), true);
 check('band note, rupee', M.bandMethodText(mcxLine), 'bands at ±1 and ±2 SD of ₹348');
 check('band note, ratio: asymmetric % either side', M.bandMethodText(mcxRatio), 'bands on actual ÷ line: ±1 SD is −12% / +14%, ±2 SD −23% / +30%');
