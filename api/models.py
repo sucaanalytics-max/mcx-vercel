@@ -571,8 +571,11 @@ def _fit_check(today):
     b = today.get("b")
     if b is not None and b > 0:
         return True, None
-    return False, (f"Revenue line doesn't fit: price falls as revenue rises (slope {b:+.1f} per ₹1 Cr of ADR45), "
-                   "so no bands are shown") if b is not None else "Revenue line has no slope, so no bands are shown"
+    if b is None:
+        return False, "Revenue line has no slope, so no bands are shown"
+    slope = f"{b:+.1f}".replace("-", "\u2212")           # a real minus sign, as elsewhere on the page
+    return False, (f"Revenue line doesn't fit: price falls as revenue rises (slope {slope} per ₹1 Cr of ADR45), "
+                   "so no bands are shown")
 
 
 def _adr_steps(adr):
