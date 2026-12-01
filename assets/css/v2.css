@@ -564,6 +564,8 @@ html.dark .td-panel { box-shadow: none; }
 .bd-stock--na:hover th, .bd-stock--na:hover td { background: var(--mcx-bg); }
 .bd-na { text-align: left !important; white-space: normal !important; font-size: 13px; }
 .bd-row-btn { font: inherit; font-size: 15px; font-weight: 600; padding: 0 0 0 8px; border: 0; background: transparent; color: var(--mcx-text); cursor: pointer; }
+.bd-method-tag { display: block; padding-left: 8px; margin-top: 2px; font-size: 11.5px; font-weight: 400; color: var(--mcx-text-3); cursor: help; }
+.bd-snap th:last-child, .bd-snap td:last-child { padding-right: 12px; }
 .bd-row-btn:focus-visible { outline: 2px solid var(--mcx-focus); outline-offset: 2px; border-radius: 2px; }
 .bd-stock--na th:first-child { padding-left: 8px; }
 .bd-stock tr:has(+ .bd-hint) th, .bd-stock tr:has(+ .bd-hint) td { border-bottom: 0; padding-bottom: 2px; }
@@ -609,6 +611,8 @@ html.dark .td-panel { box-shadow: none; }
 .bd-sens-table td + td, .bd-sens-table th + th { padding-left: 28px; }
 .bd-sens-table th:first-child { padding-right: 8px; }
 .bd-sens-table th small { display: block; font-size: 11px; font-weight: 400; color: var(--mcx-text-3); }
+/* ±1 SD rows (the turning triggers) sit a step quieter than the line and the ±2 SD rows */
+.bd-sens-table tbody tr:not(.is-outer):not(.is-line) td:not(.is-today) { color: var(--mcx-text-2); }
 .bd-sens-table .is-today { font-weight: 600; color: var(--mcx-text); }
 .bd-sens-table td, .bd-sens-table thead th { white-space: nowrap; }
 .bd-sig th, .bd-sig td { vertical-align: top; text-align: left; }
