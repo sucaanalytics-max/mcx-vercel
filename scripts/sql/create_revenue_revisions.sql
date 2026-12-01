@@ -66,13 +66,15 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  o jsonb := to_jsonb(old);
-  n jsonb := case when tg_op = 'UPDATE' then to_jsonb(new) end;
+  o jsonb;
+  n jsonb;
 begin
-  if tg_op = 'UPDATE' and (o - 'updated_at') = (n - 'updated_at') then
-    return null;                       -- same values re-upserted: not a revision
-  end if;
   begin
+    o := to_jsonb(old);
+    n := case when tg_op = 'UPDATE' then to_jsonb(new) end;
+    if tg_op = 'UPDATE' and (o - 'updated_at') = (n - 'updated_at') then
+      return null;                     -- same values re-upserted: not a revision
+    end if;
     insert into public.mcx_daily_revenue_revisions
       (trading_date, op, old_source, new_source, old_data_source, new_data_source,
        old_total_rev_cr, new_total_rev_cr, old_row, new_row, db_role)
@@ -82,7 +84,9 @@ begin
        -- the role the request ran as (PostgREST sets anon / service_role); current_user here is the owner
        coalesce(nullif(current_setting('role', true), 'none'), session_user));
   exception when others then
-    -- Never block a revenue write because the log failed.
+    -- Never block a revenue write because the log failed: the relay's upsert is not
+    -- caught and an error would stop it (see guard_mcx_daily_revenue.sql). Deliberate
+    -- fail-open; the WARNING lands in the Postgres log.
     raise warning 'mcx_daily_revenue_revisions: could not log % for %: %', tg_op, old.trading_date, sqlerrm;
   end;
   return null;                         -- AFTER trigger: the return value is ignored
@@ -95,7 +99,8 @@ create trigger mcx_daily_revenue_revisions_log
   after update or delete on public.mcx_daily_revenue
   for each row execute function public.mcx_daily_revenue_log_revision();
 
--- First print: the oldest revision's old values, else the stored row.
+-- First print: the oldest revision's old values (an UPDATE's or a DELETE's, so a row deleted
+-- and written again still shows what was there first), else the stored row.
 create or replace view public.mcx_daily_revenue_first_print
 with (security_invoker = true) as
 select r.trading_date,
@@ -106,12 +111,14 @@ select r.trading_date,
        coalesce(f.old_row->>'data_source', r.data_source)                      as data_source,
        coalesce((f.old_row->>'updated_at')::timestamptz, r.updated_at)         as written_at,
        f.revised_at is not null                                                as revised,
+       exists (select 1 from public.mcx_daily_revenue_revisions d
+               where d.trading_date = r.trading_date and d.op = 'DELETE')      as deleted_and_rewritten,
        r.total_rev_cr                                                          as current_total_rev_cr
 from public.mcx_daily_revenue r
 left join lateral (
   select v.old_row, v.revised_at
   from public.mcx_daily_revenue_revisions v
-  where v.trading_date = r.trading_date and v.op = 'UPDATE'
+  where v.trading_date = r.trading_date
   order by v.revised_at, v.id
   limit 1
 ) f on true;

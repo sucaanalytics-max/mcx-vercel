@@ -116,6 +116,12 @@ def main():
         psql("delete from public.mcx_daily_revenue where trading_date = '2026-12-02';", role="anon")
         dl = q("select op, old_total_rev_cr, new_row is null from public.mcx_daily_revenue_revisions where trading_date = '2026-12-02'")
         check("delete: the deleted row is kept", dl == "DELETE|15|t", dl)
+        psql(upsert("2026-12-02", 99.0, "mcx_relay_eod"), role="anon")      # written again after the delete
+        fp3 = q("select total_rev_cr, revised, deleted_and_rewritten, current_total_rev_cr "
+                "from public.mcx_daily_revenue_first_print where trading_date = '2026-12-02'")
+        check("delete then re-insert: first print is the original, flagged", fp3 == "15|t|t|99", fp3)
+        fp4 = q("select deleted_and_rewritten from public.mcx_daily_revenue_first_print where trading_date = '2026-12-01'")
+        check("an updated-only day is not flagged as deleted", fp4 == "f", fp4)
         check("anon can read the revisions", q("select count(*) from public.mcx_daily_revenue_revisions", role="anon") == "3")
         r = psql("insert into public.mcx_daily_revenue_revisions (trading_date, op, old_row) values ('2026-12-03', 'UPDATE', '{}');",
                  role="anon", ok=False)
