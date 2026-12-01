@@ -835,7 +835,7 @@
     sv.push('</svg>');
     box.innerHTML = sv.join('');
     $('enWeights').innerHTML = '<p class="note">Each reading is a z-score: today against its last 60 trading days. '
-      + 'Revenue is daily F&amp;O revenue; turnover is futures notional plus option premium. The price gap’s sign is flipped, so a gap below its norm counts in favour.'
+      + 'Revenue is the 5-day average of daily F&amp;O revenue; turnover is the 5-day average of futures notional plus option premium. The price gap’s sign is flipped, so a gap below its norm counts in favour.'
       + (Math.abs(c.total - s.ensemble.score) > 0.01 ? ` The job stores ${signed(s.ensemble.score, 2)}; the parts above are rounded.` : '') + '</p>';
   }
 

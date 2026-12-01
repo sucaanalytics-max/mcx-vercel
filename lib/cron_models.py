@@ -2,7 +2,8 @@
 /api/cron_models — Daily refresh for Models B (ECM) + C (Multi-Factor) + Ensemble
 
 Reads mcx_valuation + mcx_daily_revenue + mcx_share_price,
-computes rolling 60-day z-scores, and upserts to mcx_model_signals.
+computes rolling 60-day z-scores (Model C on 5-day mean revenue and turnover),
+and upserts to mcx_model_signals.
 
 Vercel Cron: runs after cron_valuation (which refreshes Model A first).
 """
@@ -22,6 +23,12 @@ import os
 CRON_SECRET = os.environ.get("CRON_SECRET", "")
 ROLLING_WINDOW = 60
 
+# Model C z-scores the trailing 5-day mean of revenue and of turnover, not one day's value.
+# On single days the signal changed state 130-160 times a year (median run 1 day); the 5-day
+# mean halves that and tracks the next 20 days' revenue better, with no lag cost a day ahead.
+# Pre-registered test, 1 Dec 2026 (internal research memo). A share-return gain is not claimed.
+SMOOTH_DAYS = 5
+
 # Factor weights for Model C  (Phase 3 optimised — Vol/InvVol dropped per factor decomposition)
 # Within MF composite: Rev 30 / TO 40 → normalised to 3:4 ratio
 W_REV  = 3 / 7   # ≈ 0.4286
@@ -33,6 +40,8 @@ W_MF   = 0.70
 
 def _zscore(values, idx, window):
     """Compute z-score for values[idx] using rolling window."""
+    if values[idx] is None:
+        return None
     start = max(0, idx - window + 1)
     w = [v for v in values[start:idx + 1] if v is not None]
     if len(w) < 30:
@@ -43,6 +52,16 @@ def _zscore(values, idx, window):
     if sd == 0:
         return None
     return round((values[idx] - mean) / sd, 3)
+
+
+def _trailing_mean(values, n=SMOOTH_DAYS):
+    """Mean of the last n values ending at each index; None until n values exist or if any of
+    them is None (pandas rolling(n).mean())."""
+    out = []
+    for i in range(len(values)):
+        w = values[i - n + 1:i + 1] if i >= n - 1 else []
+        out.append(sum(w) / n if len(w) == n and all(v is not None for v in w) else None)
+    return out
 
 
 def compute_signals(mode="recent"):
@@ -104,8 +123,8 @@ def compute_signals(mode="recent"):
 
     # Extract arrays for z-score computation
     spreads = [s["spread_pct"] for s in series]
-    revs = [s["rev"] for s in series]
-    turns = [s["turnover"] for s in series]
+    revs = _trailing_mean([s["rev"] for s in series])          # Model C: 5-day means (SMOOTH_DAYS)
+    turns = _trailing_mean([s["turnover"] for s in series])
     vols = [s["volume"] for s in series]
     ivols = [s["ivol"] for s in series]
 

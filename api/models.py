@@ -37,7 +37,7 @@ MODEL_META = {
     "C": {
         "name": "Multi-Factor Momentum",
         "description": "Composite score from 2 exchange-level factors: "
-                       "daily revenue (43%) and total turnover (57%). "
+                       "revenue (43%) and total turnover (57%), each a 5-day average. "
                        "Phase 3 analysis dropped volume and intraday volatility "
                        "(zero marginal IC contribution). "
                        "Positive composite = bullish exchange activity momentum.",
