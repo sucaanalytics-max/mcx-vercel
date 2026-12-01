@@ -210,6 +210,15 @@ check('bands headline names an exit flag', M.bandHead([{ name: 'MCX', available:
   'No buy flag today. Exit flag: Angel One (turning down).');
 check('bands headline with a buy and an exit flag', M.bandHead([{ name: 'BSE', available: true, today: { ...bseT, z: -1.2, ratio: 1.02, state: 'TURNING UP' } },
   { name: 'Angel One', available: true, today: angT }]).head, 'BSE is flagged: turning up. Exit flag: Angel One (turning down).');
+// Motilal Oswal is shown for context: its states are not counted as flags (its first test didn't support them)
+const moT = { date: '2026-11-30', close: 1222, line: 765, z: 2.47, ratio: 1.11, lo1: 700, state: 'AT UPPER', method: 'rupee' };
+const mo = { name: 'Motilal Oswal', available: true, method: 'rupee', today: moT };
+check('bands: a Motilal Oswal flag is not headlined', M.bandHead([sk('MCX', mcxT, 'ratio'), sk('BSE', bseT, 'rupee'), mo]).head,
+  'No buy or exit flag today: both stocks are in band.');
+check('bands: the deck says Motilal Oswal is context only', M.bandHead([sk('MCX', mcxT, 'ratio'), mo]).deck.endsWith('Motilal Oswal: shown for context, not counted as flags'), true);
+check('bands: other flags still headlined beside it', M.bandHead([{ name: 'Angel One', available: true, today: angT }, { ...mo, today: { ...moT, state: 'TURNING DOWN' } }]).head,
+  'No buy flag today. Exit flag: Angel One (turning down).');
+check('bands: only Motilal Oswal computed', M.bandHead([mo]).head, 'No buy or exit flag today.');
 check('bands headline when nothing loaded', M.bandHead([{ name: 'BSE', available: false }]), { kicker: 'ADR bands', head: 'No stock could be computed.', deck: '' });
 check('turn-up needs price only', M.turnUpText(mcxT), 'Needs the price below ₹2,986 (18.1% lower).');
 check('turn-up needs price and trend', M.turnUpText(bseT), 'Needs the price below ₹3,733 and the 10-day revenue average back above the 45-day.');
@@ -310,6 +319,8 @@ check('signals: tested result is the verdict and its first clause', sig.map(r =>
 check('signals: status on MCX', sig.map(r => r.status), ['Not proven', 'Not proven', 'Exit only', 'Exit only', 'Live']);
 check('signals: status on BSE: turning up is live, the trend alone is not proven',
   M.signalRows({ name: 'BSE', today: bseLive, history: hist, flags: flagsFx }, verdictFx).map(r => r.status), ['Live', 'Not proven', 'Exit only', 'Exit only', 'Not proven']);
+check('signals: every Motilal Oswal status is Not proven',
+  M.signalRows({ name: 'Motilal Oswal', today: bseLive, history: hist, flags: flagsFx }, verdictFx).map(r => r.status), Array(5).fill('Not proven'));
 check('signals: episodes give the return when the flag is in them', M.signalRows({ name: 'BSE', today: bseLive, history: [], flags: flagsFx,
   episodes: [{ flag: 'turning_up', date: '2026-10-03', ret: -0.0383 }] }, verdictFx)[0].ret, '20-day return −3.8%');
 const trendOn = M.signalRows({ name: 'MCX', today: mcxLive, history: hist.map(r => ({ ...r, ratio: 1.1 })), flags: {} }, null);

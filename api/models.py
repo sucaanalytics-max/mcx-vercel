@@ -431,8 +431,11 @@ BAND_STOCKS = [
     ("MCX", "MCX.NS", "mcx_daily_revenue (this project)"),
     ("BSE", "BSE.NS", "codex_bse_daily (NSE-BSE project)"),
     ("Angel One", "ANGELONE.NS", "sb_daily_revenue, latest run (NSE-BSE project; a model, not reported revenue)"),
+    ("Motilal Oswal", "MOTILALOFS.NS",
+     "sb_daily_revenue, latest run (NSE-BSE project; a model of its broking revenue, not reported revenue)"),
 ]
 ANGEL_SEGMENTS = ("fo", "cash", "comm", "mtf_net")     # the segments the band study used for Angel One
+MOSL_SEGMENTS = ("fo", "cash", "comm")                 # its MTF segment starts partway through the history
 # Band method per stock (lib/strategy_bands): MCX moved to bands on actual / predicted after the
 # pre-registered follow-up (29 Nov 2026); BSE and Angel One were not in that
 # study and keep the rupee bands the verdict tested.
@@ -481,25 +484,34 @@ def _bse_band_inputs():
 
 
 def _angel_band_inputs():
-    """Angel One's modelled daily revenue (F&O + cash + commodity + net MTF) from the latest
-    successful run, and its share price, both from the NSE-BSE project. Days missing a segment
-    are dropped, as in the study."""
+    """Angel One: F&O + cash + commodity + net MTF (the band study's segments)."""
+    return _broker_band_inputs("ANGELONE", "ANGELONE.NS", ANGEL_SEGMENTS, "Angel One")
+
+
+def _mosl_band_inputs():
+    """Motilal Oswal: F&O + cash + commodity (added 1 Dec 2026)."""
+    return _broker_band_inputs("MOSL", "MOTILALOFS.NS", MOSL_SEGMENTS, "Motilal Oswal")
+
+
+def _broker_band_inputs(broker_id, ticker, segments, name):
+    """A broker's modelled daily revenue (sum of `segments`) from its latest successful run, and its
+    share price, both from the NSE-BSE project. Days missing a segment are dropped, as in the study."""
     from lib.supabase import nsebse_read_all, NSEBSE_SUPABASE_KEY
     if not NSEBSE_SUPABASE_KEY:
-        return None, None, "Angel One revenue is not connected yet: needs a read key for the NSE-BSE project (NSEBSE_SUPABASE_KEY)"
-    runs = nsebse_read_all("sb_runs", "?select=run_id&broker_id=eq.ANGELONE&status=eq.success&order=finished_at.desc",
+        return None, None, f"{name} revenue is not connected yet: needs a read key for the NSE-BSE project (NSEBSE_SUPABASE_KEY)"
+    runs = nsebse_read_all("sb_runs", f"?select=run_id&broker_id=eq.{broker_id}&status=eq.success&order=finished_at.desc",
                            page_size=1, max_rows=1)
     if not runs:
-        return None, None, "No Angel One revenue run found"
+        return None, None, f"No {name} revenue run found"
     from concurrent.futures import ThreadPoolExecutor
     import re
     run = str(runs[0].get("run_id"))
     if not re.fullmatch(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", run):
-        return None, None, "Angel One revenue run id is not a UUID"     # never put an unchecked value in a filter
-    with ThreadPoolExecutor(max_workers=len(ANGEL_SEGMENTS)) as pool:   # one page per segment, fetched together
+        return None, None, f"{name} revenue run id is not a UUID"       # never put an unchecked value in a filter
+    with ThreadPoolExecutor(max_workers=len(segments)) as pool:         # one page per segment, fetched together
         parts = pool.map(lambda seg: nsebse_read_all(
             "sb_daily_revenue", f"?select=trade_date,segment,revenue_cr&run_id=eq.{run}&segment=eq.{seg}"
-                                "&order=trade_date.asc"), ANGEL_SEGMENTS)
+                                "&order=trade_date.asc"), segments)
         rows = [r for part in parts for r in part]
     by_day = {}
     for r in rows:
@@ -507,9 +519,9 @@ def _angel_band_inputs():
         if v is not None:
             by_day.setdefault(r["trade_date"], {})[r["segment"]] = v
     rev_rows = [(d, sum(seg.values())) for d, seg in sorted(by_day.items())
-                if len(seg) == len(ANGEL_SEGMENTS) and sum(seg.values()) > 0]
+                if len(seg) == len(segments) and sum(seg.values()) > 0]
     start = rev_rows[0][0] if rev_rows else "2024-01-01"
-    px = nsebse_read_all("sb_share_prices", f"?select=trade_date,close&ticker=eq.ANGELONE.NS&trade_date=gte.{start}"
+    px = nsebse_read_all("sb_share_prices", f"?select=trade_date,close&ticker=eq.{ticker}&trade_date=gte.{start}"
                                             "&order=trade_date.asc")
     price_rows = [(r["trade_date"], float(r["close"])) for r in px if _f(r.get("close"))]
     return rev_rows, price_rows, None
@@ -519,7 +531,8 @@ def generate_bands_response(range_key="1Y"):
     from lib import strategy_bands as sb
     from concurrent.futures import ThreadPoolExecutor
     days = RANGE_DAYS.get(range_key, 252)
-    loaders = {"MCX": lambda: (*_mcx_band_inputs(), None), "BSE": _bse_band_inputs, "Angel One": _angel_band_inputs}
+    loaders = {"MCX": lambda: (*_mcx_band_inputs(), None), "BSE": _bse_band_inputs, "Angel One": _angel_band_inputs,
+               "Motilal Oswal": _mosl_band_inputs}
 
     def one(spec):
         name, ticker, source = spec

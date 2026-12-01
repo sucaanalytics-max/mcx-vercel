@@ -330,19 +330,27 @@
   const isExit = st => st === 'TURNING DOWN' || st === 'AT UPPER';
 
   // Header: kicker, a one-line headline (the table carries the numbers), and the date + band-method line
+  // Stocks shown for context, whose states are not counted as flags: Motilal Oswal joined on 1 Dec 2026, and
+  // on its own 2024–26 history (unseen by the rules) no signal passed and turning down went the wrong way.
+  const BAND_CONTEXT_ONLY = new Set(['Motilal Oswal']);
+  const bandCounted = s => !BAND_CONTEXT_ONLY.has(s.name);
+
   function bandHead(stocks) {
     const ok = okStocks(stocks);
     if (!ok.length) return { kicker: 'ADR bands', head: 'No stock could be computed.', deck: '' };
-    const flagged = ok.filter(s => isBuy(s.today.state)), exits = ok.filter(s => isExit(s.today.state));
+    const counted = ok.filter(bandCounted), context = ok.filter(s => !bandCounted(s)).map(s => s.name);
+    const flagged = counted.filter(s => isBuy(s.today.state)), exits = counted.filter(s => isExit(s.today.state));
     // Exit flags (trim longs, not shorts): the verdict found below-average returns follow these
     const exitTxt = exits.length ? ` Exit flag: ${exits.map(s => `${s.name} (${label(BAND, s.today.state).toLowerCase()})`).join(', ')}.` : '';
-    const all = ok.length === 1 ? `${ok[0].name} is` : `${ok.length === 2 ? 'both stocks' : ok.length === 3 ? 'all three stocks' : `all ${ok.length} stocks`} are`;
+    const n = counted.length;                     // "in band" speaks only for the stocks whose flags count
+    const all = n === 1 ? `${counted[0].name} is` : `${n === 2 ? 'both stocks' : n === 3 ? 'all three stocks' : `all ${n} stocks`} are`;
     const head = flagged.length
       ? `${flagged.map(s => s.name).join(' and ')} ${flagged.length === 1 ? 'is' : 'are'} flagged: ${flagged.map(s => label(BAND, s.today.state).toLowerCase()).join(', ')}.${exitTxt}`
-      : exits.length ? `No buy flag today.${exitTxt}` : `No buy or exit flag today: ${all} in band.`;
+      : exits.length ? `No buy flag today.${exitTxt}` : n ? `No buy or exit flag today: ${all} in band.` : 'No buy or exit flag today.';
     const ratio = ok.filter(s => (s.method || s.today.method) === 'ratio').map(s => s.name);
     const how = ratio.length ? `${ratio.join(' and ')} bands on actual ÷ line` : 'bands in ₹';
-    return { kicker: 'ADR bands', head, deck: [bandThrough(stocks), how].filter(Boolean).join(' · ') };
+    const ctx = context.length ? `${context.join(' and ')}: shown for context, not counted as flags` : '';
+    return { kicker: 'ADR bands', head, deck: [bandThrough(stocks), how, ctx].filter(Boolean).join(' · ') };
   }
 
   // What it would take to turn up: price below line − 1 SD, with the 10-day above the 45-day
@@ -442,12 +450,12 @@
   const RET_H = 20;
   const SIGNAL_RULES = [
     { key: 'turning_up', state: 'TURNING UP', name: 'Turning up', rule: 'ADR10 > ADR45 and z ≤ −1', action: 'Long, small size',
-      verdict: 'Turning up', status: s => (s.name === 'MCX' ? 'Not proven' : 'Live') },
+      verdict: 'Turning up', status: s => (s.name === 'MCX' || !bandCounted(s) ? 'Not proven' : 'Live') },
     { key: 'lower_band', state: 'AT LOWER', name: 'At lower band', rule: 'z ≤ −2', action: 'Buy-watch', verdict: 'Trade at ±2 SD', status: () => 'Not proven' },
     { key: 'upper_band', state: 'AT UPPER', name: 'At upper band', rule: 'z ≥ +2', action: 'Trim longs, not short',
-      verdict: 'Turning down / top of the band', status: () => 'Exit only' },
+      verdict: 'Turning down / top of the band', status: s => (bandCounted(s) ? 'Exit only' : 'Not proven') },
     { key: 'turning_down', state: 'TURNING DOWN', name: 'Turning down', rule: 'ADR10 < ADR45 and z ≥ +1', action: 'Trim longs, not short',
-      verdict: 'Turning down / top of the band', status: () => 'Exit only' },
+      verdict: 'Turning down / top of the band', status: s => (bandCounted(s) ? 'Exit only' : 'Not proven') },
     { key: 'trend', state: null, name: 'Revenue trend alone', rule: 'ADR10 > ADR45', action: 'Long',
       verdict: 'Revenue trend (10d > 45d), long only', status: s => (s.name === 'MCX' ? 'Live' : 'Not proven') },
   ];
@@ -1234,7 +1242,10 @@
       + '</tbody></table></div>';
     $('mdBandsVerdict').innerHTML = verdict ? tradeTable(verdict.rules.map(r => `<tr><td>${esc(r.rule)}</td><td><strong>${esc(r.verdict)}</strong></td><td>${esc(r.detail)}</td></tr>`),
       ['Rule', 'Verdict', 'Out of sample, after costs'])
-      + `<p>Pre-registered test on MCX (2022–2026), BSE (2024–2026) and Angel One (2025–2026; its revenue is a model), ${esc(fmt.day(verdict.as_of))}. Full memo: ${esc(verdict.doc)}.</p>` : '';
+      + `<p>Pre-registered test on MCX (2022–2026), BSE (2024–2026) and Angel One (2025–2026; its revenue is a model), ${esc(fmt.day(verdict.as_of))}. Full memo: ${esc(verdict.doc)}.</p>`
+      + '<p>Motilal Oswal was added on 1 Dec 2026; its revenue is a model of its broking business. On its own 2024–26 history, '
+      + 'which the rules had not seen, no signal passed and turning down went the wrong way (right 2 times in 12), so its states are '
+      + 'shown for context and are not counted as flags.</p>' : '';
   }
 
   // A click anywhere on a stock's rows selects it; the row's button carries the keyboard focus
