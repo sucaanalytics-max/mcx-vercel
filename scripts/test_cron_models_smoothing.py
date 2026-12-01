@@ -34,8 +34,10 @@ def run(rev, turn, dates=None):
     dates = dates or [d.strftime("%Y-%m-%d") for d in pd.bdate_range("2023-01-02", periods=n)]
     tables = {
         "mcx_valuation": [{"trading_date": d, "close_price": 2500.0 + i, "fair_value_base": 2400.0} for i, d in enumerate(dates)],
+        # source: actual rows, so lib/revenue_pit leaves these pre-Sep-2024 dates as they are
         "mcx_daily_revenue": [{"trading_date": d, "total_rev_cr": r, "fut_notl_cr": None if t is None else t * 0.8,
-                               "opt_prem_cr": None if t is None else t * 0.2} for d, r, t in zip(dates, rev, turn)],
+                               "opt_prem_cr": None if t is None else t * 0.2, "source": "excel_daily_data"}
+                              for d, r, t in zip(dates, rev, turn)],
         "mcx_share_price": [{"trading_date": d, "close": 2500.0 + i, "high": 2520.0 + i, "low": 2480.0 + i, "volume": 1e6}
                             for i, d in enumerate(dates)],
     }
