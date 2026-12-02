@@ -1205,7 +1205,8 @@
     if (!compact) {
       const xl = w - pr + 10;
       const ia = [{ y: YA(last.close) + 4, s: `₹${num(last.close, 0)}`, cls: 'c-label' }, { y: YA(last[K.line]) + 4, s: `${lineName} ₹${num(last[K.line], 0)}`, cls: 'c-label2' },
-                  { y: YA(last[K.hi2]) + 4, s: `+2 SD ₹${num(last[K.hi2], 0)}`, cls: 'c-label3' }, { y: YA(last[K.lo2]) + 4, s: `−2 SD ₹${num(last[K.lo2], 0)}`, cls: 'c-label3' }];
+                  { y: YA(last[K.hi2]) + 4, s: `+2 SD ₹${num(last[K.hi2], 0)}`, cls: 'c-label3' }, { y: YA(last[K.lo2]) + 4, s: `−2 SD ₹${num(last[K.lo2], 0)}`, cls: 'c-label3' },
+                  { y: YA(last[K.hi1]) + 4, s: `+1 SD ₹${num(last[K.hi1], 0)}`, cls: 'c-label3' }, { y: YA(last[K.lo1]) + 4, s: `−1 SD ₹${num(last[K.lo1], 0)}`, cls: 'c-label3' }];
       V.spread(ia, 15, aTop, aTop + aH).forEach(it => sv.push(txt(xl, it.y, it.cls, it.s)));
     }
     sv.push(dateTicks(rows, X, h - 6, long, compact), '</svg>');
