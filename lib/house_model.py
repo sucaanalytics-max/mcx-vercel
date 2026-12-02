@@ -61,18 +61,26 @@ def fit_regression(pairs):
         return None
     b = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sxx
     a = my - b * mx
-    resid = [y - (a + b * x) for x, y in zip(xs, ys)]
+    fitted = [a + b * x for x in xs]
+    if min(fitted) <= 0 or min(ys) <= 0:
+        return None
+    resid = [y - f for y, f in zip(ys, fitted)]
     s = math.sqrt(sum(r * r for r in resid) / (n - 2))
+    # The band is in percent: the typical miss of ln(price / line), so it widens with the price
+    # (MCX's rupee misses grow with the price; a fixed rupee band held 98%+ of cheap days and
+    # far fewer expensive ones). Taken about zero, so the band stays centred on the line.
+    s_log = math.sqrt(sum(math.log(y / f) ** 2 for y, f in zip(ys, fitted)) / (n - 2))
     ss_tot = sum((y - my) ** 2 for y in ys)
-    return {"a": a, "b": b, "s": s, "n": n, "mean_x": mx, "sxx": sxx,
+    return {"a": a, "b": b, "s": s, "s_log": s_log, "n": n, "mean_x": mx, "sxx": sxx,
             "r_squared": 1 - sum(r * r for r in resid) / ss_tot if ss_tot else None}
 
 
 def predict(fit, x):
-    """Fitted price at ADR x and the 95% prediction band's half-width."""
+    """Fitted price at ADR x and its 95% prediction band (low, high): the line times
+    exp(+-1.96 x the log SD x the usual prediction-interval widening away from the data's centre)."""
     y = fit["a"] + fit["b"] * x
-    half = 1.96 * fit["s"] * math.sqrt(1 + 1 / fit["n"] + (x - fit["mean_x"]) ** 2 / fit["sxx"])
-    return y, half
+    k = math.exp(1.96 * fit["s_log"] * math.sqrt(1 + 1 / fit["n"] + (x - fit["mean_x"]) ** 2 / fit["sxx"]))
+    return y, y / k, y * k
 
 
 def default_inputs():
@@ -119,8 +127,8 @@ def house_view(adr, price, val_date, shares, reg_pairs):
     fit = fit_regression(reg_pairs)
     reg = None
     if fit:
-        y, half = predict(fit, adr)
-        reg = {"value": y, "band": half, "low": y - half, "high": y + half, "a": fit["a"], "b": fit["b"],
+        y, lo, hi = predict(fit, adr)
+        reg = {"value": y, "low": lo, "high": hi, "sd_pct": fit["s_log"] * 100, "a": fit["a"], "b": fit["b"],
                "n": fit["n"], "r_squared": fit["r_squared"], "since": REGRESSION_START.isoformat()}
 
     analysts = []
@@ -147,7 +155,7 @@ def house_view(adr, price, val_date, shares, reg_pairs):
         "target_fy28": rk(c["fy28"]), "target_fy27": rk(c["fy27"]), "today": rk(c["today"]),
         "today_prorata": rk(pro["today"]), "prorata_pct": r(pro["prorata"] * 100),
         "days_to_fy27_end": c["days_to_fy27_end"],
-        "regression": None if not reg else {k: (r(v, 4) if k in ("a", "b", "r_squared") else r(v, 0) if isinstance(v, float) else v) for k, v in reg.items()},
+        "regression": None if not reg else {k: (r(v, 4) if k in ("a", "b", "r_squared") else r(v, 2) if k == "sd_pct" else r(v, 0) if isinstance(v, float) else v) for k, v in reg.items()},
         "analysts": [{**x, "present_value": r(x["present_value"], 0)} for x in analysts],
         "analyst_leg": r(analyst_leg, 0),
         "street": {"eps28": r(street_eps28), "pe": r(street_pe, 1), "brokers": len(analysts)},

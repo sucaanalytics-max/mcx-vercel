@@ -560,7 +560,8 @@
       { name: 'P/E band on run-rate EPS', sub: `${num(pb.bear_pe, 1)}–${num(pb.bull_pe, 1)}× · base ${num(pe, 1)}×`, lo: fv.bear, hi: fv.bull, mark: fv.base, kind: 'dd',
         value: `${rs(fv.base)} <tspan class="c-label2">(${num(fv.bear, 0)}–${num(fv.bull, 0)})</tspan>` },
       { group: 'Cross-checks, not in the house view' },
-      reg ? { name: 'Regression', sub: 'price on 45-day ADR · 95% band', lo: reg.low, hi: reg.high, mark: reg.value, kind: 'whisker', value: rs(reg.value) } : null,
+      reg ? { name: 'Regression', sub: `price on 45-day ADR · 95% band ${pct((reg.low / reg.value - 1) * 100)} / ${pct((reg.high / reg.value - 1) * 100)}`, lo: reg.low, hi: reg.high, mark: reg.value, kind: 'whisker',
+        value: `${rs(reg.value)} <tspan class="c-label2">(${num(reg.low, 0)}–${num(reg.high, 0)})</tspan>` } : null,
       { name: 'Analyst targets', sub: `${h.analysts.length} brokers, discounted at ${Math.round(h.assumptions.hurdle * 100)}%`, lo: Math.min(...pvs), hi: Math.max(...pvs), mark: h.analyst_leg, kind: 'leg',
         value: `${rs(h.analyst_leg)} <tspan class="c-label2">(${num(Math.min(...pvs), 0)}–${num(Math.max(...pvs), 0)})</tspan>` },
     ].filter(Boolean);
