@@ -2,6 +2,7 @@
 """Offline tests for lib/house_model.py (the Tusk house valuation). No network.
 Run:  python3 scripts/test_house_model.py"""
 import os
+import math
 import sys
 from datetime import date
 
@@ -55,10 +56,26 @@ check("the fixed step ignores the date", hm.house_calc(hm.default_inputs(), SH, 
 pairs = [(x / 10, 500 + 200 * (x / 10) + (5 if x % 2 else -5)) for x in range(60, 160)]
 fit = hm.fit_regression(pairs)
 check("OLS slope and intercept", (round(fit["b"], 1), round(fit["a"], 0)), (200.0, 500.0))
-check("prediction band widens away from the data's centre", hm.predict(fit, 20)[1] > hm.predict(fit, fit["mean_x"])[1], True)
+_, lo_c, hi_c = hm.predict(fit, fit["mean_x"])
+_, lo_far, hi_far = hm.predict(fit, 20)
+check("prediction band widens away from the data's centre", hi_far / lo_far > hi_c / lo_c, True)
+
+# The band is in percent: misses that are the same % at every price give the same % band at every price
+pct_pairs = [(x / 10, (500 + 200 * (x / 10)) * (1.08 if x % 2 else 1 / 1.08)) for x in range(60, 160)]
+pf = hm.fit_regression(pct_pairs)
+y_lo, lo_lo, hi_lo = hm.predict(pf, 7)
+y_hi, lo_hi, hi_hi = hm.predict(pf, 15)
+check("log SD of an 8% miss is about 7.7%", round(pf["s_log"], 3), round(math.log(1.08) * math.sqrt(100 / 98), 3))
+check("percent band: upside is the same % at a cheap and an expensive line",
+      abs(hi_lo / y_lo - hi_hi / y_hi) < 0.01, True)
+check("percent band: the rupee width grows with the line", (hi_hi - lo_hi) > 1.5 * (hi_lo - lo_lo), True)
+check("percent band: wider above than below the line", hi_hi - y_hi > y_hi - lo_hi, True)
+check("a line at or below zero: no fit", hm.fit_regression([(x, 10 * x - 50) for x in range(1, 40)]), None)
 check("too few points: no fit", hm.fit_regression(pairs[:10]), None)
 v2 = hm.house_view(11.87, 3271.3, date(2026, 9, 28), SH, pairs)
 check("regression reported as a cross-check", round(v2["regression"]["value"]), round(500 + 200 * 11.87))
+check("regression band reported as low / high around the line",
+      v2["regression"]["low"] < v2["regression"]["value"] < v2["regression"]["high"] and "band" not in v2["regression"], True)
 check("analyst leg: each target discounted from its own target date", v2["analyst_leg"], 2947.0)
 check("street: average FY28E EPS and P/E", (v2["street"]["eps28"], v2["street"]["pe"]), (78.22, 43.0))
 check("Scenarios still gets the session counts", v2["assumptions"]["days"], {"FY27": 256, "FY28": 260})
