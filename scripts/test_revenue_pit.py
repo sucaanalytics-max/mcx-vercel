@@ -129,7 +129,7 @@ check("cron_momentum: no jump at the 1 Jul quarter boundary (flat notional)",
 
 # Model C: futures-only rows with varying notional. Until 14 Aug 2024 the point-in-time revenue is
 # a fixed affine function of the notional (one known k), so its z-score equals the turnover
-# z-score on every day; the stored series' k jumps 603 -> 1050 on 1 Jul and breaks that.
+# z-score on every day; the stored series' k steps 603 -> 579 on 1 Jul and breaks that.
 import math
 notl = [40000.0 * (1 + 0.15 * math.sin(i / 3.0)) for i in range(len(days))]
 fut_rows = [{"trading_date": x, "total_rev_cr": backfill_rev(n, 0.0, K[rp._quarter_start(x)]),
@@ -150,8 +150,8 @@ finally:
     cm.pit_rows = real_pit
 leak = [r for r in cap.get("mcx_model_signals", []) if "2024-07-01" <= r["trading_date"] < "2024-08-14"
         and r["mf_revenue_z"] is not None]
-check("control: on the stored series revenue z runs far above turnover z after 1 Jul",
-      leak and max(r["mf_revenue_z"] - r["mf_turnover_z"] for r in leak) > 1.0,
+check("control: on the stored series revenue z departs from turnover z after 1 Jul",
+      leak and max(abs(r["mf_revenue_z"] - r["mf_turnover_z"]) for r in leak) > 0.1,
       str([(r["trading_date"], r["mf_revenue_z"], r["mf_turnover_z"]) for r in leak][:3]))
 
 # 6. Model B: fair value rescaled to the EPS on point-in-time revenue (mcx_valuation untouched)
@@ -177,8 +177,9 @@ check("fair_value_scale = cron_valuation EPS ratio (PIT / stored) on every date"
 check("fair_value_scale is absent once the 45-day window holds no backfill row",
       scale and all(x not in scale for x in days2[days2.index(min(x for x in days2 if x >= rp.SCALED_END)) + 44:]),
       str(max(scale) if scale else None))
-check("fair_value_scale moves fair value in Jul 2024 (k 1050 stored vs 652 known)",
-      any(v < 0.9 for x, v in scale.items() if "2024-08-01" <= x < "2024-08-14"))
+check("fair_value_scale moves fair value in Jul 2024 (k 579 stored vs 652 known)",
+      any(v > 1.02 for x, v in scale.items() if "2024-08-01" <= x < "2024-08-14"),
+      str({x: round(v, 4) for x, v in scale.items() if "2024-08-01" <= x < "2024-08-14"}))
 
 val2 = [{"trading_date": x, "close_price": 1000.0, "fair_value_base": 1100.0} for x in days2]
 rev2 = [dict(r, fut_notl_cr=30000.0, opt_prem_cr=0.0) for r in stored2]
