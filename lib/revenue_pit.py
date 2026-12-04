@@ -20,6 +20,12 @@ pages that show revenue keep the stored series, which is the better estimate of 
 
 K_BY_QUARTER is read off the stored rows themselves (fut_rev_cr * 1e7 / 2 / fut_notl_cr, constant
 within each quarter to 4 decimals), so it carries nothing that is not already in the table.
+
+Jul-Sep 2024 is the one quarter the backfill only half covers (September is actual). The backfill
+put the whole quarter's reported total on July and August (k 1050.34, the quarter at 125% of
+reported revenue). On 4 Dec 2026 those 43 rows were rescaled so that July-August plus the actual
+September rows sum to the quarter's target on the backfill's basis: k 578.76 (old rows in
+mcx_daily_revenue_revisions).
 scripts/test_revenue_pit.py checks the maths; re-derive the table if the backfill is ever rerun.
 """
 from __future__ import annotations
@@ -35,7 +41,7 @@ NONTX_CR = 0.95                    # the backfill's flat non-transaction revenue
 K_BY_QUARTER = {
     "2022-01-01": 359.8096, "2022-04-01": 423.5324, "2022-07-01": 512.5261, "2022-10-01": 389.3080,
     "2023-01-01": 407.3808, "2023-04-01": 445.3514, "2023-07-01": 559.4004, "2023-10-01": 616.5269,
-    "2024-01-01": 652.3811, "2024-04-01": 603.4412, "2024-07-01": 1050.3377,
+    "2024-01-01": 652.3811, "2024-04-01": 603.4412, "2024-07-01": 578.7608,
 }
 
 

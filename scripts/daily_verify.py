@@ -31,6 +31,7 @@ from lib.mcx_config import (
     SUPABASE_URL, SUPABASE_ANON_KEY,
     FUTURES_RATE, OPTIONS_RATE,
     now_ist, is_trading_day, get_day_type, session_total, supabase_upsert, supabase_read,
+    supabase_read_all,
 )
 try:
     from lib.mcx_config import has_session, MCX_SPECIAL_SESSIONS
@@ -483,6 +484,27 @@ def verify_date(date_iso):
     return result
 
 
+def quarter_coverage_report(read=None, actuals=None):
+    """Lines for the quarter coverage step; never raises (a failed read is one line)."""
+    from lib.quarter_check import quarter_coverage, COVERAGE_BAND
+    try:
+        if actuals is None:
+            from api.quarterly import QUARTERLY_ACTUALS as actuals
+        rows = (read or (lambda: supabase_read_all(
+            "mcx_daily_revenue", "?select=trading_date,fut_rev_cr,opt_rev_cr&order=trading_date.asc",
+            max_rows=20000)))()
+    except Exception as e:                      # noqa: BLE001 - report only
+        return [f"quarter coverage SKIPPED: {type(e).__name__}"]
+    lo, hi = COVERAGE_BAND
+    out = []
+    for q in quarter_coverage(rows or [], actuals):
+        pct = "no rows" if q["ratio"] is None else f"{q['ratio'] * 100:.1f}%"
+        tag = "OK" if q["ok"] else f"!! outside {lo:.0%}-{hi:.0%}"
+        out.append(f"{q['quarter']}: {q['fo_cr']:.1f} of {q['reported_cr']:.0f} Cr = {pct} "
+                   f"({q['days']} days)  {tag}")
+    return out
+
+
 def main():
     days = DEFAULT_DAYS
     for i, arg in enumerate(sys.argv):
@@ -613,6 +635,13 @@ def main():
     # fair values it last saw. After the Nov 2026 valuation backfill, 1,127 rows
     # kept the old basis and the Model ensemble page's 60-day gap average
     # disagreed with its own z-score. A full run is ~1,200 idempotent upserts.
+    # 5f. Reported-quarter coverage (lib/quarter_check.py): each reported quarter's stored F&O
+    # revenue should be 80-97% of MCX's reported revenue from operations. Outside that, rows are
+    # missing, doubled or mis-scaled (Q2 FY25 read 125% until the 4 Dec 2026 fix). Report only.
+    print("\nReported-quarter coverage (stored F&O revenue / reported revenue, band 80-97%)...")
+    for line in quarter_coverage_report():
+        print(f"  {line}")
+
     print("\nDerived signal refresh (valuation / models / momentum / commodity_signals)...")
     for _job in ("valuation", "models", "momentum", "commodity_signals"):
         if _run_script("run_cron.py", [_job, "backfill" if _job == "models" else "recent"], timeout=180):
