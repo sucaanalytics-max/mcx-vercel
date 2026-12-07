@@ -104,7 +104,7 @@ def main():
     print("-" * 72)
 
     proposed = {}
-    for dt in ("LOW", "MEDIUM", "HIGH", "EXPIRY"):
+    for dt in ("LOW", "MEDIUM", "HIGH", "EXPIRY", "US_HOLIDAY"):
         xs = by_dt.get(dt, [])
         if not xs:
             print(f"{dt:<10} {0:>4} (no data)")
@@ -144,13 +144,13 @@ def main():
     print()
     print("Proposed DAY_MULTIPLIER (relative to LOW=1.0):")
     base = proposed.get("LOW", 1.0)
-    for dt in ("LOW", "MEDIUM", "HIGH", "EXPIRY"):
+    for dt in ("LOW", "MEDIUM", "HIGH", "EXPIRY", "US_HOLIDAY"):
         if dt in proposed:
             mult = proposed[dt] / base
             print(f"  {dt}: {mult:.3f}")
 
     # Bias check on small samples
-    for dt in ("MEDIUM", "HIGH", "EXPIRY"):
+    for dt in ("MEDIUM", "HIGH", "EXPIRY", "US_HOLIDAY"):
         n = len(by_dt.get(dt, []))
         if n < 10:
             print(f"  WARN: {dt} sample size n={n} — wide CI, treat with caution")

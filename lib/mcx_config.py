@@ -95,6 +95,7 @@ FINAL_ROW_SOURCES = {"mcx_relay_eod", "mcx_historical"}
 from lib.calendar import (  # noqa: E402,F401
     SESSION_START, SESSION_END_US_DST, SESSION_END_US_STD, SESSION_END_OVERRIDES,
     _as_date, _nth_sunday, us_on_standard_time, session_end, session_total, fmt_ist_minutes,
+    us_market_holidays, is_us_market_holiday,
     MCX_HOLIDAYS, MCX_MORNING_CLOSE, MCX_EVENING_CLOSE, MCX_SPECIAL_SESSIONS,
     MCX_CALENDAR_YEARS, CALENDAR_LEAD_DAYS, calendar_status,
     MCX_HOLIDAYS_2026, MCX_MORNING_CLOSE_2026, MCX_EVENING_CLOSE_2026,
@@ -153,12 +154,31 @@ def bucket_labels(d=None):
 #   EXPIRY n=4    mean 1.012 ± 0.154 (sample too small, hold at LOW)
 # Adopted values trim toward observed point estimates while remaining conservative
 # given the wide CIs on small samples. Re-run calibrate_day_types.py periodically.
-DAY_MULTIPLIER = {"HIGH": 1.15, "MEDIUM": 1.02, "EXPIRY": 1.00, "LOW": 1.00}
+#
+# US_HOLIDAY (Dec 2026): a full or evening-only MCX session on a day the NYSE is
+# shut (lib.calendar.us_market_holidays: MLK, Presidents', Memorial, Juneteenth,
+# July 4, Labor Day, Thanksgiving). COMEX / NYMEX are shut or halt early, so the
+# evening is thin. On the 15 such days Oct 2024 - Nov 2026, revenue / the mean
+# of the ten full sessions either side: mean 0.71, median 0.63, range 0.49-1.19,
+# 14 of 15 below 1 (95% CI of the mean 0.60-0.82); 0.70 applied. It scales the
+# trailing-mean prior. The intraday curve carries the rest: on the three with
+# full relay snapshots (19 Jun, 3 Jul, 26 Nov 2026), against the day's fitted
+# curve, the evening buckets traded at 0.56 / 0.54 / 0.45x the morning's pace
+# (futures and options alike; 0.42-0.63 a day and leg, mean 0.52), so
+# us_holiday_curve() takes US_HOLIDAY_EVENING_FACTOR (0.55, trimmed toward 1)
+# of each evening bucket and renormalises, and the curve projection is not
+# scaled by the day multiplier as well. Replayed point-in-time over the four
+# with snapshots (25 May and 7 Sep only partly), mean error at 25 / 40 / 55 /
+# 70 / 85% of the session went from +30 / +34 / +34 / +15 / +8% to -7 / -4 /
+# -4 / -2 / +2% (MAE 13 / 9 / 4 / 3 / 3%); the other 180 days are unchanged.
+DAY_MULTIPLIER = {"HIGH": 1.15, "MEDIUM": 1.02, "EXPIRY": 1.00, "LOW": 1.00, "US_HOLIDAY": 0.70}
+US_HOLIDAY_EVENING_FACTOR = 0.55
 DAY_DESCRIPTION = {
     "HIGH":   "High-event — major macro (RBI/FOMC/Budget/GDP). Observed +21% vs baseline (n=10), held conservatively at +15%.",
     "MEDIUM": "Medium — CrudeOil T-1 · NatGas expiry · CPI · NFP. Observed +1.6% (n=14, not significant); +2% applied.",
     "EXPIRY": "CrudeOil expiry day — observed neutral vs baseline (n=4); held at 1.0x.",
     "LOW":    "No scheduled catalyst — baseline (n=371).",
+    "US_HOLIDAY": "COMEX / NYMEX shut or closing early for a US market holiday, so the evening session runs thin. Observed -29% vs nearby days (n=15); 0.70x applied, evening buckets at 0.55x.",
 }
 
 # ─── ALGORITHMIC EXPIRY CALENDAR (F-21) ──────────────────────────────────────
@@ -284,6 +304,10 @@ _warn_if_calendar_stale()
 def get_day_type(dt: datetime) -> str:
     """Classify a trading day into HIGH/MEDIUM/EXPIRY/LOW."""
     date_str = dt.strftime("%Y-%m-%d")
+    # A US holiday thins the evening whatever else is scheduled (19 Jun 2026
+    # was also a CrudeOil expiry); a morning-only session has no evening.
+    if is_us_market_holiday(dt) and session_shape(dt)["type"] in (SESSION_FULL, SESSION_EVENING_ONLY):
+        return "US_HOLIDAY"
     if date_str in _HIGH_EVENTS:
         return "HIGH"
     if date_str in _MEDIUM_EVENTS:
@@ -678,7 +702,9 @@ def _multiplier_from_curve(time_pct, hist_wt, day_type):
     if time_pct <= 0:
         return 1.0
     mult = (1.0 / hist_wt) if hist_wt > 0 else (1.0 / time_pct)
-    raw_day_mult = DAY_MULTIPLIER.get(day_type, 1.0)
+    # A US holiday's effect is in its reshaped curve (us_holiday_curve), so the
+    # curve projection is not scaled again; its multiplier still scales the prior.
+    raw_day_mult = 1.0 if day_type == "US_HOLIDAY" else DAY_MULTIPLIER.get(day_type, 1.0)
     effective_day_mult = 1.0 + (raw_day_mult - 1.0) * (1.0 - time_pct)
     return mult * effective_day_mult
 
@@ -775,6 +801,19 @@ def _blend_with_prior(curve_proj, prior, hist_wt, time_pct, day_type):
     return (1.0 - w) * curve_proj + w * target
 
 
+def us_holiday_curve(weights, trading_date=None):
+    """The day's bucket weights for a US holiday: each evening bucket (17:00 to
+    the close) at US_HOLIDAY_EVENING_FACTOR of its usual volume relative to the
+    morning, renormalised to sum to 1. weights None means the static curve."""
+    buckets = intraday_buckets(trading_date)
+    if weights is None:
+        weights = [w for _, _, w in buckets]
+    scaled = [w * (US_HOLIDAY_EVENING_FACTOR if start >= EVENING_SESSION_START else 1.0)
+              for w, (start, _, _) in zip(weights, buckets)]
+    total = sum(scaled)
+    return [w / total for w in scaled] if total > 0 else list(weights)
+
+
 def project_full_day(realized_fut, realized_opt, elapsed_min, day_type="LOW",
                      trading_date=None):
     """Project full-day Fut/Opt notionals using separate adaptive curves.
@@ -817,6 +856,9 @@ def project_full_day(realized_fut, realized_opt, elapsed_min, day_type="LOW",
     combined = get_adaptive_bucket_weights(trading_date)
     fut_wts = split[0] if split else combined
     opt_wts = split[1] if split else combined
+    if day_type == "US_HOLIDAY":
+        fut_wts = us_holiday_curve(fut_wts, trading_date)
+        opt_wts = us_holiday_curve(opt_wts, trading_date)
 
     fut_hist_wt = get_intraday_weight_dynamic(elapsed_min, fut_wts, trading_date)
     opt_hist_wt = get_intraday_weight_dynamic(elapsed_min, opt_wts, trading_date)
@@ -930,7 +972,8 @@ def calc_uncertainty(time_pct, day_type, dual_call=False):
     """
     base_unc     = 0.04 + 0.16 * (1 - time_pct)        # 20%->4% across session
     intraday_unc = (1 - time_pct) * 0.06               # shape risk fades
-    _day_unc_full = {"HIGH": 0.06, "MEDIUM": 0.05, "EXPIRY": 0.05, "LOW": 0.04}[day_type]
+    _day_unc_full = {"HIGH": 0.06, "MEDIUM": 0.05, "EXPIRY": 0.05, "LOW": 0.04,
+                     "US_HOLIDAY": 0.06}.get(day_type, 0.04)
     day_unc       = _day_unc_full * (1 - time_pct)
     snapshot_unc  = 0.03 if dual_call else 0.04
     return math.sqrt(base_unc**2 + intraday_unc**2 + day_unc**2 + snapshot_unc**2)

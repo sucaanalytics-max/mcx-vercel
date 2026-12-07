@@ -779,7 +779,7 @@
       + `<p class="note">₹ crore, from the most active contracts, which cover ${covF.toFixed(0)}% of futures notional and ${covO.toFixed(0)}% of option premium. `
       + `So far: futures notional ${cr(r.fut_notl_cr, 0)} Cr; option premium ${cr(r.opt_prem_cr, 0)} Cr on ${cr(r.opt_notl_cr, 0)} Cr notional; `
       + `${num(r.active_futures)} futures and ${num(r.active_options)} option contracts traded.`
-      + (r.day_type ? ` The projection treats today as a ${esc(String(r.day_type).toLowerCase())} day${r.day_description ? ` (${esc(r.day_description.split('.')[0].replace(/\s*\(n=\d+\)/, ''))})` : ''}.` : '') + '</p>';
+      + (r.day_type ? ` The projection treats today as a ${r.day_type === 'US_HOLIDAY' ? 'US market holiday' : esc(String(r.day_type).toLowerCase()) + ' day'}${r.day_description ? ` (${esc(r.day_description.split('.')[0].replace(/\s*\(n=\d+\)/, ''))})` : ''}.` : '') + '</p>';
   }
 
   function renderContracts(d) {
