@@ -372,7 +372,7 @@ snapshots stop at 23:30), so it was checked in-sample only.
       only if the target changes (e.g. median-unbiased rather than lowest MAE),
       or with an input that predicts a heavy-morning day before it happens.
 
-## Day-type multipliers (HIGH 1.15 -> 1.11, EXPIRY held) — 2026-12-07
+## Day-type multipliers (HIGH 1.15 -> 1.11, MEDIUM 1.02 -> 1.00, EXPIRY held) — 2026-12-07
 
 - [ ] Re-run `research/calibrate_day_types.py` by mid-2027. The HIGH effect is
       fading: Jan-Jul 2026 HIGH days averaged 1.15x their month's LOW mean,

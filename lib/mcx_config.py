@@ -171,8 +171,10 @@ def bucket_labels(d=None):
 #     1.00: the lower day level and the later volume roughly cancel. An
 #     evening-heavy expiry curve (like us_holiday_curve, reversed) would be the
 #     fix once there are enough expiry days with snapshots to fit one.
-#   MEDIUM (31 days, not changed): 1.044 was worse than 1.02; 1.00 was a
-#     little better (MAE -0.1 to -0.2, about 1 se).
+#   MEDIUM (31 days): 1.02 -> 1.00 gives 12.2 / 13.2 / 13.8 / 13.0 / 5.3 / 3.9
+#     -> 12.4 / 13.1 / 13.6 / 12.8 / 5.2 / 3.8 (each within about 1 se), median
+#     error -2 / 0 / 0 / 0 / +2 / +2% -> -4 / -2 / -1 / -1 / +1 / +1%; 1.044
+#     was worse than both. The type stays for the label and calc_uncertainty.
 #
 # US_HOLIDAY (Dec 2026): a full or evening-only MCX session on a day the NYSE is
 # shut (lib.calendar.us_market_holidays: MLK, Presidents', Memorial, Juneteenth,
@@ -202,12 +204,12 @@ def bucket_labels(d=None):
 # nearly all of both, the prior alone is neutral. The late over-projection
 # (median +2% at 85%) came from the shape inside the 17:00-22:00 buckets, not
 # the last bucket; BUCKET_SHAPE fixes most of it.
-DAY_MULTIPLIER = {"HIGH": 1.11, "MEDIUM": 1.02, "EXPIRY": 1.00, "LOW": 1.00,
+DAY_MULTIPLIER = {"HIGH": 1.11, "MEDIUM": 1.00, "EXPIRY": 1.00, "LOW": 1.00,
                   "US_HOLIDAY": US_HOLIDAY_REVENUE_WEIGHT}   # 0.70, lib.calendar
 US_HOLIDAY_EVENING_FACTOR = 0.55
 DAY_DESCRIPTION = {
     "HIGH":   "High-event — major macro (RBI/FOMC/Budget/GDP). Observed +11% vs baseline (n=26); 1.11x applied.",
-    "MEDIUM": "Medium — CrudeOil T-1 · NatGas expiry · CPI · NFP. Observed +4% (n=40, not significant); +2% applied.",
+    "MEDIUM": "Medium — CrudeOil T-1 · NatGas expiry · CPI · NFP. Observed +4% (n=40, not significant); held at 1.0x, as +2% and +4% projected no better.",
     "EXPIRY": "CrudeOil expiry day — the day runs ~9% below baseline (n=9), but more of it trades in the evening, so the projection holds at 1.0x.",
     "LOW":    "No scheduled catalyst — baseline (n=371).",
     "US_HOLIDAY": "COMEX / NYMEX shut or closing early for a US market holiday, so the evening session runs thin. Observed -29% vs nearby days (n=15); 0.70x applied, evening buckets at 0.55x.",
