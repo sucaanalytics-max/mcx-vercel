@@ -286,6 +286,11 @@
   <div class="chart-box" id="fvBand"></div>
   <div class="legend"><span><i class="sw sw--line"></i>Share price</span><span><i class="sw sw--typical"></i>Data-driven base</span><span><i class="sw sw--band"></i>Bear to bull band</span></div>
 </section>
+<section class="sec" aria-labelledby="fvRegTitle">
+  <div class="sec-head"><div><h2 id="fvRegTitle">The regression, a cross-check</h2><div class="sec-sub">Share price against the 45-day revenue per day: bear and bull one standard deviation either side of the line. Not part of the house view.</div></div></div>
+  <div id="fvReg" class="reg-cases"></div>
+  <div class="basis" id="fvRegBasis"></div>
+</section>
 <section class="sec" aria-labelledby="fvBrTitle">
   <div class="sec-head"><div><h2 id="fvBrTitle">Broker targets, a cross-check</h2><div class="sec-sub">From the Tusk workbook; each is discounted at 18% from its 12-month target date. Not part of the house view. Update when new reports land.</div></div></div>
   <div id="fvBrokers"></div>
@@ -833,7 +838,7 @@ today        = P/E × FY28 EPS ÷ 1.18 ÷ 1.09     (P/E 42, 48, 54)</pre>
       <p><strong>Data-driven view</strong>, the stock’s own valuation history applied to today’s earnings:</p>
       <pre class="md-formula">run-rate EPS = (45-day revenue per day × 256 + ₹374.5 Cr) × 55% ÷ shares
 fair value   = run-rate EPS × median P/E of the last 252 days</pre>
-      <p>The band is the median ± a robust standard deviation (1.4826 × the median absolute deviation). There is no discounting. The regression of price on the 45-day average and the six brokers’ targets are shown as cross-checks only.</p>
+      <p>The band is the median ± a robust standard deviation (1.4826 × the median absolute deviation). There is no discounting. The regression of price on the 45-day average and the six brokers’ targets are shown as cross-checks only. The regression’s base is the line at today’s 45-day average; its bear and bull are one standard deviation of the line’s percent miss below and above it, and the chart’s whiskers are its 95% band.</p>
     </section>
     <section class="md-topic" id="md-momentum" hidden>
       <h3>Momentum</h3>

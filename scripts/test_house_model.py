@@ -76,6 +76,21 @@ v2 = hm.house_view(11.87, 3271.3, date(2026, 9, 28), SH, pairs)
 check("regression reported as a cross-check", round(v2["regression"]["value"]), round(500 + 200 * 11.87))
 check("regression band reported as low / high around the line",
       v2["regression"]["low"] < v2["regression"]["value"] < v2["regression"]["high"] and "band" not in v2["regression"], True)
+
+# Bear / base / bull: the line, and one log SD either side (the 95% band is 1.96 SDs)
+y1, bear1, bull1 = hm.predict(pf, 11, 1.0)
+y95, lo95, hi95 = hm.predict(pf, 11)
+check("bear and bull are the same % below and above the line in log terms", round(math.log(bull1 / y1), 9), round(math.log(y1 / bear1), 9))
+check("the 95% band is 1.96 times as wide in log terms", round(math.log(hi95 / y95) / math.log(bull1 / y1), 9), 1.96)
+check("predict's default is still the 95% band", hm.predict(pf, 11, 1.96), (y95, lo95, hi95))
+v3 = hm.house_view(11.0, 3000.0, date(2026, 12, 7), SH, pct_pairs)
+r3 = v3["regression"]
+check("house view reports bear / base / bull", (r3["bear"], r3["base"], r3["bull"]), (round(bear1), round(y1), round(bull1)))
+check("base is the line", r3["base"], r3["value"])
+check("bear and bull sit inside the 95% band", r3["low"] < r3["bear"] < r3["base"] < r3["bull"] < r3["high"], True)
+miss = [math.log(y / (pf["a"] + pf["b"] * x)) for x, y in pct_pairs]
+check("share of fitted days within one SD of the line", pf["within_1sd_pct"], 100 * sum(abs(m) <= pf["s_log"] for m in miss) / len(miss))
+check("house view reports that share", r3["within_1sd_pct"], round(pf["within_1sd_pct"]))
 check("analyst leg: each target discounted from its own target date", v2["analyst_leg"], 2947.0)
 check("street: average FY28E EPS and P/E", (v2["street"]["eps28"], v2["street"]["pe"]), (78.22, 43.0))
 check("Scenarios still gets the session counts", v2["assumptions"]["days"], {"FY27": 256, "FY28": 260})
