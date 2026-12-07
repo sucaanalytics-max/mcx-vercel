@@ -168,9 +168,11 @@ def bucket_labels(d=None):
 # us_holiday_curve() takes US_HOLIDAY_EVENING_FACTOR (0.55, trimmed toward 1)
 # of each evening bucket and renormalises, and the curve projection is not
 # scaled by the day multiplier as well. Replayed point-in-time over the four
-# with snapshots (25 May and 7 Sep only partly), mean error at 25 / 40 / 55 /
-# 70 / 85% of the session went from +30 / +34 / +34 / +15 / +8% to -7 / -4 /
-# -4 / -2 / +2% (MAE 13 / 9 / 4 / 3 / 3%); the other 180 days are unchanged.
+# with snapshots since March (19 Jun, 3 Jul, 7 Sep from 25% of the session,
+# 26 Nov; 25 May has none), mean error at 25 / 40 / 55 / 70 / 85% of the
+# session went from +30 / +34 / +34 / +15 / +8% to -7 / -4 / -4 / -2 / +2%
+# (MAE 13 / 9 / 4 / 3 / 3%); the other 180 days are unchanged. 7 Sep, the
+# one day not used for the evening factor, now runs low (-19 to -8% up to 70%).
 DAY_MULTIPLIER = {"HIGH": 1.15, "MEDIUM": 1.02, "EXPIRY": 1.00, "LOW": 1.00, "US_HOLIDAY": 0.70}
 US_HOLIDAY_EVENING_FACTOR = 0.55
 DAY_DESCRIPTION = {
