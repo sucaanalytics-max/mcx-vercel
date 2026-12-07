@@ -327,3 +327,27 @@ pg_net (neither installed) and no Edge Function logs.
       **legacy service_role JWT**, reading `mcx_commodity_daily` and
       `mcx_daily_revenue`. It only read, but that key can write anything. If
       it is not recognised, find it and rotate the legacy service_role key.
+
+## Within-bucket shape (BUCKET_SHAPE) — 2026-12-07
+
+`lib/mcx_config.BUCKET_SHAPE` gives the share of each intraday bucket's volume
+traded by each fifth of its span, per season and leg, measured by
+`research/calibrate_bucket_shape.py`. The summer table rests on 119 sessions;
+the winter (23:55) one on only 11 (Nov-Dec 2026: earlier winter days'
+snapshots stop at 23:30), so it was checked in-sample only.
+
+- [ ] **Early Feb 2027 (~40 winter sessions):** re-run
+      `research/calibrate_bucket_shape.py --from 2026-11-02` and replace the
+      `SESSION_END_US_STD` table. Before switching, score it out of sample
+      (fit on Nov-Dec, replay Jan) against the current one.
+- [ ] **Each spring / autumn (US clock change):** re-run for the season just
+      ended; US events move an hour in IST, so 17:00-19:30 and 19:30-22:00
+      change shape between seasons.
+- [ ] Not done: the Today page's `doneBy` ("a typical day has done X% by now")
+      still spreads each bucket evenly, as it did before (it never used
+      OPEN_BUCKET_ALPHA either). Display only; the projection uses the shape.
+- [ ] Not done: options run 3-7% low on the curve alone all through 09:00-17:00
+      though their bucket shares are unbiased on average. Untested guess: a
+      day's morning options share is skewed (some days far above the mean), so
+      the mean share sits above the typical day's and a median- or log-mean
+      curve would centre it. The prior blend covers part of it today.

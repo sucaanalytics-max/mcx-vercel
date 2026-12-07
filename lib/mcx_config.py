@@ -333,28 +333,118 @@ def get_day_type(dt: datetime) -> str:
 
 # ─── SHARED FUNCTIONS ────────────────────────────────────────────────────────
 
-# Shape of the opening bucket (09:00-10:30): the share of its volume traded by
-# fraction x of the bucket is x ** OPEN_BUCKET_ALPHA, not x. The open is a
-# burst: on 54 days (Jun-Nov 2026) with a snapshot by 09:15, the median share
-# of the bucket's volume done at 10 / 25 / 40 / 55 / 70 min was 0.25 / 0.46 /
-# 0.62 / 0.75 / 0.88 for futures and 0.28 / 0.52 / 0.66 / 0.77 / 0.88 for
-# options premium, against 0.11 / 0.28 / 0.44 / 0.61 / 0.78 if it traded
-# evenly; x ** 0.55 fits both. Interpolating linearly put the curve's share at
-# 10 min at less than half the real one, so the first hour's projections ran
-# about 2x high (walk-forward median error +65% under 60 min, Jun-Nov 2026).
-# The other buckets interpolate linearly: from 10% elapsed the error is
-# centred (median within +-3%).
+# Shape of the opening bucket's first minutes (09:00-10:30): the share of its
+# volume traded by fraction x of the bucket is x ** OPEN_BUCKET_ALPHA, not x.
+# The open is a burst: on 54 days (Jun-Nov 2026) with a snapshot by 09:15, the
+# median share of the bucket's volume done at 10 / 25 / 40 / 55 / 70 min was
+# 0.25 / 0.46 / 0.62 / 0.75 / 0.88 for futures and 0.28 / 0.52 / 0.66 / 0.77 /
+# 0.88 for options premium, against 0.11 / 0.28 / 0.44 / 0.61 / 0.78 if it
+# traded evenly; x ** 0.55 fits both. Interpolating linearly put the curve's
+# share at 10 min at less than half the real one, so the first hour's
+# projections ran about 2x high (walk-forward median error +65% under 60 min,
+# Jun-Nov 2026). Since Dec 2026 BUCKET_SHAPE gives the measured shape of every
+# bucket; this exponent still bends the opening bucket's first segment (before
+# its first knot, 18 min), which 15-minute snapshots can't resolve.
 OPEN_BUCKET_ALPHA = 0.55
 
+# Shape inside each bucket: the share of the bucket's volume traded by each
+# fraction BUCKET_SHAPE_KNOTS of its span (linear between knots), per season
+# (the session's close) and leg. Trading is not even inside a bucket: 19:30-
+# 22:00 is front-loaded (the NYMEX open and US data at its start) and 17:00-
+# 19:30 back-loaded (in winter US data lands at 19:00 IST), so interpolating
+# linearly ran the projection +2-3% high through 19:00-22:00 and low through
+# 17:00-19:00. The bucket shares themselves (the adaptive curve) are unbiased,
+# within +-0.3 points of what traded. Measured by
+# research/calibrate_bucket_shape.py (mean over ordinary sessions that ran to
+# their close; knot sd 0.02-0.11 a day): 119 summer (23:30) sessions, Jan-Nov
+# 2026, and only 11 winter (23:55) ones, Nov-Dec 2026 (earlier winter days'
+# snapshots stop at 23:30) - re-run it once ~40 winter sessions exist (Feb
+# 2027). Replayed point-in-time against linear interpolation: at 85% of the
+# session (~21:30) the median error went from +2.1% to +1.5% and the MAE from
+# 4.20% to 3.88% (-0.32 +- 0.08 points, 165 ordinary days, Feb-Dec 2026);
+# fitted on Mar-Jul only and scored on Aug-Oct, +1.6% -> +0.3% and 4.18% ->
+# 3.85%. 10-55% within +-0.04 points; 70% (~19:10, late in the back-loaded
+# 17:00-19:30 bucket) +0.06 +- 0.05, its median +0.6% -> +1.2%. A season
+# without a table falls back to the old rule.
+BUCKET_SHAPE_KNOTS = (0.2, 0.4, 0.6, 0.8)
+BUCKET_SHAPE = {
+    SESSION_END_US_DST: {
+        "fut": [
+            (0.342, 0.553, 0.719, 0.87),
+            (0.18, 0.404, 0.616, 0.815),
+            (0.202, 0.401, 0.617, 0.812),
+            (0.189, 0.389, 0.579, 0.78),
+            (0.153, 0.337, 0.557, 0.771),
+            (0.256, 0.481, 0.673, 0.846),
+            (0.176, 0.342, 0.514, 0.704),
+        ],
+        "opt": [
+            (0.373, 0.59, 0.743, 0.878),
+            (0.169, 0.378, 0.589, 0.795),
+            (0.184, 0.363, 0.579, 0.789),
+            (0.128, 0.346, 0.556, 0.771),
+            (0.159, 0.349, 0.563, 0.779),
+            (0.22, 0.434, 0.633, 0.824),
+            (0.204, 0.398, 0.591, 0.779),
+        ],
+    },
+    SESSION_END_US_STD: {
+        "fut": [
+            (0.334, 0.559, 0.73, 0.866),
+            (0.169, 0.436, 0.637, 0.808),
+            (0.204, 0.387, 0.613, 0.824),
+            (0.198, 0.421, 0.616, 0.793),
+            (0.129, 0.295, 0.473, 0.697),
+            (0.223, 0.454, 0.666, 0.838),
+            (0.21, 0.422, 0.62, 0.794),
+        ],
+        "opt": [
+            (0.372, 0.596, 0.752, 0.878),
+            (0.161, 0.424, 0.639, 0.822),
+            (0.182, 0.356, 0.569, 0.786),
+            (0.137, 0.359, 0.588, 0.784),
+            (0.136, 0.3, 0.481, 0.721),
+            (0.218, 0.441, 0.644, 0.822),
+            (0.251, 0.48, 0.674, 0.843),
+        ],
+    },
+}
 
-def _bucket_progress(i, x):
-    """Share of bucket i's volume traded by fraction x (0-1) of its span."""
-    return x ** OPEN_BUCKET_ALPHA if i == 0 else x
+
+def bucket_shape(trading_date=None, leg=None):
+    """Knots per bucket for trading_date's season: leg "fut" or "opt", or the
+    mean of the two (None), or None when the season has no table."""
+    close = session_end(trading_date)
+    table = BUCKET_SHAPE.get(close) or BUCKET_SHAPE.get(
+        SESSION_END_US_STD if close > SESSION_END_US_DST else SESSION_END_US_DST)
+    if not table:
+        return None
+    if leg in table:
+        return table[leg]
+    return [tuple((a + b) / 2 for a, b in zip(f, o)) for f, o in zip(table["fut"], table["opt"])]
+
+
+def _bucket_progress(i, x, shape=None):
+    """Share of bucket i's volume traded by fraction x (0-1) of its span:
+    through the bucket's knots (shape[i]), with the opening bucket's first
+    segment bent by OPEN_BUCKET_ALPHA; without a shape, the old rule (x **
+    OPEN_BUCKET_ALPHA for the opening bucket, linear for the rest)."""
+    if shape is None:
+        return x ** OPEN_BUCKET_ALPHA if i == 0 else x
+    xs = (0.0,) + tuple(BUCKET_SHAPE_KNOTS) + (1.0,)
+    ys = (0.0,) + tuple(shape[i]) + (1.0,)
+    if i == 0 and x < xs[1]:
+        return ys[1] * (x / xs[1]) ** OPEN_BUCKET_ALPHA
+    for j in range(1, len(xs)):
+        if x <= xs[j]:
+            return ys[j - 1] + (ys[j] - ys[j - 1]) * (x - xs[j - 1]) / (xs[j] - xs[j - 1])
+    return 1.0
 
 
 def get_intraday_weight(elapsed_minutes: int, trading_date=None) -> float:
     """Return cumulative volume fraction completed at elapsed_minutes into session."""
     e = min(elapsed_minutes, session_total(trading_date))
+    shape = bucket_shape(trading_date)
     cumulative = 0.0
     for i, (start, end, share) in enumerate(intraday_buckets(trading_date)):
         s  = start - SESSION_START
@@ -362,20 +452,22 @@ def get_intraday_weight(elapsed_minutes: int, trading_date=None) -> float:
         if e >= en:
             cumulative += share
         elif e > s:
-            cumulative += share * _bucket_progress(i, (e - s) / (en - s))
+            cumulative += share * _bucket_progress(i, (e - s) / (en - s), shape)
         else:
             break
     return min(cumulative, 1.0)
 
 
 def get_intraday_weight_dynamic(elapsed_minutes: int, bucket_weights: list = None,
-                                trading_date=None) -> float:
+                                trading_date=None, leg=None) -> float:
     """Return cumulative volume fraction using custom bucket weights.
     If bucket_weights is None, falls back to the static intraday_buckets().
-    bucket_weights should be a list of 7 floats summing to ~1.0."""
+    bucket_weights should be a list of 7 floats summing to ~1.0; leg ("fut",
+    "opt" or None for both) picks the within-bucket shape (BUCKET_SHAPE)."""
     if bucket_weights is None:
         return get_intraday_weight(elapsed_minutes, trading_date)
     e = min(elapsed_minutes, session_total(trading_date))
+    shape = bucket_shape(trading_date, leg)
     cumulative = 0.0
     for i, (start, end, _) in enumerate(intraday_buckets(trading_date)):
         w = bucket_weights[i] if i < len(bucket_weights) else 0
@@ -384,7 +476,7 @@ def get_intraday_weight_dynamic(elapsed_minutes: int, bucket_weights: list = Non
         if e >= en:
             cumulative += w
         elif e > s:
-            cumulative += w * _bucket_progress(i, (e - s) / (en - s))
+            cumulative += w * _bucket_progress(i, (e - s) / (en - s), shape)
         else:
             break
     return min(cumulative, 1.0)
@@ -878,8 +970,8 @@ def project_full_day(realized_fut, realized_opt, elapsed_min, day_type="LOW",
         fut_wts = us_holiday_curve(fut_wts, trading_date)
         opt_wts = us_holiday_curve(opt_wts, trading_date)
 
-    fut_hist_wt = get_intraday_weight_dynamic(elapsed_min, fut_wts, trading_date)
-    opt_hist_wt = get_intraday_weight_dynamic(elapsed_min, opt_wts, trading_date)
+    fut_hist_wt = get_intraday_weight_dynamic(elapsed_min, fut_wts, trading_date, leg="fut")
+    opt_hist_wt = get_intraday_weight_dynamic(elapsed_min, opt_wts, trading_date, leg="opt")
 
     mult_fut = _multiplier_from_curve(time_pct, fut_hist_wt, day_type)
     mult_opt = _multiplier_from_curve(time_pct, opt_hist_wt, day_type)

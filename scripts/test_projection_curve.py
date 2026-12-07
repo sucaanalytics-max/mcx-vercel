@@ -79,8 +79,10 @@ try:
 
     # project_full_day on a winter day follows the transferred curve exactly
     pf, po, _ = m.project_full_day(400.0, 100.0, 448, "LOW", trading_date="2026-11-18")
-    share = m.get_intraday_weight_dynamic(448, want, "2026-11-18")
-    check("winter projection = realized / transferred share", close(pf, 400.0 / share, 1e-6) and close(po, 100.0 / share, 1e-6))
+    share_f = m.get_intraday_weight_dynamic(448, want, "2026-11-18", leg="fut")
+    share_o = m.get_intraday_weight_dynamic(448, want, "2026-11-18", leg="opt")
+    check("winter projection = realized / transferred share (each leg its own shape)",
+          close(pf, 400.0 / share_f, 1e-6) and close(po, 100.0 / share_o, 1e-6))
 
     print("\n[4] drift check compares like with like")
     # A day that follows the curve exactly: no alerts (the old full-day
@@ -96,23 +98,58 @@ finally:
     for c in (m._adaptive_cache, m._adaptive_split_cache):
         c.clear()
 
-print("\n[5] the opening bucket is front-loaded")
-static = [w for *_, w in m.intraday_buckets("2026-10-15")]
+print("\n[5] the shape inside each bucket (BUCKET_SHAPE; the open's first minutes bent by OPEN_BUCKET_ALPHA)")
+d = "2026-10-15"
+static = [w for *_, w in m.intraday_buckets(d)]
 first = static[0]
-for e in (10, 25, 45, 70):
-    got = m.get_intraday_weight_dynamic(e, static, "2026-10-15")
-    check(f"{e} min: share = w0 * (e/90) ** alpha",
-          close(got, first * (e / 90) ** m.OPEN_BUCKET_ALPHA), f"{got:.5f}")
-    check(f"{e} min: static curve agrees", close(m.get_intraday_weight(e, "2026-10-15"), got))
-check("10 min share is over twice the linear one",
-      m.get_intraday_weight(10, "2026-10-15") > 2 * first * 10 / 90)
-check("continuous at the end of the bucket",
-      close(m.get_intraday_weight(90, "2026-10-15"), first)
-      and close(m.get_intraday_weight(89.999, "2026-10-15"), first, 1e-4))
-check("later buckets stay linear",
-      close(m.get_intraday_weight(150, "2026-10-15"), first + static[1] * 60 / 120))
-series = [m.get_intraday_weight(e, "2026-11-18") for e in range(0, 896)]
-check("curve stays monotonic", all(a <= b + 1e-12 for a, b in zip(series, series[1:])))
+shape = m.bucket_shape(d)                          # summer, futures and options averaged
+x1, k1 = m.BUCKET_SHAPE_KNOTS[0], shape[0][0]
+for e in (10, 15):
+    got = m.get_intraday_weight_dynamic(e, static, d)
+    check(f"{e} min (before the first knot): share = w0 * k1 * (x / x1) ** alpha",
+          close(got, first * k1 * ((e / 90) / x1) ** m.OPEN_BUCKET_ALPHA), f"{got:.5f}")
+    check(f"{e} min: static curve agrees", close(m.get_intraday_weight(e, d), got))
+check("10 min share is over twice the linear one", m.get_intraday_weight(10, d) > 2 * first * 10 / 90)
+check("continuous at the open's first knot (18 min)",
+      close(m.get_intraday_weight(18, d), first * k1) and close(m.get_intraday_weight(17.999, d), first * k1, 1e-4))
+cum = 0.0
+ok = True
+for i, (st_, en_, w) in enumerate(m.intraday_buckets(d)):
+    for x, k in zip(m.BUCKET_SHAPE_KNOTS, shape[i]):
+        e = st_ - m.SESSION_START + x * (en_ - st_)
+        ok &= close(m.get_intraday_weight(e, d), cum + w * k)
+    cum += w
+check("every bucket passes through its knots", ok)
+check("between knots it is linear (150 min: 10:30-12:30 at x = 0.5)",
+      close(m.get_intraday_weight(150, d), first + static[1] * (shape[1][1] + shape[1][2]) / 2))
+check("continuous at the end of a bucket", close(m.get_intraday_weight(90, d), first)
+      and close(m.get_intraday_weight(89.999, d), first, 1e-4))
+prime = m.bucket_shape(d, "fut")[5]
+check("19:30-22:00 is front-loaded and 17:00-19:30 back-loaded (summer futures)",
+      prime[1] > 0.4 + 0.05 and m.bucket_shape(d, "fut")[4][2] < 0.6)
+check("winter's 17:00-19:30 is more back-loaded than summer's (US data at 19:00 IST)",
+      m.bucket_shape("2026-11-18", "fut")[4][2] < m.bucket_shape(d, "fut")[4][2])
+check("legs take their own shape",
+      m.get_intraday_weight_dynamic(700, static, d, leg="fut") != m.get_intraday_weight_dynamic(700, static, d, leg="opt"))
+for dd in ("2026-11-18", d):
+    for leg in ("fut", "opt", None):
+        series = [m.get_intraday_weight_dynamic(e, static, dd, leg=leg) for e in range(0, m.session_total(dd) + 1)]
+        check(f"monotonic and ends at 1 ({dd}, {leg or 'both'})",
+              all(a <= b + 1e-12 for a, b in zip(series, series[1:])) and close(series[-1], 1.0))
+saved = m.BUCKET_SHAPE
+try:
+    m.BUCKET_SHAPE = {}
+    check("no table for the season: the old rule (open x ** alpha, linear after)",
+          close(m.get_intraday_weight(10, d), first * (10 / 90) ** m.OPEN_BUCKET_ALPHA)
+          and close(m.get_intraday_weight(150, d), first + static[1] * 60 / 120))
+finally:
+    m.BUCKET_SHAPE = saved
+m.SESSION_END_OVERRIDES["2026-12-24"] = 1380            # a made-up 23:00 close
+try:
+    check("an override close takes the nearest season's table (23:00 -> summer's)",
+          m.bucket_shape("2026-12-24", "fut") == m.BUCKET_SHAPE[m.SESSION_END_US_DST]["fut"])
+finally:
+    del m.SESSION_END_OVERRIDES["2026-12-24"]
 
 print("\n[6] early projections shrink toward the trailing mean")
 check("no prior: curve unchanged", m._blend_with_prior(50.0, None, 0.01, 0.01, "LOW") == 50.0)
