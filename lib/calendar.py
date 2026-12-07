@@ -367,6 +367,15 @@ def is_full_session(d) -> bool:
             and d.strftime("%Y-%m-%d") not in MCX_SPECIAL_SESSIONS)
 
 
+def is_ordinary_session(d) -> bool:
+    """A full session whose volume says what a normal day looks like: not a
+    part day, a special session or a US market holiday (~0.70 of a day, with a
+    thin evening). The live projection's adaptive intraday curve and trailing
+    prior, the intraday-curve view and the quarter's run-rate learn from these
+    only; the others still count as revenue."""
+    return is_full_session(d) and not is_us_holiday_session(d)
+
+
 def session_clock(t, d=None):
     """(elapsed_min, traded_min, shape) at IST time t on trading date d
     (default: t's date). elapsed_min counts from 09:00, capped at the day's

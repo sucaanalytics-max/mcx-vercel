@@ -38,6 +38,8 @@ lib/            Shared code, imported by api/ and scripts/
   calendar.py     session hours, holidays, part-day / special sessions, US market
                   holidays (rule-based; the US_HOLIDAY day type), session_weight
                   (a remaining day's share of a full day, for the quarter),
+                  is_ordinary_session (the days the live curve, prior and the
+                  quarter's run-rate learn from),
                   calendar_status, now_ist, FY / quarter labels
   curl_session.py curl_cffi session with Chrome impersonation (local only)
   api_handler.py  JSONHandler: JSON + CORS + OPTIONS + no-cache-on-error

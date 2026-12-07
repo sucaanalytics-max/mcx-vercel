@@ -101,6 +101,7 @@ from lib.calendar import (  # noqa: E402,F401
     MCX_HOLIDAYS_2026, MCX_MORNING_CLOSE_2026, MCX_EVENING_CLOSE_2026,
     EVENING_SESSION_START, SESSION_FULL, SESSION_EVENING_ONLY, SESSION_MORNING_ONLY,
     SESSION_CLOSED, session_shape, PART_DAY_REVENUE_WEIGHT, session_weight, is_full_session,
+    is_ordinary_session,
     session_clock,
     traded_minutes, now_ist, is_trading_day, has_session, is_market_open,
     fy_label, fy_start, quarter_label, quarter_start, prev_quarter, yoy_quarter,
@@ -175,6 +176,14 @@ def bucket_labels(d=None):
 # session went from +30 / +34 / +34 / +15 / +8% to -7 / -4 / -4 / -2 / +2%
 # (MAE 13 / 9 / 4 / 3 / 3%); the other 180 days are unchanged. 7 Sep, the
 # one day not used for the evening factor, now runs low (-19 to -8% up to 70%).
+# US holidays are also left out of what the projection learns from, the
+# adaptive curve and the trailing prior (lib.calendar.is_ordinary_session).
+# Replayed on the 180 other days since March: mean error at 25 / 40 / 55% went
+# from -3.8 / -3.2 / -2.0% to -2.9 / -2.3 / -1.3%, MAE from 13.6 / 12.4 / 10.9%
+# to 13.7 / 12.6 / 11.1% (+0.1 to +0.25 points, ~1-2 se); the curve does
+# nearly all of both, the prior alone is neutral. The curve's last bucket
+# already runs heavy (median error +2% at 85%), which the thin US-holiday
+# evenings had partly offset.
 DAY_MULTIPLIER = {"HIGH": 1.15, "MEDIUM": 1.02, "EXPIRY": 1.00, "LOW": 1.00,
                   "US_HOLIDAY": US_HOLIDAY_REVENUE_WEIGHT}   # 0.70, lib.calendar
 US_HOLIDAY_EVENING_FACTOR = 0.55
@@ -519,7 +528,9 @@ def _adaptive_snapshots(start_date, today_str):
 
 
 def _compute_adaptive_weights(vol_fn=None, close_min=None):
-    """Generic adaptive bucket-weight EWMA over recent (full-session) days.
+    """Generic adaptive bucket-weight EWMA over recent ordinary sessions
+    (lib.calendar.is_ordinary_session: no part days, special sessions or US
+    market holidays, whose thin evening would flatten the curve).
 
     Returns list of 7 floats (sums to 1.0) or None if insufficient data.
     Caller can pass a vol_fn to compute Fut-only or Opt-only curves.
@@ -544,7 +555,7 @@ def _compute_adaptive_weights(vol_fn=None, close_min=None):
         by_date = defaultdict(list)
         for s in snapshots:
             if (s.get("elapsed_min") is not None and session_end(s["trading_date"]) == close_min
-                    and session_shape(s["trading_date"])["type"] == SESSION_FULL):
+                    and is_ordinary_session(s["trading_date"])):
                 by_date[s["trading_date"]].append(s)
 
         if vol_fn is None:
@@ -753,8 +764,10 @@ _eod_history_cache = {}
 
 
 def _eod_history():
-    """{trading_date: (fut_notl_cr, opt_prem_cr)} of final full-session rows,
-    one read of mcx_daily_revenue per ADAPTIVE_TTL."""
+    """{trading_date: (fut_notl_cr, opt_prem_cr)} of final rows of ordinary
+    sessions (is_ordinary_session: a US market holiday's ~0.70 day would pull
+    the prior down for the next PRIOR_DAYS sessions), one read of
+    mcx_daily_revenue per ADAPTIVE_TTL."""
     start = (now_ist() - timedelta(days=PRIOR_HISTORY_DAYS)).strftime("%Y-%m-%d")
     hit = _eod_history_cache.get(start)
     if hit and (_time.time() - hit["ts"]) < ADAPTIVE_TTL:
@@ -769,7 +782,7 @@ def _eod_history():
     for r in rows or []:
         f, o = safe_float(r.get("fut_notl_cr")), safe_float(r.get("opt_prem_cr"))
         if (r.get("source") in FINAL_ROW_SOURCES and f and o and f > 0 and o > 0
-                and session_shape(r["trading_date"])["type"] == SESSION_FULL):
+                and is_ordinary_session(r["trading_date"])):
             out[r["trading_date"]] = (f, o)
     _eod_history_cache.clear()
     _eod_history_cache[start] = {"rows": out, "ts": _time.time()}
@@ -777,7 +790,7 @@ def _eod_history():
 
 
 def eod_prior(trading_date=None):
-    """(fut_notl_cr, opt_prem_cr): mean of the last PRIOR_DAYS full sessions
+    """(fut_notl_cr, opt_prem_cr): mean of the last PRIOR_DAYS ordinary sessions
     before trading_date, or None (fewer than PRIOR_MIN_DAYS, or the read failed)."""
     d = (_as_date(trading_date) if trading_date is not None else now_ist().date()).isoformat()
     try:

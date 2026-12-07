@@ -412,8 +412,9 @@ def test_curves_skip_short_days():
 
     # The EWMA must weight the newest day most. daily_curves is newest-first;
     # the loop used to reverse it, so the oldest day got age 0.
+    # ordinary sessions: 26 Nov (Thanksgiving, a US market holiday) is left out
     days_full = [d for d in ((date(2026, 11, 17) + timedelta(days=i)).isoformat() for i in range(25))
-                 if cfg.session_shape(d)["type"] == cfg.SESSION_FULL][:10]
+                 if cfg.is_ordinary_session(d)][:10]
     newest = days_full[-1]
     def back_loaded(d):      # volume grows with the square of time: a heavy late bucket
         return [dict(s, fut_notl_cr=s["elapsed_min"] ** 2 / 895) for s in _uniform_day(d)]

@@ -209,6 +209,7 @@
     if (ra.incomplete_days_excluded > 0) why.push(`${pl(ra.incomplete_days_excluded, 'session', 'sessions')} stopped before the close`);
     if (ra.other_season_days_excluded > 0) why.push(`${pl(ra.other_season_days_excluded, 'day', 'days')} on the ${other} hours left out`);
     if (ra.part_days_excluded > 0) why.push(`${pl(ra.part_days_excluded, 'part-day session', 'part-day sessions')} left out`);
+    if (ra.us_holidays_excluded > 0) why.push(`${pl(ra.us_holidays_excluded, 'US market holiday', 'US market holidays')} left out`);
     return `Not enough days yet: the profile needs full sessions that ran to ${close ? `the ${close} close` : "the day's close"}, and none in this window did`
       + (why.length ? ` (${why.join('; ')}).` : '.');
   }

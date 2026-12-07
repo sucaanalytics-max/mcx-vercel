@@ -24,7 +24,7 @@ from datetime import date, datetime, timedelta
 from lib.mcx_config import (
     DILUTED_SHARES_CR, SESSION_START,
     is_trading_day, supabase_read, supabase_read_all, now_ist,
-    session_shape, session_weight, SESSION_CLOSED, is_full_session, is_us_holiday_session,
+    session_shape, session_weight, SESSION_CLOSED, is_ordinary_session,
     FINAL_ROW_SOURCES,
 )
 try:
@@ -106,11 +106,11 @@ _is_trading_day = is_trading_day     # lib.calendar (was a local copy)
 
 
 def _rate_day(trading_date):
-    """A session that sets the full-day run-rate: a full, ordinary session, not
-    a special session (Muhurat), a part day or a US market holiday. Those count
+    """A session that sets the full-day run-rate: an ordinary session, not a
+    special session (Muhurat), a part day or a US market holiday. Those count
     as revenue but would drag the rate for every remaining full session; the
     remaining ones are weighted instead (session_weight)."""
-    return is_full_session(trading_date) and not is_us_holiday_session(trading_date)
+    return is_ordinary_session(trading_date)
 
 
 def _classify_days(q_start, q_end, now, rows):

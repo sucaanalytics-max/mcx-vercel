@@ -3,7 +3,8 @@
 US market holidays (Dec 2026): the NYSE calendar in lib.calendar, the
 US_HOLIDAY day type, its live projection (reshaped curve + 0.70x prior) and
 the quarter projection (remaining US holidays at 0.70 of a day, completed
-ones out of the run-rate).
+ones out of the run-rate), and US holidays left out of what the live
+projection learns from (its adaptive curve and trailing prior).
 No network: the curve fitter, the prior and Supabase reads are stubbed.
 """
 import os, sys
@@ -152,6 +153,44 @@ try:
           (cq["revenue_projected_cr"], cq["revenue_actual_cr"], w))
 finally:
     q.supabase_read, q.supabase_read_all = orig_read, orig_read_all
+
+print("\n[6] the live curve and prior learn from ordinary sessions only")
+check("is_ordinary_session: Thanksgiving no, 25 Nov yes, 24 Nov (morning closed) no, 1 Jan (evening closed) no",
+      [cal.is_ordinary_session(d) for d in ("2026-11-26", "2026-11-25", "2026-11-24", "2026-01-01")]
+      == [False, True, False, False])
+
+
+def day_snaps(d, evening_rate=1.0):
+    """Cumulative snapshots every 15 min: 1 Cr a minute, the evening at evening_rate."""
+    total, ev = cal.session_total(d), cal.EVENING_SESSION_START - cal.SESSION_START
+    return [{"trading_date": d, "elapsed_min": e, "fut_notl_cr": min(e, ev) + evening_rate * max(0, e - ev),
+             "opt_prem_cr": 0.0} for e in list(range(15, total, 15)) + [total]]
+
+
+ordinary = [d for d in (datetime(2026, 11, 16).date().fromordinal(datetime(2026, 11, 16).toordinal() + i).isoformat()
+                        for i in range(16)) if cal.is_ordinary_session(d)]
+saved = m._adaptive_snapshots, m.now_ist, m.supabase_read_all
+try:
+    m.now_ist = lambda: datetime(2026, 12, 2, 10, 0)
+    close = m.session_end("2026-11-26")
+    base = sum((day_snaps(d) for d in ordinary), [])
+    m._adaptive_snapshots = lambda start, today: base + day_snaps("2026-11-26", evening_rate=0.3)
+    with_holiday = m._compute_adaptive_weights(close_min=close)
+    m._adaptive_snapshots = lambda start, today: base
+    without = m._compute_adaptive_weights(close_min=close)
+    check(f"the adaptive curve leaves Thanksgiving's thin evening out ({len(ordinary)} ordinary days)",
+          with_holiday is not None and with_holiday == without, (with_holiday, without))
+    rows = [{"trading_date": d, "fut_notl_cr": 100.0, "opt_prem_cr": 10.0, "source": "mcx_relay_eod"} for d in ordinary]
+    rows.append({"trading_date": "2026-11-26", "fut_notl_cr": 60.0, "opt_prem_cr": 6.0, "source": "mcx_relay_eod"})
+    m.supabase_read_all = lambda *a, **k: rows
+    m._eod_history_cache.clear()
+    check("the trailing prior leaves Thanksgiving out (100 / 10, not pulled down)",
+          m.eod_prior("2026-12-02") == (100.0, 10.0), m.eod_prior("2026-12-02"))
+finally:
+    m._adaptive_snapshots, m.now_ist, m.supabase_read_all = saved
+    m._eod_history_cache.clear()
+    for c in (m._adaptive_cache, m._adaptive_split_cache):
+        c.clear()
 
 print(f"\n{'ALL PASS' if not FAILED else f'{len(FAILED)} FAILED'}")
 sys.exit(1 if FAILED else 0)
