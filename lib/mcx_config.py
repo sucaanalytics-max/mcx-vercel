@@ -147,14 +147,32 @@ def bucket_labels(d=None):
     return [f"{fmt_ist_minutes(s)}–{fmt_ist_minutes(e)}" for s, e, _ in intraday_buckets(d)]
 
 # ─── DAY-TYPE CLASSIFICATION (F-21: algorithmic + manual overrides) ──────────
-# Volume multipliers — calibrated by research/calibrate_day_types.py against 400
-# trading days (2024-10-01 → 2026-04-24), month-normalized to LOW baseline:
-#   LOW    n=371  mean 1.000 (baseline)
-#   MEDIUM n=14   mean 1.016 ± 0.089 (95% CI [0.93, 1.10] — not significant)
-#   HIGH   n=10   mean 1.206 ± 0.295 (95% CI [0.91, 1.50] — high variance)
-#   EXPIRY n=4    mean 1.012 ± 0.154 (sample too small, hold at LOW)
-# Adopted values trim toward observed point estimates while remaining conservative
-# given the wide CIs on small samples. Re-run calibrate_day_types.py periodically.
+# Volume multipliers. Each scales the trailing-mean prior and, fading to 1 at the
+# close, the curve projection (_multiplier_from_curve), so the right value is
+# the one that projects the day best, which need not be the day's level.
+# research/calibrate_day_types.py, re-run 7 Dec 2026 over 553 days
+# (Oct 2024 - Nov 2026), revenue / the month's LOW mean:
+#   LOW    n=463  1.000 (baseline)
+#   MEDIUM n=40   1.044 (95% CI 0.975-1.112)
+#   HIGH   n=26   1.108 (0.981-1.234); Jan-Jul 2026 1.15 (17 days), Aug-Nov 1.02 (9)
+#   EXPIRY n=9    0.906 (0.795-1.017); 7 of 9 below their LOW neighbours
+# Point-in-time replay of the live projection since Feb 2026, total-revenue MAE
+# at 10 / 25 / 40 / 55 / 70 / 85% of the session (every HIGH or EXPIRY day with
+# snapshots at that point):
+#   HIGH (22 days): 1.15 -> 1.11 gives 10.8 / 11.5 / 12.0 / 9.7 / 6.0 / 3.3 ->
+#     9.1 / 11.3 / 11.1 / 9.1 / 5.9 / 3.0, median error +8 / +1 / +3 / +2 / +1
+#     / +3% -> +5 / -2 / 0 / 0 / 0 / +2%; better in Aug-Dec at every point, in
+#     Feb-Jul at four of six. Applied to the prior only, 25-55% ran 4-8% low:
+#     an event day's extra volume comes later in the day, so the curve needs it
+#     too. 1.11 applied; re-run by mid-2027, as the effect is fading.
+#   EXPIRY (8 days): already 7-13% low at 25-55% with 1.00, because more of the
+#     day trades in the evening (crude futures expire at the close). 0.906 made
+#     it worse (MAE +0.3 to +1.5); 0.906 on the prior alone was neutral. Held at
+#     1.00: the lower day level and the later volume roughly cancel. An
+#     evening-heavy expiry curve (like us_holiday_curve, reversed) would be the
+#     fix once there are enough expiry days with snapshots to fit one.
+#   MEDIUM (31 days, not changed): 1.044 was worse than 1.02; 1.00 was a
+#     little better (MAE -0.1 to -0.2, about 1 se).
 #
 # US_HOLIDAY (Dec 2026): a full or evening-only MCX session on a day the NYSE is
 # shut (lib.calendar.us_market_holidays: MLK, Presidents', Memorial, Juneteenth,
@@ -181,16 +199,16 @@ def bucket_labels(d=None):
 # Replayed on the 180 other days since March: mean error at 25 / 40 / 55% went
 # from -3.8 / -3.2 / -2.0% to -2.9 / -2.3 / -1.3%, MAE from 13.6 / 12.4 / 10.9%
 # to 13.7 / 12.6 / 11.1% (+0.1 to +0.25 points, ~1-2 se); the curve does
-# nearly all of both, the prior alone is neutral. The curve's last bucket
-# already runs heavy (median error +2% at 85%), which the thin US-holiday
-# evenings had partly offset.
-DAY_MULTIPLIER = {"HIGH": 1.15, "MEDIUM": 1.02, "EXPIRY": 1.00, "LOW": 1.00,
+# nearly all of both, the prior alone is neutral. The late over-projection
+# (median +2% at 85%) came from the shape inside the 17:00-22:00 buckets, not
+# the last bucket; BUCKET_SHAPE fixes most of it.
+DAY_MULTIPLIER = {"HIGH": 1.11, "MEDIUM": 1.02, "EXPIRY": 1.00, "LOW": 1.00,
                   "US_HOLIDAY": US_HOLIDAY_REVENUE_WEIGHT}   # 0.70, lib.calendar
 US_HOLIDAY_EVENING_FACTOR = 0.55
 DAY_DESCRIPTION = {
-    "HIGH":   "High-event — major macro (RBI/FOMC/Budget/GDP). Observed +21% vs baseline (n=10), held conservatively at +15%.",
-    "MEDIUM": "Medium — CrudeOil T-1 · NatGas expiry · CPI · NFP. Observed +1.6% (n=14, not significant); +2% applied.",
-    "EXPIRY": "CrudeOil expiry day — observed neutral vs baseline (n=4); held at 1.0x.",
+    "HIGH":   "High-event — major macro (RBI/FOMC/Budget/GDP). Observed +11% vs baseline (n=26); 1.11x applied.",
+    "MEDIUM": "Medium — CrudeOil T-1 · NatGas expiry · CPI · NFP. Observed +4% (n=40, not significant); +2% applied.",
+    "EXPIRY": "CrudeOil expiry day — the day runs ~9% below baseline (n=9), but more of it trades in the evening, so the projection holds at 1.0x.",
     "LOW":    "No scheduled catalyst — baseline (n=371).",
     "US_HOLIDAY": "COMEX / NYMEX shut or closing early for a US market holiday, so the evening session runs thin. Observed -29% vs nearby days (n=15); 0.70x applied, evening buckets at 0.55x.",
 }

@@ -564,7 +564,7 @@ def test_part_day_projection():
     pf_hi, _, _ = cfg.project_full_day(1000, 100, 660, day_type="HIGH", trading_date="2026-11-10")
     tp = 180 / 415
     check("day-type prior fades with share gone",
-          abs(pf_hi - 1000 / tp * (1 + 0.15 * (1 - tp))) < 1e-6, f"{pf_hi:.2f}")
+          abs(pf_hi - 1000 / tp * (1 + 0.11 * (1 - tp))) < 1e-6, f"{pf_hi:.2f}")
 
     op = cfg.is_market_open
     check("11-10 12:00 market shut", not op(datetime(2026, 11, 10, 12, 0)))

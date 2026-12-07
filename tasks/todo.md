@@ -371,3 +371,17 @@ snapshots stop at 23:30), so it was checked in-sample only.
       few % low because of the skew. Centring the median costs accuracy. Revisit
       only if the target changes (e.g. median-unbiased rather than lowest MAE),
       or with an input that predicts a heavy-morning day before it happens.
+
+## Day-type multipliers (HIGH 1.15 -> 1.11, EXPIRY held) — 2026-12-07
+
+- [ ] Re-run `research/calibrate_day_types.py` by mid-2027. The HIGH effect is
+      fading: Jan-Jul 2026 HIGH days averaged 1.15x their month's LOW mean,
+      Aug-Nov 1.02x (9 days). Replay the projection on HIGH days before
+      changing it: the multiplier also scales the curve, so the day level is not
+      automatically the right value.
+- [ ] EXPIRY days project 7-13% low at 25-55% of the session (8 days with
+      snapshots since Feb 2026): more of an expiry day trades in the evening.
+      The day level is lower (0.906, n=9), and the two roughly cancel at 1.00;
+      0.906 made the projection worse. The fix is an evening-heavy expiry curve
+      (like `us_holiday_curve`, the other way) once ~15 expiry days have full
+      snapshots (about mid-2027).
