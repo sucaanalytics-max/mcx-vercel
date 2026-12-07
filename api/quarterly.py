@@ -23,9 +23,8 @@ from datetime import date, datetime, timedelta
 
 from lib.mcx_config import (
     DILUTED_SHARES_CR, SESSION_START,
-    is_trading_day, MCX_SPECIAL_SESSIONS, supabase_read, supabase_read_all, now_ist,
-    session_shape, session_weight, SESSION_FULL, SESSION_CLOSED,
-    
+    is_trading_day, supabase_read, supabase_read_all, now_ist,
+    session_shape, session_weight, SESSION_CLOSED, is_full_session, is_us_holiday_session,
     FINAL_ROW_SOURCES,
 )
 try:
@@ -106,6 +105,14 @@ BACKTEST_QUARTERS = 5
 _is_trading_day = is_trading_day     # lib.calendar (was a local copy)
 
 
+def _rate_day(trading_date):
+    """A session that sets the full-day run-rate: a full, ordinary session, not
+    a special session (Muhurat), a part day or a US market holiday. Those count
+    as revenue but would drag the rate for every remaining full session; the
+    remaining ones are weighted instead (session_weight)."""
+    return is_full_session(trading_date) and not is_us_holiday_session(trading_date)
+
+
 def _classify_days(q_start, q_end, now, rows):
     """Split the quarter's sessions into completed rows and remaining days.
 
@@ -117,8 +124,9 @@ def _classify_days(q_start, q_end, now, rows):
     session) counts as completed. So elapsed + remaining always equals the total.
 
     Returns (completed_rows, remaining, missing_dates, today_status,
-    remaining_weight): remaining_weight counts each remaining part-day session
-    at its expected share of a full day's revenue (session_weight).
+    remaining_weight): remaining_weight counts each remaining part-day or
+    US-holiday session at its expected share of a full day's revenue
+    (session_weight).
     """
     today = now.date()
     now_min = now.hour * 60 + now.minute
@@ -317,12 +325,12 @@ def generate_quarterly(today=None, now=None):
     total_trading = elapsed_trading + remaining_trading
 
     actual_rev = round(sum(r["total_rev_cr"] for r in daily_rows), 2)
-    # Special sessions (a ~1-hour Muhurat) and part-day sessions count as
-    # revenue but would drag the run-rate for every remaining full session, so
-    # the averages are full-day rates; remaining part days are weighted instead
-    # (remaining_weight, PART_DAY_REVENUE_WEIGHT).
-    rate_rows = [r for r in daily_rows if r["trading_date"] not in MCX_SPECIAL_SESSIONS
-                 and session_shape(r["trading_date"])["type"] == SESSION_FULL]
+    # Special sessions (a ~1-hour Muhurat), part-day sessions and US market
+    # holidays (~0.70 of a day) count as revenue but would drag the run-rate
+    # for every remaining full session, so the averages are full-day rates;
+    # remaining part days and US holidays are weighted instead (remaining_weight:
+    # PART_DAY_REVENUE_WEIGHT, US_HOLIDAY_REVENUE_WEIGHT).
+    rate_rows = [r for r in daily_rows if _rate_day(r["trading_date"])]
     rate_rev = round(sum(r["total_rev_cr"] for r in rate_rows), 2)
     daily_avg = round(rate_rev / len(rate_rows), 2) if rate_rows else 0
 
@@ -338,7 +346,7 @@ def generate_quarterly(today=None, now=None):
                 f"&order=trading_date.desc&limit=10"
             )
             last_10 = [r for r in prior if r.get("total_rev_cr") and r["total_rev_cr"] > 0
-                       and session_shape(r["trading_date"])["type"] == SESSION_FULL]
+                       and _rate_day(r["trading_date"])]
         except Exception as e:
             errors.append(f"supabase fetch (prior quarter): {e}")
     ma10 = round(sum(r["total_rev_cr"] for r in last_10) / len(last_10), 2) if last_10 else daily_avg

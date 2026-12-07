@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """
 US market holidays (Dec 2026): the NYSE calendar in lib.calendar, the
-US_HOLIDAY day type, and its projection (reshaped curve + 0.70x prior).
-No network: the curve fitter and the prior are stubbed.
+US_HOLIDAY day type, its live projection (reshaped curve + 0.70x prior) and
+the quarter projection (remaining US holidays at 0.70 of a day, completed
+ones out of the run-rate).
+No network: the curve fitter, the prior and Supabase reads are stubbed.
 """
 import os, sys
 from datetime import datetime
@@ -87,6 +89,69 @@ finally:
     m._compute_adaptive_weights, m.eod_prior = orig_fit, orig_prior
     for c in (m._adaptive_cache, m._adaptive_split_cache):
         c.clear()
+
+print("\n[5] quarter projection")
+from lib import calendar as cal   # noqa: E402
+import api.quarterly as q          # noqa: E402
+check("one weight: DAY_MULTIPLIER is US_HOLIDAY_REVENUE_WEIGHT",
+      m.DAY_MULTIPLIER["US_HOLIDAY"] == cal.US_HOLIDAY_REVENUE_WEIGHT == 0.70)
+check("session_weight: Thanksgiving 0.70, Black Friday 1.0, 1 Jan (evening closed) 0.15, Christmas 0",
+      [cal.session_weight(d) for d in ("2026-11-26", "2026-11-27", "2026-01-01", "2026-12-25")]
+      == [0.70, 1.0, 0.15, 0.0])
+cal.MCX_MORNING_CLOSE.add("2026-09-07")            # a made-up evening-only Labor Day
+try:
+    check("an evening-only US holiday takes both weights (0.80 x 0.70)",
+          cal.session_weight("2026-09-07") == 0.56 and m.get_day_type(datetime(2026, 9, 7)) == "US_HOLIDAY",
+          cal.session_weight("2026-09-07"))
+finally:
+    cal.MCX_MORNING_CLOSE.discard("2026-09-07")
+check("run-rate days: not Thanksgiving, not a part day, yes an ordinary day",
+      [q._rate_day(d) for d in ("2026-11-26", "2026-11-24", "2026-11-25")] == [False, False, True])
+
+
+def quarter(now, rows):
+    def fake_read(table, params, **kw):
+        if "trading_date=lt." in params:
+            return []
+        lo = params.split("trading_date=gte.")[1].split("&")[0]
+        hi = params.split("trading_date=lte.")[1].split("&")[0]
+        return sorted((r for r in rows if lo <= r["trading_date"] <= hi), key=lambda r: r["trading_date"])
+    q.supabase_read, q.supabase_read_all = fake_read, lambda *a, **k: []
+    return q.generate_quarterly(now=now)["current_quarter"]
+
+
+def q3_rows(through, holiday_rev):
+    """Q3 FY27 sessions to `through` at Rs 10 Cr, part days 8, Thanksgiving `holiday_rev`."""
+    out, d = [], datetime(2026, 10, 1).date()
+    while d.isoformat() <= through:
+        if cal.session_shape(d)["type"] != cal.SESSION_CLOSED:
+            iso = d.isoformat()
+            rev = holiday_rev if iso == "2026-11-26" else 10.0 if cal.session_weight(d) == 1.0 else 8.0
+            out.append({"trading_date": iso, "total_rev_cr": rev, "source": "mcx_relay_eod"})
+        d = d.fromordinal(d.toordinal() + 1)
+    return out
+
+
+orig_read, orig_read_all = q.supabase_read, q.supabase_read_all
+try:
+    rows = q3_rows("2026-11-27", 7.0)
+    cq = quarter(datetime(2026, 11, 30, 10, 0), rows)
+    check("a completed US holiday stays out of the averages (both 10.0, not 9.9x)",
+          cq["revenue_daily_avg_cr"] == 10.0 and cq["revenue_ma10_cr"] == 10.0,
+          (cq["revenue_daily_avg_cr"], cq["revenue_ma10_cr"]))
+    check("...but its revenue is counted", cq["revenue_actual_cr"] == round(sum(r["total_rev_cr"] for r in rows), 2),
+          cq["revenue_actual_cr"])
+    cq = quarter(datetime(2026, 11, 20, 10, 0), q3_rows("2026-11-19", 7.0))
+    _, _, _, _, w = q._classify_days(datetime(2026, 10, 1).date(), datetime(2026, 12, 31).date(),
+                                     datetime(2026, 11, 20, 10, 0), q3_rows("2026-11-19", 7.0))
+    rem = [d for d in (datetime(2026, 11, 20).date().fromordinal(datetime(2026, 11, 20).toordinal() + i)
+                       for i in range(42)) if cal.session_shape(d)["type"] != cal.SESSION_CLOSED]
+    want_w = sum(1.0 for d in rem) - 0.20 - 0.30      # 24 Nov at 0.80, 26 Nov at 0.70
+    check("a remaining US holiday counts 0.70 of a day", abs(w - want_w) < 1e-9, (w, want_w))
+    check("...in the projection", abs(cq["revenue_projected_cr"] - round(cq["revenue_actual_cr"] + 10.0 * w, 2)) < 0.011,
+          (cq["revenue_projected_cr"], cq["revenue_actual_cr"], w))
+finally:
+    q.supabase_read, q.supabase_read_all = orig_read, orig_read_all
 
 print(f"\n{'ALL PASS' if not FAILED else f'{len(FAILED)} FAILED'}")
 sys.exit(1 if FAILED else 0)

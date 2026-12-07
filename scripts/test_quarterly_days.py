@@ -82,11 +82,15 @@ BASE = upto("2026-09-28")
 # ── The reported case and the times of day around the end-of-day row ─────────
 check("29 Sep 09:10 live: today counted as remaining", run(datetime(2026, 9, 29, 9, 10), BASE),
       trading_days_elapsed=64, trading_days_remaining=2, trading_days_total=66, today_status="live",
-      today_in_remaining=True, revenue_projected_cr=747.74, pat_projected_cr=456.7)
+      today_in_remaining=True, revenue_projected_cr=747.80, pat_projected_cr=456.7)
 # 747.23 (was 746.33): the run-rate is a full-day rate, so the 14 Sep part-day
-# session (morning closed) is no longer in the last-10 average.
+# session (morning closed) is no longer in the last-10 average. Dec 2026: nor
+# are the quarter's US market holidays (3 Jul 5.15, 7 Sep 7.87 Cr), so the
+# quarter average is 11.40, not 11.25 / 11.35, not 11.19 (both projections
+# +0.06 / +0.10 Cr: 747.74 -> 747.80, 747.23 -> 747.33; the 10-day average,
+# 14.52 / 14.60, has neither in it).
 check("28 Sep 14:14 live (rows to 25 Sep)", run(datetime(2026, 9, 28, 14, 14), upto("2026-09-25")),
-      trading_days_elapsed=63, trading_days_remaining=3, revenue_projected_cr=747.23, pat_projected_cr=456.3)
+      trading_days_elapsed=63, trading_days_remaining=3, revenue_projected_cr=747.33, pat_projected_cr=456.3)
 check("before the open", run(datetime(2026, 9, 29, 8, 0), BASE),
       trading_days_elapsed=64, trading_days_remaining=2, today_status="pre_open")
 check("closed, end-of-day row not written yet", run(datetime(2026, 9, 29, 23, 35), BASE),
@@ -115,7 +119,8 @@ check("first day of Q3 uses the last 10 sessions of Q2", r,
 if any("placeholder" in e for e in r["errors"]):
     print("FAIL first day of Q3 fell back to the placeholder"); FAILED.append("q3 placeholder")
 r = run(datetime(2026, 10, 1, 10, 0), [])
-# 64 sessions, three of them morning-closed (20 Oct, 10 Nov, 24 Nov) at 0.80 of a day
+# 64 sessions, three of them morning-closed (20 Oct, 10 Nov, 24 Nov) at 0.80 of a
+# day and Thanksgiving (26 Nov, a US market holiday) at 0.70
 from lib.mcx_config import session_weight
 from datetime import date as _date, timedelta as _td
 _q3_weight = sum(session_weight(_date(2026, 10, 1) + _td(days=i)) for i in range(92))

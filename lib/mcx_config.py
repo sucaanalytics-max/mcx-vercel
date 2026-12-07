@@ -95,7 +95,7 @@ FINAL_ROW_SOURCES = {"mcx_relay_eod", "mcx_historical"}
 from lib.calendar import (  # noqa: E402,F401
     SESSION_START, SESSION_END_US_DST, SESSION_END_US_STD, SESSION_END_OVERRIDES,
     _as_date, _nth_sunday, us_on_standard_time, session_end, session_total, fmt_ist_minutes,
-    us_market_holidays, is_us_market_holiday,
+    us_market_holidays, is_us_market_holiday, is_us_holiday_session, US_HOLIDAY_REVENUE_WEIGHT,
     MCX_HOLIDAYS, MCX_MORNING_CLOSE, MCX_EVENING_CLOSE, MCX_SPECIAL_SESSIONS,
     MCX_CALENDAR_YEARS, CALENDAR_LEAD_DAYS, calendar_status,
     MCX_HOLIDAYS_2026, MCX_MORNING_CLOSE_2026, MCX_EVENING_CLOSE_2026,
@@ -160,9 +160,11 @@ def bucket_labels(d=None):
 # July 4, Labor Day, Thanksgiving). COMEX / NYMEX are shut or halt early, so the
 # evening is thin. On the 15 such days Oct 2024 - Nov 2026, revenue / the mean
 # of the ten full sessions either side: mean 0.71, median 0.63, range 0.49-1.19,
-# 14 of 15 below 1 (95% CI of the mean 0.60-0.82); 0.70 applied. It scales the
-# trailing-mean prior. The intraday curve carries the rest: on the three with
-# full relay snapshots (19 Jun, 3 Jul, 26 Nov 2026), against the day's fitted
+# 14 of 15 below 1 (95% CI of the mean 0.60-0.82); 0.70 applied
+# (US_HOLIDAY_REVENUE_WEIGHT, lib.calendar, which also weights the quarter's
+# remaining US holidays in api/quarterly.py). It scales the trailing-mean
+# prior. The intraday curve carries the rest: on the three with full relay
+# snapshots (19 Jun, 3 Jul, 26 Nov 2026), against the day's fitted
 # curve, the evening buckets traded at 0.56 / 0.54 / 0.45x the morning's pace
 # (futures and options alike; 0.42-0.63 a day and leg, mean 0.52), so
 # us_holiday_curve() takes US_HOLIDAY_EVENING_FACTOR (0.55, trimmed toward 1)
@@ -173,7 +175,8 @@ def bucket_labels(d=None):
 # session went from +30 / +34 / +34 / +15 / +8% to -7 / -4 / -4 / -2 / +2%
 # (MAE 13 / 9 / 4 / 3 / 3%); the other 180 days are unchanged. 7 Sep, the
 # one day not used for the evening factor, now runs low (-19 to -8% up to 70%).
-DAY_MULTIPLIER = {"HIGH": 1.15, "MEDIUM": 1.02, "EXPIRY": 1.00, "LOW": 1.00, "US_HOLIDAY": 0.70}
+DAY_MULTIPLIER = {"HIGH": 1.15, "MEDIUM": 1.02, "EXPIRY": 1.00, "LOW": 1.00,
+                  "US_HOLIDAY": US_HOLIDAY_REVENUE_WEIGHT}   # 0.70, lib.calendar
 US_HOLIDAY_EVENING_FACTOR = 0.55
 DAY_DESCRIPTION = {
     "HIGH":   "High-event — major macro (RBI/FOMC/Budget/GDP). Observed +21% vs baseline (n=10), held conservatively at +15%.",
@@ -308,7 +311,7 @@ def get_day_type(dt: datetime) -> str:
     date_str = dt.strftime("%Y-%m-%d")
     # A US holiday thins the evening whatever else is scheduled (19 Jun 2026
     # was also a CrudeOil expiry); a morning-only session has no evening.
-    if is_us_market_holiday(dt) and session_shape(dt)["type"] in (SESSION_FULL, SESSION_EVENING_ONLY):
+    if is_us_holiday_session(dt):
         return "US_HOLIDAY"
     if date_str in _HIGH_EVENTS:
         return "HIGH"

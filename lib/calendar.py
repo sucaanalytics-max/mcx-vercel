@@ -328,13 +328,34 @@ def session_shape(d=None) -> dict:
 # 0.14, n=1 (1 Jan 2026). Re-measure as more part days accumulate.
 PART_DAY_REVENUE_WEIGHT = {"evening_only": 0.80, "morning_only": 0.15}
 
+# Revenue of an MCX session on a US market holiday relative to a normal day:
+# mean 0.71 on the 15 such days Oct 2024 - Nov 2026 (median 0.63, range
+# 0.49-1.19, 95% CI 0.60-0.82; see the US MARKET HOLIDAYS note above). Both
+# the live projection's prior (DAY_MULTIPLIER["US_HOLIDAY"]) and the quarter's
+# remaining days use it. A part-day session on a US holiday takes both weights
+# (evening-only: 0.80 x 0.70); MCX has not had one yet.
+US_HOLIDAY_REVENUE_WEIGHT = 0.70
+
+
+def is_us_holiday_session(d) -> bool:
+    """True for an MCX session with an evening (full or evening-only) on a US
+    market holiday: the thin-evening day (day type US_HOLIDAY). A morning-only
+    session such as 1 January has no evening and is not one."""
+    return (is_us_market_holiday(d)
+            and session_shape(d)["type"] in (SESSION_FULL, SESSION_EVENING_ONLY))
+
 
 def session_weight(d) -> float:
-    """Expected revenue on date d as a share of a full session (0 when closed)."""
+    """Expected revenue on date d as a share of a full session (0 when closed):
+    part-day sessions at PART_DAY_REVENUE_WEIGHT, US-holiday sessions at
+    US_HOLIDAY_REVENUE_WEIGHT."""
     shape = session_shape(d)
     if shape["type"] == SESSION_CLOSED:
         return 0.0
-    return PART_DAY_REVENUE_WEIGHT.get(shape["type"], 1.0)
+    w = PART_DAY_REVENUE_WEIGHT.get(shape["type"], 1.0)
+    if is_us_holiday_session(d):
+        w = round(w * US_HOLIDAY_REVENUE_WEIGHT, 4)
+    return w
 
 
 def is_full_session(d) -> bool:
