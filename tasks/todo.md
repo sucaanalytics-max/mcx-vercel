@@ -346,8 +346,28 @@ snapshots stop at 23:30), so it was checked in-sample only.
 - [ ] Not done: the Today page's `doneBy` ("a typical day has done X% by now")
       still spreads each bucket evenly, as it did before (it never used
       OPEN_BUCKET_ALPHA either). Display only; the projection uses the shape.
-- [ ] Not done: options run 3-7% low on the curve alone all through 09:00-17:00
-      though their bucket shares are unbiased on average. Untested guess: a
-      day's morning options share is skewed (some days far above the mean), so
-      the mean share sits above the typical day's and a median- or log-mean
-      curve would centre it. The prior blend covers part of it today.
+- [x] Tested, not changed (2026-12-07): options run low in the daytime. On the
+      curve alone the 10:00-16:00 median is 1.5-6% low; in the full projection
+      (with the prior) it is about 3% low at 25-40% of the session. Replay from
+      Apr 2026 (145 days; Feb-Mar left out because their stored fut/opt split
+      doesn't match the relay's). Two causes:
+      - Skew, about half: a few days do far more early, so the share done by
+        10:30-12:30 has its median 3-5% below its mean. Futures have the same
+        skew (median 9% below the mean at 10:30), so it is not an options quirk.
+      - Drift, the rest: Apr-May (-6 to -16%) and Sep (-8%) ran low, Jun-Aug
+        ran high. The curve lags when options trading moves within the day.
+      What was tried, each against the current options curve (mean, half-life 10):
+      - Geometric mean of each day's cumulative share at the bucket ends:
+        median at 25/40% goes -3.0/-2.9% -> -1.3/-1.1%, but MAE does not
+        improve (-0.07/+0.02). It gets worse at 10% (+0.33 +/- 0.17) and 70%
+        (+0.08 +/- 0.04); on total revenue +0.06 to +0.14.
+      - Weighted median (both legs): +1.1 MAE at 10%.
+      - Half-life 5 or 20: the median does not move; half-life 5 is worse at 70%.
+      Why centring can't help: the error is projection / actual - 1, and the
+      share that minimises its absolute value is the share-weighted median of the
+      days' shares. That sits at or slightly above the mean for both legs at every
+      bucket end (opt 10:30: 0.0547 vs mean 0.0531, median 0.0504). So the
+      mean curve is already near the MAE optimum, and a typical day comes out a
+      few % low because of the skew. Centring the median costs accuracy. Revisit
+      only if the target changes (e.g. median-unbiased rather than lowest MAE),
+      or with an input that predicts a heavy-morning day before it happens.
