@@ -9,7 +9,8 @@ Follows the Tusk sheet "Based on latest trend - FY2028" (user, 29 Sep 2026):
 - Discounted 18% to FY27, then a further 9% to today. The page can switch the second step
   to pro-rata: 18% x the days left to 31 Mar 2027 / 365.
 - The regression of price on the 45-day ADR and the broker targets are reported as
-  cross-checks; they are not blended into the house view.
+  cross-checks; they are not blended into the house view. The regression gives bear / base /
+  bull (the line at today's ADR, -+1 SD of its percent miss) and a 95% band.
 
 Revenue per day uses the calendar count of 260 FY28 sessions (the user's decision; the sheet
 shows 258). Every constant below is a house input, editable on the page, not a measured figure.
@@ -69,17 +70,21 @@ def fit_regression(pairs):
     # The band is in percent: the typical miss of ln(price / line), so it widens with the price
     # (MCX's rupee misses grow with the price; a fixed rupee band held 98%+ of cheap days and
     # far fewer expensive ones). Taken about zero, so the band stays centred on the line.
-    s_log = math.sqrt(sum(math.log(y / f) ** 2 for y, f in zip(ys, fitted)) / (n - 2))
+    log_miss = [math.log(y / f) for y, f in zip(ys, fitted)]
+    s_log = math.sqrt(sum(m * m for m in log_miss) / (n - 2))
     ss_tot = sum((y - my) ** 2 for y in ys)
     return {"a": a, "b": b, "s": s, "s_log": s_log, "n": n, "mean_x": mx, "sxx": sxx,
-            "r_squared": 1 - sum(r * r for r in resid) / ss_tot if ss_tot else None}
+            "r_squared": 1 - sum(r * r for r in resid) / ss_tot if ss_tot else None,
+            # share of the fitted days whose price sat within one log SD of the line
+            "within_1sd_pct": 100 * sum(abs(m) <= s_log for m in log_miss) / n}
 
 
-def predict(fit, x):
-    """Fitted price at ADR x and its 95% prediction band (low, high): the line times
-    exp(+-1.96 x the log SD x the usual prediction-interval widening away from the data's centre)."""
+def predict(fit, x, z=1.96):
+    """Fitted price at ADR x and its prediction band (low, high) at z SDs: the line times
+    exp(+-z x the log SD x the usual prediction-interval widening away from the data's centre).
+    z = 1.96 is the 95% band; z = 1 gives the bear / bull cases."""
     y = fit["a"] + fit["b"] * x
-    k = math.exp(1.96 * fit["s_log"] * math.sqrt(1 + 1 / fit["n"] + (x - fit["mean_x"]) ** 2 / fit["sxx"]))
+    k = math.exp(z * fit["s_log"] * math.sqrt(1 + 1 / fit["n"] + (x - fit["mean_x"]) ** 2 / fit["sxx"]))
     return y, y / k, y * k
 
 
@@ -128,7 +133,9 @@ def house_view(adr, price, val_date, shares, reg_pairs):
     reg = None
     if fit:
         y, lo, hi = predict(fit, adr)
-        reg = {"value": y, "low": lo, "high": hi, "sd_pct": fit["s_log"] * 100, "a": fit["a"], "b": fit["b"],
+        _, bear, bull = predict(fit, adr, 1.0)
+        reg = {"value": y, "low": lo, "high": hi, "bear": bear, "base": y, "bull": bull,
+               "sd_pct": fit["s_log"] * 100, "within_1sd_pct": fit["within_1sd_pct"], "a": fit["a"], "b": fit["b"],
                "n": fit["n"], "r_squared": fit["r_squared"], "since": REGRESSION_START.isoformat()}
 
     analysts = []

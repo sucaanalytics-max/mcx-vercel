@@ -129,6 +129,16 @@
     return { eps: last.reduce((a, q) => a + q.pat_cr, 0) / shares, from: last[0].quarter, to: last[3].quarter };
   }
 
+  // The regression cross-check as bear / base / bull (/api/valuation's house.regression): the line at
+  // today's 45-day ADR, and one SD of its percent miss below and above it. Each case's distance from the
+  // line and from the price, in %. null when the payload has no regression or predates the cases.
+  function regressionCases(reg, price) {
+    if (!reg || !['bear', 'base', 'bull'].every(k => typeof reg[k] === 'number' && reg[k] > 0)) return null;
+    return ['bear', 'base', 'bull'].map(k => ({
+      k, value: reg[k], fromLine: (reg[k] / reg.base - 1) * 100, vsPrice: price > 0 ? (reg[k] / price - 1) * 100 : null,
+    }));
+  }
+
   // ── Scenarios (moved from legacy.js, same arithmetic) ────────────────────
   // One year at a revenue per day: revenue − costs = EBITDA, + other income = PBT, − tax = PAT,
   // ÷ shares = EPS, × P/E = price. a: { days, opex, other, tax (%), shares }
@@ -156,7 +166,7 @@
     return { tot, pat, eps, px, upside: cmp > 0 ? (px / cmp - 1) * 100 : null, target: px / (1 + disc / 100) };
   }
 
-  MCX.valueModel = { yearModel, impliedBy, trendRow, caseRow, quarterLede, adjusted, missStory, words, ddSignal, houseCalc, breakevenAdr, houseState, HOUSE_STATE, revenuePricedIn, fvLede, ttm };
+  MCX.valueModel = { yearModel, impliedBy, trendRow, caseRow, quarterLede, adjusted, missStory, words, ddSignal, houseCalc, breakevenAdr, houseState, HOUSE_STATE, revenuePricedIn, fvLede, ttm, regressionCases };
   if (window.MCX_TEST) return;
 
   // ════════════════════════════════════════════════════════════════════════
@@ -373,10 +383,11 @@
     return snap && snap.latest_price ? { price: snap.latest_price, change: null, label: `close ${fmt.dayMonth(snap.latest_price_date)}` } : null;
   }
 
-  // Every method on one scale: bars are ranges, ticks are central values, the dashed line is the price
+  // Every method on one scale: bars are ranges, ticks are central values, the dashed line is the price.
+  // A bar row may carry an outer range (wlo / whi), drawn as whiskers beyond the bar.
   function footballSvg(w, rows, price) {
     const compact = w < 640;
-    const vals = rows.flatMap(r => (r.group ? [] : [r.lo, r.hi, r.mark].filter(v => v !== null && v !== undefined))).concat(price);
+    const vals = rows.flatMap(r => (r.group ? [] : [r.lo, r.hi, r.mark, r.wlo, r.whi].filter(v => v !== null && v !== undefined))).concat(price);
     const step = 400, lo = Math.floor(Math.min(...vals) * 0.95 / step) * step, hi = Math.ceil(Math.max(...vals) * 1.03 / step) * step;
     const labW = compact ? 0 : 280, valW = compact ? 0 : 190;
     const X = v => labW + (w - labW - valW) * (v - lo) / (hi - lo);
@@ -391,6 +402,10 @@
         body.push(`<line x1="${X(r.lo).toFixed(1)}" x2="${X(r.hi).toFixed(1)}" y1="${cy}" y2="${cy}" class="c-whisker"/>`
           + [r.lo, r.hi].map(v => `<line x1="${X(v).toFixed(1)}" x2="${X(v).toFixed(1)}" y1="${cy - 6}" y2="${cy + 6}" class="c-whisker"/>`).join(''));
       } else {
+        if (r.wlo !== undefined && r.whi !== undefined) {
+          body.push(`<line x1="${X(r.wlo).toFixed(1)}" x2="${X(r.whi).toFixed(1)}" y1="${cy}" y2="${cy}" class="c-whisker"/>`
+            + [r.wlo, r.whi].map(v => `<line x1="${X(v).toFixed(1)}" x2="${X(v).toFixed(1)}" y1="${cy - 6}" y2="${cy + 6}" class="c-whisker"/>`).join(''));
+        }
         body.push(`<rect x="${X(r.lo).toFixed(1)}" y="${(cy - hgt / 2).toFixed(1)}" width="${Math.max(X(r.hi) - X(r.lo), 3).toFixed(1)}" height="${hgt}" rx="3" class="${r.kind === 'blend' ? 'c-ff-blend' : r.kind === 'dd' ? 'c-ff-dd' : 'c-ff-leg'}"><title>${esc(r.name)}: ${rs(r.lo)} – ${rs(r.hi)}</title></rect>`);
       }
       if (r.mark !== null && r.mark !== undefined) body.push(`<rect x="${(X(r.mark) - 2).toFixed(1)}" y="${cy - 11}" width="4" height="22" rx="1" class="c-dot"/>`);
@@ -531,6 +546,28 @@
     renderBand();
   }
 
+  // The regression cross-check as bear / base / bull (rc: regressionCases), with its 95% band in the basis
+  function renderRegression(reg, rc, adr, price) {
+    const box = $('fvReg'), basis = $('fvRegBasis');
+    if (!reg || !rc) {
+      box.innerHTML = `<p class="muted">${!reg ? 'No regression today: it needs at least 20 sessions and a line above zero.' : 'Bear, base and bull appear with the next valuation refresh.'}</p>`;
+      basis.innerHTML = '';
+      return;
+    }
+    const three = f => rc.map(f), same = x => three(() => x);
+    box.innerHTML = table(['<span class="sr-only">Line</span>', 'Bear', 'Base', 'Bull'], [
+      ['Revenue per day<small>45-day average</small>', ...same(`₹${num(adr, 2)} Cr`)],
+      [`On the line<small>price ≈ ${num(reg.a, 0)} + ${num(reg.b, 1)} × ADR</small>`, ...same(rs(reg.base))],
+      [`One SD of the miss<small>${num(reg.sd_pct, 1)}% in log terms</small>`, ...three(c => (c.k === 'base' ? '—' : pct(c.fromLine)))],
+      { cls: 'total', cells: ['Value today', ...three(c => rs(c.value))] },
+      ['Against the price', ...three(c => (c.vsPrice === null ? '—' : `<span class="${c.vsPrice >= 0 ? 'up' : 'down'}">${pct(c.vsPrice)}</span>`))],
+    ], 'house-sheet');
+    const within = typeof reg.within_1sd_pct === 'number' ? `: the price was that close to the line on ${num(reg.within_1sd_pct, 0)}% of the ${reg.n} sessions fitted` : '';
+    basis.innerHTML = INFO + `<span>Bear and bull sit one standard deviation of the line’s percent miss (${num(reg.sd_pct, 1)}%) below and above it${within}. `
+      + `The whiskers in the chart above are the 95% band, ₹${num(reg.low, 0)}–${num(reg.high, 0)}. The band is in percent because MCX’s rupee misses grow with the price. `
+      + 'A cross-check only: it is not part of the house view.</span>';
+  }
+
   // Everything that depends on the house inputs or the price
   function renderHouse() {
     const v = FV.data, h = v.house, snap = v.snapshot, c = snap.eps_chain, pb = v.pe_bands, fv = snap.fair_value;
@@ -552,6 +589,12 @@
       + stat('Revenue priced in', `₹${num(implied, 2)}<small>Cr/day</small>`, `at the data-driven multiple · 45-day average ₹${num(c.ma45_rev_cr, 2)} Cr`);
 
     const reg = h.regression, pvs = h.analysts.map(a => a.present_value);
+    const rc = regressionCases(reg, price);
+    const regRow = !reg ? null
+      : rc ? { name: 'Regression', sub: 'price on 45-day ADR · bar ±1 SD, whiskers 95%', lo: reg.bear, hi: reg.bull, mark: reg.base, wlo: reg.low, whi: reg.high, kind: 'leg',
+               value: `${rs(reg.base)} <tspan class="c-label2">(${num(reg.bear, 0)}–${num(reg.bull, 0)})</tspan>` }
+      : { name: 'Regression', sub: `price on 45-day ADR · 95% band ${pct((reg.low / reg.value - 1) * 100)} / ${pct((reg.high / reg.value - 1) * 100)}`, lo: reg.low, hi: reg.high, mark: reg.value, kind: 'whisker',
+          value: `${rs(reg.value)} <tspan class="c-label2">(${num(reg.low, 0)}–${num(reg.high, 0)})</tspan>` };
     const rows = [
       { group: 'Tusk house model' },
       { name: 'House view', sub: `${inp.pe.bear} / ${inp.pe.base} / ${inp.pe.bull}× FY28 EPS, discounted to today`, lo: t.bear, hi: t.bull, mark: t.base, kind: 'blend',
@@ -560,8 +603,7 @@
       { name: 'P/E band on run-rate EPS', sub: `${num(pb.bear_pe, 1)}–${num(pb.bull_pe, 1)}× · base ${num(pe, 1)}×`, lo: fv.bear, hi: fv.bull, mark: fv.base, kind: 'dd',
         value: `${rs(fv.base)} <tspan class="c-label2">(${num(fv.bear, 0)}–${num(fv.bull, 0)})</tspan>` },
       { group: 'Cross-checks, not in the house view' },
-      reg ? { name: 'Regression', sub: `price on 45-day ADR · 95% band ${pct((reg.low / reg.value - 1) * 100)} / ${pct((reg.high / reg.value - 1) * 100)}`, lo: reg.low, hi: reg.high, mark: reg.value, kind: 'whisker',
-        value: `${rs(reg.value)} <tspan class="c-label2">(${num(reg.low, 0)}–${num(reg.high, 0)})</tspan>` } : null,
+      regRow,
       { name: 'Analyst targets', sub: `${h.analysts.length} brokers, discounted at ${Math.round(h.assumptions.hurdle * 100)}%`, lo: Math.min(...pvs), hi: Math.max(...pvs), mark: h.analyst_leg, kind: 'leg',
         value: `${rs(h.analyst_leg)} <tspan class="c-label2">(${num(Math.min(...pvs), 0)}–${num(Math.max(...pvs), 0)})</tspan>` },
     ].filter(Boolean);
@@ -569,6 +611,7 @@
     box.innerHTML = footballSvg(Math.round(box.clientWidth) || 1000, rows, price);
     $('fvFootballBasis').innerHTML = INFO + `<span>The regression is refitted on ${reg ? reg.n : '—'} sessions since ${reg ? fmt.dayMonth(reg.since) + ' ' + reg.since.slice(0, 4) : '—'} (price ≈ ${reg ? num(reg.a, 0) : '—'} + ${reg ? num(reg.b, 1) : '—'} × ADR${reg && reg.r_squared ? `, R² ${num(reg.r_squared, 2)}` : ''}). `
       + `Analyst targets are from the Tusk workbook (reports of ${esc([...new Set(h.analysts.map(a => fmt.dayMonth(a.report_date).split(' ')[1]))].join(' and '))} 2026), each discounted from its 12-month target date.</span>`;
+    renderRegression(reg, rc, h.adr_cr, price);
 
     // The sheet
     const three = f => ['bear', 'base', 'bull'].map(f);

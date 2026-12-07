@@ -112,5 +112,16 @@ const cr = M.caseRow({ growth: 10, adr: 11.2, other: 336, margin: 60, pe: 48 }, 
 check('FY27 case with 10% growth, 48×, discounted 18%', [Math.round(cr.tot * 10) / 10, Math.round(cr.eps * 100) / 100, Math.round(cr.px), Math.round(cr.upside * 10) / 10, Math.round(cr.target)],
   [3489.9, 82.27, 3949, 22.2, 3347]);
 
+// Fair value: the regression cross-check as bear / base / bull (/api/valuation on 7 Dec 2026, rounded)
+const REG = { value: 3501, low: 2649, high: 4627, bear: 3036, base: 3501, bull: 4037, sd_pct: 14.17, n: 513 };
+const rcs = M.regressionCases(REG, 4112.3);
+const r1 = v => Math.round(v * 10) / 10;
+check('regression cases in order', rcs.map(c => [c.k, c.value]), [['bear', 3036], ['base', 3501], ['bull', 4037]]);
+check('regression cases: % from the line', rcs.map(c => r1(c.fromLine)), [-13.3, 0, 15.3]);
+check('regression cases: % against the price', rcs.map(c => r1(c.vsPrice)), [-26.2, -14.9, -1.8]);
+check('regression cases without a price: no comparison', M.regressionCases(REG, null).map(c => c.vsPrice), [null, null, null]);
+check('a payload from before the cases: null', M.regressionCases({ value: 3501, low: 2649, high: 4627 }, 4112.3), null);
+check('no regression: null', M.regressionCases(null, 4112.3), null);
+
 console.log(failed ? `\n${failed} FAILED` : '\nAll value model tests passed.');
 process.exit(failed ? 1 : 0);

@@ -205,6 +205,7 @@ html.dark .c-soft { opacity: 0.72; }
 .house-sheet td small { display: block; font-size: 11.5px; font-weight: 400; color: var(--mcx-text-3); }
 .house-sheet tr.sub td { font-weight: 600; }
 .house-sheet tr.total td { font-size: 15px; }
+.reg-cases { max-width: 880px; }          /* the regression's bear / base / bull: as wide as the Scenarios tables */
 
 /* ── Scenarios ──────────────────────────────────────────────────────────── */
 .sc-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; margin-bottom: 28px; }
