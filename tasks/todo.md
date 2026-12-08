@@ -321,6 +321,14 @@ pg_net (neither installed) and no Edge Function logs.
 - [ ] HUMAN: in the Vercel dashboard, check every team / account for a second
       project with `/api/cron` crons (likely linked to an old branch or fork,
       with the old `SUPABASE_ANON_KEY` env var); delete it or its crons.
+      (8 Dec: still firing on 7 Dec, POST mcx_model_signals 20:01:50 and
+      mcx_valuation 20:27:08 UTC, both 401 / 42501. It is not in the team the
+      Vercel connector reaches, "Jay Tusk's projects": all 12 of its projects
+      checked, none deploys this code or has crons in the 20:00 UTC hour; nor
+      gold-vercel, whose one cron is 18:45 UTC. GitHub shows no deployment
+      environment for this repo but our own Preview / Production. So it is in
+      another Vercel account, e.g. whoever first deployed mcx-vercel before
+      this team's project was created on 20 Feb 2026.)
 - [ ] Keep anon read-only on these tables: granting anon INSERT / UPDATE
       would let this deployment write again.
 - [ ] Unrelated caller seen 27 Nov 21:33 UTC: AWS, `Python-urllib/3.12`,
@@ -343,9 +351,14 @@ snapshots stop at 23:30), so it was checked in-sample only.
 - [ ] **Each spring / autumn (US clock change):** re-run for the season just
       ended; US events move an hour in IST, so 17:00-19:30 and 19:30-22:00
       change shape between seasons.
-- [ ] Not done: the Today page's `doneBy` ("a typical day has done X% by now")
-      still spreads each bucket evenly, as it did before (it never used
-      OPEN_BUCKET_ALPHA either). Display only; the projection uses the shape.
+- [x] Done 2026-12-08: the Today page's `doneBy` ("a typical day has done X%
+      by now") and the session profile's median-day line follow the shape.
+      `view=intraday_curve` sends `bucket_shape`: the futures and options knots
+      mixed by each leg's share of the bucket's turnover in the window
+      (futures 77-92%, Nov-Dec 2026), plus the opening bend. It used to spread
+      each bucket evenly; on the 30-day winter profile the figure moves by up
+      to +1.7 points at 09:15-09:45, -2.6 at 18:30 and +1.4 at 21:00, and not
+      at bucket edges. Display only.
 - [x] Tested, not changed (2026-12-07); changed 2026-12-08, see below:
       options run low in the daytime. On the
       curve alone the 10:00-16:00 median is 1.5-6% low; in the full projection

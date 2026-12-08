@@ -190,13 +190,35 @@
   }
 
   // Session profile: each bucket's share of a day's turnover on the median day, scaled so the
-  // buckets add to 100% (the raw medians need not), with the 10th–90th percentile days on the same scale
+  // buckets add to 100% (the raw medians need not), with the 10th–90th percentile days on the same scale.
+  // shape: how the bucket's turnover builds up inside it (bucketShape), null for evenly.
   function profileShares(d) {
     const b = d.static_model.buckets, pc = d.percentiles || {};
     const med = pc.p50 || d.rolling_average.buckets.map(x => x.weight);
     const tot = med.reduce((a, x) => a + x, 0) || 1;
     return b.map((x, i) => ({ label: x.label, start: x.start_min - 540, end: x.end_min - 540, share: med[i] / tot * 100,
-      p10: pc.p10 ? pc.p10[i] / tot * 100 : null, p90: pc.p90 ? pc.p90[i] / tot * 100 : null, fixed: x.weight * 100 }));
+      p10: pc.p10 ? pc.p10[i] / tot * 100 : null, p90: pc.p90 ? pc.p90[i] / tot * 100 : null, fixed: x.weight * 100,
+      shape: bucketShape(d.bucket_shape, i) }));
+  }
+  // Bucket i's within-bucket shape from the payload's bucket_shape (lib/intraday_curves._turnover_shape):
+  // knots xs → shares ys, the opening bucket's first segment bent by alpha. As the projection does
+  // (lib/mcx_config._bucket_progress): a season without a table keeps the bend and is linear elsewhere;
+  // a payload without bucket_shape spreads the bucket evenly.
+  function bucketShape(sh, i) {
+    if (!sh) return null;
+    const alpha = i === 0 ? sh.open_alpha : null;
+    if (sh.buckets && sh.buckets[i]) return { xs: [0, ...sh.knots, 1], ys: [0, ...sh.buckets[i], 1], alpha };
+    return alpha ? { xs: [0, 1], ys: [0, 1], alpha } : null;
+  }
+  // Share of a bucket's turnover done by fraction x (0–1) of its span
+  function bucketProgress(shape, x) {
+    if (!shape) return x;
+    const { xs, ys, alpha } = shape;
+    if (alpha && x < xs[1]) return ys[1] * Math.pow(x / xs[1], alpha);
+    for (let j = 1; j < xs.length; j++) {
+      if (x <= xs[j]) return ys[j - 1] + (ys[j] - ys[j - 1]) * (x - xs[j - 1]) / (xs[j] - xs[j - 1]);
+    }
+    return 1;
   }
   // The profile's text when no day qualifies (days_used 0), else null. Only full sessions that
   // reached the day's close count; 2-16 Nov 2026 stop at 23:30 (the relay ran old code).
@@ -213,22 +235,33 @@
     return `Not enough days yet: the profile needs full sessions that ran to ${close ? `the ${close} close` : "the day's close"}, and none in this window did`
       + (why.length ? ` (${why.join('; ')}).` : '.');
   }
-  // Share of the day's turnover done by minute m (after 09:00), linear within each bucket
+  // Share of the day's turnover done by minute m (after 09:00), following each bucket's shape
   function doneBy(buckets, m) {
     let acc = 0;
     for (const b of buckets) {
       if (m >= b.end) { acc += b.share; continue; }
-      if (m > b.start) acc += b.share * (m - b.start) / (b.end - b.start);
+      if (m > b.start) acc += b.share * bucketProgress(b.shape, (m - b.start) / (b.end - b.start));
       break;
     }
     return Math.min(acc, 100);
+  }
+  // Minutes to draw the cumulative line at: every bucket edge and knot, and a few more along the
+  // opening bend, so the line is the curve doneBy reads the "Now" figure from
+  function doneByPoints(buckets) {
+    const pts = [0];
+    for (const b of buckets) {
+      const s = b.shape, xs = s ? s.xs.slice(1) : [1];
+      const bend = s && s.alpha ? [0.1, 0.25, 0.5, 0.75].map(f => f * s.xs[1]) : [];
+      for (const x of bend.concat(xs)) pts.push(b.start + x * (b.end - b.start));
+    }
+    return pts;
   }
 
   // The days the headline compares: a special session (a ~1-hour Muhurat) keeps its chart
   // bar but is never "the last session" and never in the 45-day or rank comparisons.
   const typicalDays = daily => daily.filter(x => !x.special);
 
-  MCX.todayModel = { profileShares, profileEmptyNote, doneBy, sessionState, gridAt, likelyRange, finalBand, rangePct, bandWords, headlineLive, bookedNote, vsAvg, ladderTakeaway,
+  MCX.todayModel = { profileShares, profileEmptyNote, bucketShape, bucketProgress, doneBy, doneByPoints, sessionState, gridAt, likelyRange, finalBand, rangePct, bandWords, headlineLive, bookedNote, vsAvg, ladderTakeaway,
                      vsPrev45, rankText, takeaway, change, spread, niceTicks, rolling, typicalDays };
   if (window.MCX_TEST) return;
 
@@ -975,8 +1008,7 @@
     const box = $('tdProfCum'), w = Math.round(box.clientWidth) || 420, h = 190;
     const f = V.frame(w, h, 100, [40, 8, 10, 26]);
     const Xm = m => f.pl + f.iw * m / span;
-    const pts = [0].concat(bs.map(b => b.end));
-    const typical = pts.map(m => `${Xm(m).toFixed(1)},${f.y(doneBy(bs, m)).toFixed(1)}`).join('L');
+    const typical = doneByPoints(bs).map(m => `${Xm(m).toFixed(1)},${f.y(doneBy(bs, m)).toFixed(1)}`).join('L');
     let fixedAcc = 0;
     const fixed = [`${Xm(0).toFixed(1)},${f.y(0).toFixed(1)}`].concat(bs.map(b => { fixedAcc += b.fixed; return `${Xm(b.end).toFixed(1)},${f.y(Math.min(fixedAcc, 100)).toFixed(1)}`; })).join('L');
     const sv = [V.open(w, h, `Share of the day's turnover done by each time on the median day: ${bs.map(b => `${b.label.split('–')[1]} ${num(doneBy(bs, b.end), 0)}%`).join(', ')}`)];
@@ -992,7 +1024,8 @@
     box.innerHTML = sv.join('');
     $('tdProfLegend').innerHTML = '<span><i class="sw sw--line"></i>Median day</span><span><i class="sw sw--typical"></i>Fixed weights (the engine’s fallback)</span>';
     $('tdProfBasis').innerHTML = INFO + `<span>Turnover here is futures notional plus option premium from the 15-minute snapshots, not revenue: futures earn ₹210 and options ₹4,180 per crore, so the shares differ from revenue shares. `
-      + 'Medians, not averages, because a few days with a stale first snapshot inflate the opening bucket; the bars are scaled so the day adds to 100%. The grey band is the 10th to 90th percentile day; the tick is the fixed weight the projection falls back on.</span>';
+      + 'Medians, not averages, because a few days with a stale first snapshot inflate the opening bucket; the bars are scaled so the day adds to 100%. The grey band is the 10th to 90th percentile day; the tick is the fixed weight the projection falls back on. '
+      + 'Inside each stretch the median-day line, and the share done by now, follow the measured within-stretch shape the projection uses (the open is a burst, 17:00–19:30 builds late, 19:30–22:00 starts fast).</span>';
   }
   $('tdProfile').addEventListener('toggle', e => { if (e.target.open) { if (PF.data) renderProfile(); else loadProfile(); } });
   makeRangeToggle({ key: 'intraday', containerId: 'tdProfRange', ranges: ['30D', '60D', 'Q'], defaultRange: '30D', labelIds: ['tdProfRangeLabel'],

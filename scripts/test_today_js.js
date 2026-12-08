@@ -39,6 +39,47 @@ check('profile: payload without a rolling average is empty too',
   M.profileEmptyNote({}), "Not enough days yet: the profile needs full sessions that ran to the day's close, and none in this window did.");
 check('profile: one qualifying day is enough to draw', M.profileEmptyNote({ session_end: '23:55', rolling_average: { days_used: 1 } }), null);
 
+// "A typical day has done X% by now" follows each bucket's within-bucket shape, as the projection
+// does (lib/mcx_config._bucket_progress). Expected values from Python, winter futures table:
+//   _bucket_progress(0, 0.05) 0.155817, (0, 0.2) 0.334, (0, 0.5) 0.6445, (4, 0.3) 0.212, (5, 0.9) 0.919;
+//   with no table: (0, 0.3) 0.515723 (0.3 ** 0.55), (3, 0.3) 0.3.
+const r6 = v => Math.round(v * 1e6) / 1e6;
+const winterFut = [[0.334, 0.559, 0.73, 0.866], [0.169, 0.436, 0.637, 0.808], [0.204, 0.387, 0.613, 0.824],
+  [0.198, 0.421, 0.616, 0.793], [0.129, 0.295, 0.473, 0.697], [0.223, 0.454, 0.666, 0.838], [0.21, 0.422, 0.62, 0.794]];
+const shp = { knots: [0.2, 0.4, 0.6, 0.8], open_alpha: 0.55, buckets: winterFut, fut_share: [1, 1, 1, 1, 1, 1, 1] };
+const shAt = i => M.bucketShape(shp, i);
+check('shape: the opening bend before the first knot matches Python', r6(M.bucketProgress(shAt(0), 0.05)), 0.155817);
+check('shape: at a knot, the knot', r6(M.bucketProgress(shAt(0), 0.2)), 0.334);
+check('shape: between knots, linear (opening bucket)', r6(M.bucketProgress(shAt(0), 0.5)), 0.6445);
+check('shape: 17:00-19:30 is back-loaded', r6(M.bucketProgress(shAt(4), 0.3)), 0.212);
+check('shape: 19:30-22:00 is front-loaded', r6(M.bucketProgress(shAt(5), 0.9)), 0.919);
+check('shape: a bucket ends complete', M.bucketProgress(shAt(6), 1), 1);
+const noTable = { knots: [0.2, 0.4, 0.6, 0.8], open_alpha: 0.55, buckets: null, fut_share: null };
+check('shape: a season without a table keeps the opening bend', r6(M.bucketProgress(M.bucketShape(noTable, 0), 0.3)), 0.515723);
+check('shape: ... and is linear elsewhere', M.bucketShape(noTable, 3), null);
+check('shape: an older payload without bucket_shape spreads evenly', [M.bucketShape(undefined, 0), M.bucketProgress(null, 0.3)], [null, 0.3]);
+
+// A winter day with each bucket 1/7 of the median day (shares scaled to 100%)
+const edges = [0, 90, 210, 360, 480, 630, 780, 895];
+const profile = (sh) => ({
+  static_model: { buckets: edges.slice(0, 7).map((s, i) => ({ label: `b${i}`, weight: 1 / 7, start_min: 540 + s, end_min: 540 + edges[i + 1] })) },
+  percentiles: { p50: [1, 1, 1, 1, 1, 1, 1], p10: null, p90: null }, rolling_average: { days_used: 20 }, bucket_shape: sh });
+const bs = M.profileShares(profile(shp)), bsEven = M.profileShares(profile(undefined));
+check('profile: each bucket carries its shape', [bs[0].shape.alpha, bs[4].shape.ys, bs[5].shape.alpha],
+  [0.55, [0, 0.129, 0.295, 0.473, 0.697, 1], null]);
+check('doneBy: bucket ends are unchanged by the shape', [0, 90, 480, 895].map(m => r2(M.doneBy(bs, m))), [0, 14.29, 57.14, 100]);
+// 10:00 IST (60 min, 2/3 of the opening bucket): 0.73 + (0.866 - 0.73) * (2/3 - 0.6) / 0.2 = 0.7753 of it
+check('doneBy: 10:00 in the opening burst', r2(M.doneBy(bs, 60)), r2(100 / 7 * (0.73 + 0.136 * (2 / 3 - 0.6) / 0.2)));
+check('doneBy: 10:00, evenly (the old reading)', r2(M.doneBy(bsEven, 60)), r2(100 / 7 * 2 / 3));
+// 18:00 IST (540 min, 0.4 of 17:00-19:30): 4/7 done before it, plus 0.295 of the bucket
+check('doneBy: 18:00, back-loaded bucket below even', [r2(M.doneBy(bs, 540)), r2(M.doneBy(bsEven, 540))],
+  [r2(100 / 7 * 4.295), r2(100 / 7 * 4.4)]);
+check('doneBy: the whole day after the close', r2(M.doneBy(bs, 2000)), 100);
+const pts = M.doneByPoints(bs);
+check('doneByPoints: rising, from 09:00 to the close', [pts[0], pts[pts.length - 1], pts.every((m, i) => !i || m > pts[i - 1])], [0, 895, true]);
+check('doneByPoints: every knot of every bucket is drawn', [72, 186, 330, 872].map(m => pts.some(p => Math.abs(p - m) < 1e-9)), [true, true, true, true]);
+check('doneByPoints: an even bucket is drawn at its ends only', M.doneByPoints(bsEven), [0, 90, 210, 360, 480, 630, 780, 895]);
+
 // Session state
 const snap = (o) => Object.assign({ success: true, trading_date: '2026-09-29', session_closed: false }, o);
 check('no refresh yet is before the open', M.sessionState(undefined, '2026-09-29'), 'pre');
