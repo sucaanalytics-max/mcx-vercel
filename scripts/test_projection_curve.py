@@ -60,7 +60,7 @@ orig = m._compute_adaptive_weights
 calls = []
 
 
-def fake(vol_fn=None, close_min=None):
+def fake(vol_fn=None, close_min=None, average="mean"):
     calls.append(close_min)
     return list(summer) if close_min == m.SESSION_END_US_DST else None
 
@@ -206,7 +206,7 @@ try:
     # end to end: a 10-minute opening burst lands near the prior, not at 2x
     m.supabase_read_all = lambda *a, **k: rows
     m._eod_history_cache.clear()
-    m._compute_adaptive_weights = lambda vol_fn=None, close_min=None: None
+    m._compute_adaptive_weights = lambda vol_fn=None, close_min=None, average="mean": None
     for c in (m._adaptive_cache, m._adaptive_split_cache):
         c.clear()
     d = "2026-11-11"
@@ -221,6 +221,87 @@ finally:
     m._compute_adaptive_weights = orig
     m.eod_prior = lambda trading_date=None: None
     m._eod_history_cache.clear()
+    for c in (m._adaptive_cache, m._adaptive_split_cache):
+        c.clear()
+
+print("\n[7] the options curve: geometric mean of the days' cumulative shares")
+check("options averaged geometrically (OPTIONS_CURVE_AVERAGE)", m.OPTIONS_CURVE_AVERAGE == "geometric")
+
+
+def cum(w):
+    return [sum(w[:k + 1]) for k in range(7)]
+
+
+typical = [0.10, 0.15, 0.15, 0.15, 0.15, 0.15, 0.15]
+heavy = [0.30, 0.15, 0.10, 0.10, 0.10, 0.10, 0.15]   # a day that trades far more early
+check("identical days: geometric = mean = that day",
+      all(close(a, b, 1e-12) for a, b in zip(m._ewma_curve([(1.0, typical), (0.4, typical)], "geometric"), typical))
+      and all(close(a, b, 1e-12) for a, b in zip(m._ewma_curve([(1.0, typical), (0.4, typical)]), typical)))
+mixed = [(1.0, heavy)] + [(1.0, typical)] * 4
+gm, mn = m._ewma_curve(mixed, "geometric"), m._ewma_curve(mixed)
+check("sums to 1, no negative share", close(sum(gm), 1.0, 1e-12) and min(gm) >= 0, gm)
+check("each bucket end is the weighted geometric mean of the days'",
+      all(close(cum(gm)[k], math.exp((math.log(cum(heavy)[k]) + 4 * math.log(cum(typical)[k])) / 5), 1e-12)
+          for k in range(6)))
+check("decay weights apply (a heavier weight pulls toward that day)",
+      cum(m._ewma_curve([(3.0, heavy), (1.0, typical)], "geometric"))[0]
+      > cum(m._ewma_curve([(1.0, heavy), (1.0, typical)], "geometric"))[0])
+check("one heavy morning lifts the mean curve more than the geometric one",
+      all(cum(gm)[k] <= cum(mn)[k] + 1e-12 for k in range(6)) and cum(gm)[0] < cum(mn)[0] - 0.01,
+      (cum(gm)[0], cum(mn)[0]))
+check("so a typical day's first bucket projects nearer its total (0.10 traded of 1.0)",
+      abs(0.10 / gm[0] - 1) < abs(0.10 / mn[0] - 1), (0.10 / gm[0], 0.10 / mn[0]))
+
+# End to end through _compute_adaptive_weights, on relay-like snapshots.
+EV = m.EVENING_SESSION_START - m.SESSION_START
+
+
+def day_snaps(d, morning_rate=1.0, opt_from=0):
+    total = m.session_total(d)
+    return [{"trading_date": d, "elapsed_min": e, "fut_notl_cr": float(e),
+             "opt_prem_cr": morning_rate * max(0, min(e, EV) - opt_from) + max(0, e - EV)}
+            for e in list(range(15, total, 15)) + [total]]
+
+
+from datetime import datetime, timedelta   # noqa: E402
+nov = [(datetime(2026, 11, 2) + timedelta(days=i)).date().isoformat() for i in range(30)]
+ordinary = [d for d in nov if m.is_ordinary_session(d) and m.session_end(d) == m.session_end("2026-11-18")]
+oldest, recent = ordinary[0], ordinary[1:]
+OPT = lambda s: s.get("opt_prem_cr") or 0   # noqa: E731
+saved = m._adaptive_snapshots, m.now_ist
+try:
+    m.now_ist = lambda: datetime(2026, 12, 2, 10, 0)
+    close_min = m.session_end("2026-11-18")
+    base = [s for i, d in enumerate(recent) for s in day_snaps(d, 3.0 if i % 5 == 0 else 1.0)]
+    m._adaptive_snapshots = lambda start, today: base
+    geo = m._compute_adaptive_weights(OPT, close_min, average="geometric")
+    mean = m._compute_adaptive_weights(OPT, close_min)
+    check(f"fitted on {len(recent)} days: both curves sum to 1",
+          geo and mean and close(sum(geo), 1.0, 1e-9) and close(sum(mean), 1.0, 1e-9))
+    check("the geometric curve sits at or below the mean at every bucket end, below it early",
+          geo and all(cum(geo)[k] <= cum(mean)[k] + 1e-12 for k in range(6)) and cum(geo)[0] < cum(mean)[0])
+    # The oldest day had no options until 11:00: no volume by the end of the
+    # first bucket, so log(0). Geometric skips it; the mean still uses it.
+    m._adaptive_snapshots = lambda start, today: base + day_snaps(oldest, opt_from=120)
+    check("a day with nothing in the first bucket is skipped by the geometric curve",
+          m._compute_adaptive_weights(OPT, close_min, average="geometric") == geo)
+    check("... and still used by the mean", m._compute_adaptive_weights(OPT, close_min) != mean)
+finally:
+    m._adaptive_snapshots, m.now_ist = saved
+
+asked = []
+try:
+    m._compute_adaptive_weights = lambda vol_fn=None, close_min=None, average="mean": (
+        asked.append((vol_fn({"fut_notl_cr": 1.0, "opt_prem_cr": 2.0}) if vol_fn else "combined", average))
+        or list(typical))
+    for c in (m._adaptive_cache, m._adaptive_split_cache):
+        c.clear()
+    m.get_adaptive_bucket_weights_split("2026-11-18")
+    m.get_adaptive_bucket_weights("2026-11-18")
+    check("split: futures by the mean, options geometric; combined by the mean",
+          asked == [(1.0, "mean"), (2.0, "geometric"), ("combined", "mean")], asked)
+finally:
+    m._compute_adaptive_weights = orig
     for c in (m._adaptive_cache, m._adaptive_split_cache):
         c.clear()
 

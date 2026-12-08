@@ -346,7 +346,8 @@ snapshots stop at 23:30), so it was checked in-sample only.
 - [ ] Not done: the Today page's `doneBy` ("a typical day has done X% by now")
       still spreads each bucket evenly, as it did before (it never used
       OPEN_BUCKET_ALPHA either). Display only; the projection uses the shape.
-- [x] Tested, not changed (2026-12-07): options run low in the daytime. On the
+- [x] Tested, not changed (2026-12-07); changed 2026-12-08, see below:
+      options run low in the daytime. On the
       curve alone the 10:00-16:00 median is 1.5-6% low; in the full projection
       (with the prior) it is about 3% low at 25-40% of the session. Replay from
       Apr 2026 (145 days; Feb-Mar left out because their stored fut/opt split
@@ -371,6 +372,22 @@ snapshots stop at 23:30), so it was checked in-sample only.
       few % low because of the skew. Centring the median costs accuracy. Revisit
       only if the target changes (e.g. median-unbiased rather than lowest MAE),
       or with an input that predicts a heavy-morning day before it happens.
+      **Changed 2026-12-08: the target changed.** The geometric-mean options
+      curve is on (`OPTIONS_CURVE_AVERAGE = "geometric"`), chosen for a Today
+      number that is right on a typical day over the smallest average miss.
+      Futures and the combined curve keep the mean. Replay with HIGH 1.11 /
+      MEDIUM 1.00 (Apr-Dec 2026, ~145 days), median at 10 / 25 / 40%: options
+      -1.1/-3.4/-4.2% -> +0.3/-1.3/-2.6%, total revenue -1.7/-2.3/-1.8% ->
+      -1.4/-1.2/-0.7%. Total MAE -0.11 to +0.12 at 10-55% (noise), +0.07 +/-
+      0.03 at 70%, +0.02 +/- 0.01 at 85%, where the median was already high
+      (+0.6 / +1.1% -> +0.9 / +1.2%). On 8 Dec's curve the same traded volume
+      projects +1.6% total revenue at 10:30, +1.4% at 15:00, +0.8% at 17:00,
+      ~0 after 20:00.
+- [ ] Check the geometric options curve by end of Feb 2027 (~50 more days):
+      replay Dec-Feb with `OPTIONS_CURVE_AVERAGE` "mean" and "geometric". If the
+      late over-projection grows (total median above ~+1.5% at 70-85%) or
+      options MAE at 10% is clearly worse than the replay's +0.3, set it back
+      to "mean".
 
 ## Day-type multipliers (HIGH 1.15 -> 1.11, MEDIUM 1.02 -> 1.00, EXPIRY held) — 2026-12-07
 

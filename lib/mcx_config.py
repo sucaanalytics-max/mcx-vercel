@@ -599,6 +599,24 @@ def reached_close(last_elapsed, trading_date) -> bool:
 
 ADAPTIVE_LOOKBACK_DAYS = 60   # calendar days of snapshots the adaptive curve is fitted on
 
+# How the options curve averages its days (_compute_adaptive_weights): the
+# EWMA-weighted geometric mean of each day's cumulative share at the end of
+# buckets 1-6, instead of the mean of the bucket shares (still used for the
+# futures and combined curves). A few days trade far more options early, which
+# lifts the mean cumulative share above a typical day's, so a typical day
+# projected low in the daytime. Replay Apr-Dec 2026 (~145 days, the data each
+# day had at the time, HIGH 1.11 / MEDIUM 1.00), median error at 10 / 25 / 40%
+# of the session: options -1.1/-3.4/-4.2% -> +0.3/-1.3/-2.6%, total
+# revenue -1.7/-2.3/-1.8% -> -1.4/-1.2/-0.7%. The cost: MAE does not improve
+# (total -0.11 to +0.12 at 10-55%, within noise; options +0.30 +/- 0.17 at
+# 10%) and is a little worse late, total +0.07 +/- 0.03 at 70% and +0.02 +/-
+# 0.01 at 85%, where the median was already +0.6 / +1.1% (now +0.9 / +1.2%).
+# The share that minimises |projection / actual - 1| is the share-weighted
+# median, at or above the mean, so centring a typical day can't also lower
+# MAE. Chosen on 8 Dec 2026 for a typical-day-accurate Today number over the
+# smallest average miss (tasks/todo.md). "mean" restores the old curve.
+OPTIONS_CURVE_AVERAGE = "geometric"
+
 
 def trim_stale_open(snaps, vol_fn=None):
     """Drop stale opening snapshots: the MCX API can carry the prior day's
@@ -644,13 +662,33 @@ def _adaptive_snapshots(start_date, today_str):
     return rows
 
 
-def _compute_adaptive_weights(vol_fn=None, close_min=None):
+def _ewma_curve(days, average="mean"):
+    """Average (decay, day_shares) pairs into one 7-bucket curve summing to 1.
+
+    "mean": the weighted mean of each bucket's share. "geometric": the
+    weighted geometric mean of each day's cumulative share at the end of
+    buckets 1-6 (the close is 1), differenced back into shares; it stays
+    increasing because every day's cumulative share does, and by AM-GM it
+    puts each bucket end at or below the mean curve's. Every day's cumulative
+    shares must be > 0 for "geometric"."""
+    total = sum(w for w, _ in days)
+    if average == "geometric":
+        cum = [math.exp(sum(w * math.log(sum(sh[:k + 1])) for w, sh in days) / total)
+               for k in range(6)] + [1.0]
+        return [cum[0]] + [cum[k] - cum[k - 1] for k in range(1, 7)]
+    return [sum(w * sh[b] for w, sh in days) / total for b in range(7)]
+
+
+def _compute_adaptive_weights(vol_fn=None, close_min=None, average="mean"):
     """Generic adaptive bucket-weight EWMA over recent ordinary sessions
     (lib.calendar.is_ordinary_session: no part days, special sessions or US
     market holidays, whose thin evening would flatten the curve).
 
     Returns list of 7 floats (sums to 1.0) or None if insufficient data.
-    Caller can pass a vol_fn to compute Fut-only or Opt-only curves.
+    Caller can pass a vol_fn to compute Fut-only or Opt-only curves, and
+    average="geometric" for the options curve (OPTIONS_CURVE_AVERAGE; a day
+    with no volume by the end of the first bucket is skipped, as log(0) is
+    undefined).
 
     Only days whose session closed at close_min (default: today's close) are
     used. A 23:30 day and a 23:55 day give the late bucket different shares, so
@@ -680,9 +718,7 @@ def _compute_adaptive_weights(vol_fn=None, close_min=None):
                 return (s.get("fut_notl_cr") or 0) + (s.get("opt_prem_cr") or 0)
 
         lam = math.log(2) / ADAPTIVE_HALFLIFE
-        weighted_buckets = [0.0] * 7
-        total_weight = 0.0
-        dates_used = 0
+        days = []   # (decay weight, the day's 7 bucket shares)
 
         sorted_dates = sorted(by_date.keys(), reverse=True)
         for age, dt_str in enumerate(sorted_dates):
@@ -705,17 +741,14 @@ def _compute_adaptive_weights(vol_fn=None, close_min=None):
             day_shares = [v / day_total for v, _ in buckets]
             if max(day_shares) > 0.50:
                 continue
+            if average == "geometric" and min(sum(day_shares[:k + 1]) for k in range(6)) <= 0:
+                continue
 
-            decay = math.exp(-lam * age)
-            for b in range(7):
-                weighted_buckets[b] += decay * day_shares[b]
-            total_weight += decay
-            dates_used += 1
+            days.append((math.exp(-lam * age), day_shares))
 
-        if dates_used < ADAPTIVE_MIN_DAYS or total_weight <= 0:
+        if len(days) < ADAPTIVE_MIN_DAYS:
             return None
-        result = [b / total_weight for b in weighted_buckets]
-        return result
+        return _ewma_curve(days, average)
     except Exception:
         return None
 
@@ -773,19 +806,22 @@ _adaptive_split_cache = {}
 
 
 def get_adaptive_bucket_weights_split(trading_date=None):
-    """Return (fut_weights, opt_weights) — separate EWMA curves for Fut and Opt.
-    Each is a list of 7 floats summing to ~1.0, or None if insufficient data."""
+    """Return (fut_weights, opt_weights) — separate EWMA curves for Fut and Opt
+    (options averaged per OPTIONS_CURVE_AVERAGE). Each is a list of 7 floats
+    summing to ~1.0, or None if insufficient data."""
     close = session_end(trading_date)
     hit = _adaptive_split_cache.get(close)
     if hit and (_time.time() - hit["ts"]) < ADAPTIVE_TTL:
         return hit["weights"]
     fut_w = _compute_adaptive_weights(vol_fn=lambda s: s.get("fut_notl_cr") or 0, close_min=close)
-    opt_w = _compute_adaptive_weights(vol_fn=lambda s: s.get("opt_prem_cr") or 0, close_min=close)
+    opt_w = _compute_adaptive_weights(vol_fn=lambda s: s.get("opt_prem_cr") or 0, close_min=close,
+                                      average=OPTIONS_CURVE_AVERAGE)
     result = (fut_w, opt_w) if (fut_w and opt_w) else None
     other = _other_season_close(close)
     if result is None and other:
         fut_o = _compute_adaptive_weights(vol_fn=lambda s: s.get("fut_notl_cr") or 0, close_min=other)
-        opt_o = _compute_adaptive_weights(vol_fn=lambda s: s.get("opt_prem_cr") or 0, close_min=other)
+        opt_o = _compute_adaptive_weights(vol_fn=lambda s: s.get("opt_prem_cr") or 0, close_min=other,
+                                          average=OPTIONS_CURVE_AVERAGE)
         if fut_o and opt_o:
             fut_t, opt_t = season_transfer(fut_o, other, close), season_transfer(opt_o, other, close)
             result = (fut_t, opt_t) if (fut_t and opt_t) else None

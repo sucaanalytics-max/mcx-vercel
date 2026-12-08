@@ -68,7 +68,7 @@ check("curve multiplier is not scaled again on a US holiday",
 print("\n[4] projection")
 orig_fit, orig_prior = m._compute_adaptive_weights, m.eod_prior
 try:
-    m._compute_adaptive_weights = lambda vol_fn=None, close_min=None: list(wts)
+    m._compute_adaptive_weights = lambda vol_fn=None, close_min=None, average="mean": list(wts)
     m.eod_prior = lambda trading_date=None: None
     for c in (m._adaptive_cache, m._adaptive_split_cache):
         c.clear()

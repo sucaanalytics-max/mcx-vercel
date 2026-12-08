@@ -40,7 +40,7 @@ def check(name, cond, detail=""):
 # Keep the projection offline: no adaptive curve, so the static one is used.
 # test_curves_skip_short_days needs the real one, so keep a reference.
 _REAL_ADAPTIVE = cfg._compute_adaptive_weights
-cfg._compute_adaptive_weights = lambda vol_fn=None, close_min=None: None
+cfg._compute_adaptive_weights = lambda vol_fn=None, close_min=None, average="mean": None
 cfg.eod_prior = lambda trading_date=None: None   # no trailing-mean prior either
 
 
