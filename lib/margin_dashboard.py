@@ -29,12 +29,15 @@ def generate_margin_dashboard():
     """Fetch margin data and compute dashboard payload."""
     ist = now_ist()
 
-    # Order newest-date first so the max_rows cap truncates the OLDEST history,
-    # never the current snapshot (with .asc the dashboard froze at the date
-    # sitting at row 20,000 once the table outgrew the cap — seen 2026-07-07,
-    # stuck at "as of 2026-06-07" while the table had 2026-07-06).
+    # The whole history. The old max_rows=20000 cap kept only the newest rows,
+    # which by December 2026 reached back only to May 2026, so the page's 1Y
+    # and Max both showed 7 months. The mini contracts the loop below skips
+    # anyway (40% of rows) are left out of the read instead.
     # expiry.asc within each date makes the first-occurrence dedup below
-    # genuinely pick the nearest expiry (previously unordered).
+    # genuinely pick the nearest expiry. id.asc breaks the tie between rows
+    # with no expiry (MCXCCL's Jan 2024 - Mar 2026 rows): the first one stored
+    # is MCX's first listed contract, the nearest expiry in 99% of the rows
+    # that do carry one.
     rows = supabase_read_all(
         "mcx_margin_daily",
         "?select=snapshot_date,symbol,instrument,expiry,"
@@ -43,8 +46,9 @@ def generate_margin_dashboard():
         "special_long_pct,special_short_pct,"
         "elm_long_pct,elm_short_pct,delivery_margin_pct"
         "&instrument=in.(FUTCOM,FUTIDX)"
-        "&order=snapshot_date.desc,expiry.asc.nullslast",
-        max_rows=20000,
+        f"&symbol=not.in.({','.join(sorted(MARGIN_COMMODITY_MAP))})"
+        "&order=snapshot_date.desc,expiry.asc.nullslast,id.asc",
+        max_rows=None,
     )
 
     if not rows:
@@ -178,6 +182,8 @@ def generate_margin_dashboard():
         "snapshot_dates": len(all_dates),
         "current_margins": current_margins,
         "margin_history": margin_history,
-        "margin_changes": margin_changes[:1000],  # safety cap, far above realistic few-hundred total
+        # All of them: the page's Max chip filters by date. The old [:1000]
+        # cut the list at June 2026 (1,808 changes since Jan 2024, ~215 KB).
+        "margin_changes": margin_changes,
         "commodities": all_symbols,
     }
