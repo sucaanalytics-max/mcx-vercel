@@ -22,7 +22,10 @@ Routes live in `assets/js/shell.js`. MCX's Akamai front end blocks Vercel and
 other cloud IPs, so **every MCX fetch runs locally** (relay / scripts). Vercel
 reads Supabase (plus yfinance for the share price); its only writer is
 `/api/cron`. `/api/refresh` is GET-only: the header's refresh button re-reads
-the relay's latest snapshot.
+the relay's latest snapshot; `?health=1` is the health check (`healthy` +
+`reasons`: snapshot age and heartbeat status / `last_error` while MCX trades,
+calendar; `&full=1` adds data freshness per domain), polled off-machine by
+GitHub Actions because everything else that watches runs on the relay Mac.
 
 ## Layout
 
@@ -51,6 +54,8 @@ lib/            Shared code, imported by api/ and scripts/
                   cron_models + cron_momentum, never by the revenue pages
   home_view.py, intraday_curves.py, hourly_analysis.py, margin_dashboard.py,
   oi_participants_dashboard.py, house_model.py, strategy_bands.py (ADR band tracker), options_costs.py, dhan_client.py,
+  freshness.py (freshness scan rules + logic, relay_verdict for ?health=1;
+  DOMAINS must match .claude/state/freshness-manifest.json, tested),
   mcx_bhavcopy.py (futures OI from MCX's daily Bhavcopy; local only),
   contract_eod.py (per-contract EOD CSVs from the Bhavcopy for a separate local project)
 scripts/        Local jobs, never deployed (.vercelignore)
@@ -58,11 +63,13 @@ scripts/        Local jobs, never deployed (.vercelignore)
   daily_verify.py   07:00 reconcile + backfills + signal recompute (see below)
   bhav_refresh.py   per-commodity breakdown from MCX's historical report
   launchd/          plists + install.sh (logs: ~/Library/Logs/mcx/)
-  run_tests.sh, mcx_uv.sh, mcx_python.sh, freshness_scan.py, project_sweep.py
+  run_tests.sh, mcx_uv.sh, mcx_python.sh, freshness_scan.py, project_sweep.py,
+  health_monitor.py (run by .github/workflows/health-monitor.yml, stdlib only)
   test_*.py / test_*_js.js   self-checking tests (run_tests.sh runs them all)
 research/       one-off studies (not scheduled, not deployed)
 docs/           write-ups (not deployed); tasks/  todo + reports (not deployed)
 .claude/        agents, commands (freshness-check, project-steward), manifest
+.github/        workflows/health-monitor.yml (the only GitHub Action)
 ```
 
 ## Commands
@@ -96,6 +103,7 @@ interpreter that can import curl_cffi + pandas).
 | 08:00 Tue–Sat | Vercel cron: momentum | `mcx_momentum_signals` |
 | 09:00 Mon–Sat | `com.mcx.freshness-alert` → `freshness_alert.py` (read-only scan) | nothing; a macOS notification when any domain is not OK |
 | 09:00 (optional) | `com.mcx.freshness` → headless `/freshness-check` (also repairs data) | `.claude/state/freshness-status.json` |
+| every 30 min Mon–Fri 09:30–00:15; daily 09:15 (`&full=1`) | GitHub Actions `health-monitor` → `scripts/health_monitor.py` → `/api/refresh?health=1` | one GitHub issue labelled `health-alert`, opened on failure (HTTP after one retry, relay, calendar, freshness), closed when every failed check passes again |
 
 The session closes 23:30, or 23:55 while the US is on standard time
 (`lib.calendar.session_end`). A second, old Vercel deployment (not in this
