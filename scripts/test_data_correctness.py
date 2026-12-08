@@ -94,15 +94,23 @@ def test_oi_order():
     print("\n[2a] daily_verify: OI backfill before the signal recompute")
     import scripts.daily_verify as dv
     calls = []
-    saved = (dv.dates_to_verify, dv.calendar_check, dv._run_script, dv.run_commodity_oi_backfill)
+    saved = (dv.dates_to_verify, dv.calendar_check, dv._run_script, dv.run_commodity_oi_backfill,
+             dv.recheck_candidates, dv.write_run_status, dv.load_settled, dv.save_settled)
     try:
+        # main() also re-checks older rows (Supabase + MCX), keeps a state file
+        # and writes a run-status row: all faked, so this stays offline.
+        dv.recheck_candidates = lambda t, verified, settled: []
+        dv.write_run_status = lambda status, summary, **k: None
+        dv.load_settled = lambda path=None: {}
+        dv.save_settled = lambda settled, today, path=None: None
         dv.dates_to_verify = lambda t, days: []
         dv.calendar_check = lambda: True
         dv._run_script = lambda name, args, timeout=60: calls.append((name, tuple(args))) or True
         dv.run_commodity_oi_backfill = lambda: calls.append(("backfill_commodity_oi.py", ("--nightly",))) or (True, "")
         rc = dv.main()
     finally:
-        dv.dates_to_verify, dv.calendar_check, dv._run_script, dv.run_commodity_oi_backfill = saved
+        (dv.dates_to_verify, dv.calendar_check, dv._run_script, dv.run_commodity_oi_backfill,
+         dv.recheck_candidates, dv.write_run_status, dv.load_settled, dv.save_settled) = saved
     names = [c[0] if c[0] != "run_cron.py" else c[1][0] for c in calls]
     check("run exits 0 when every step is OK", rc == 0, str(rc))
     check("OI backfill runs", "backfill_commodity_oi.py" in names, str(names))
