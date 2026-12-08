@@ -6,6 +6,11 @@ against the static intraday_buckets() model. Used by exchange_dashboard?view=int
 
 Each day is cut with its own session's buckets: the last one ends at 23:30, or
 at 23:55 while the US is on standard time.
+
+`bucket_shape` carries how each bucket's turnover builds up inside it (the
+projection's BUCKET_SHAPE knots, futures and options mixed by their shares of
+that bucket's turnover in the window), so the Today page's "a typical day has
+done X% by now" follows the same within-bucket shape as the projection.
 """
 from datetime import date, timedelta
 from collections import defaultdict
@@ -14,6 +19,7 @@ from lib.mcx_config import (
     SESSION_START, intraday_buckets, bucket_labels, session_end, session_total,
     reached_close, is_ordinary_session, is_us_market_holiday,
     fmt_ist_minutes, supabase_read_all, now_ist, get_day_type, calc_revenue,
+    bucket_shape, BUCKET_SHAPE_KNOTS, OPEN_BUCKET_ALPHA,
 )
 
 
@@ -24,13 +30,18 @@ def _bucket_edges(trading_date):
 
 # ─── helpers ──────────────────────────────────────────────────────────────
 
-def _interpolate_volume(snapshots, target_elapsed):
-    """Interpolate cumulative total volume (fut_notl + opt_prem) at target_elapsed.
-    snapshots must be sorted by elapsed_min ascending."""
+def _interpolate_volume(snapshots, target_elapsed, leg=None):
+    """Interpolate cumulative total volume (fut_notl + opt_prem) at target_elapsed;
+    leg "fut" or "opt" for one leg's alone. snapshots must be sorted by
+    elapsed_min ascending."""
     if not snapshots:
         return 0.0
     # Volume metric: fut_notl_cr + opt_prem_cr (revenue-equivalent)
     def _vol(s):
+        if leg == "fut":
+            return s.get("fut_notl_cr") or 0
+        if leg == "opt":
+            return s.get("opt_prem_cr") or 0
         return (s.get("fut_notl_cr") or 0) + (s.get("opt_prem_cr") or 0)
 
     if target_elapsed <= 0:
@@ -75,6 +86,41 @@ def _derive_bucket_weights(snapshots, trading_date):
         prev_cum = cum
 
     return weights, total_vol
+
+
+def _leg_bucket_volumes(snapshots, trading_date):
+    """Futures notional and option premium traded in each of the day's 7
+    buckets, ₹ Cr: two lists."""
+    edges = _bucket_edges(trading_date)
+    out = []
+    for leg in ("fut", "opt"):
+        cum = [_interpolate_volume(snapshots, e, leg) for e in edges]
+        out.append([max(0.0, b - a) for a, b in zip(cum, cum[1:])])
+    return out
+
+
+def _turnover_shape(trading_date, fut_vol, opt_vol):
+    """How each bucket's turnover (futures notional plus option premium)
+    builds up inside it: the futures and options knots of BUCKET_SHAPE for
+    trading_date's season, mixed by each leg's share of that bucket's turnover
+    (fut_vol / opt_vol, summed over the window). Mixing the knots is exact:
+    both legs are linear between the same knots and share the opening bend.
+    Futures are 77-92% of a bucket's turnover (Nov-Dec 2026), so the plain
+    mean of the two shapes would lean too far towards options.
+
+    Returns {knots, open_alpha, buckets, fut_share}; buckets and fut_share are
+    None when the season has no table (the old rule then applies: the opening
+    bend, linear elsewhere)."""
+    out = {"knots": list(BUCKET_SHAPE_KNOTS), "open_alpha": OPEN_BUCKET_ALPHA,
+           "buckets": None, "fut_share": None}
+    fut, opt = bucket_shape(trading_date, "fut"), bucket_shape(trading_date, "opt")
+    if fut is None or opt is None:
+        return out
+    shares = [f / (f + o) if f + o > 0 else 0.5 for f, o in zip(fut_vol, opt_vol)]
+    out["buckets"] = [[round(w * a + (1 - w) * b, 4) for a, b in zip(fk, ok)]
+                      for w, fk, ok in zip(shares, fut, opt)]
+    out["fut_share"] = [round(w, 3) for w in shares]
+    return out
 
 
 def _percentiles(values, pcts):
@@ -149,6 +195,7 @@ def generate_intraday_curves(days=30, include_today=True):
     daily_curves = []
     all_weights = [[] for _ in range(7)]  # 7 buckets
     incomplete_days = 0   # same-season full days whose snapshots stop before the close
+    fut_vol, opt_vol = [0.0] * 7, [0.0] * 7   # each leg's turnover per bucket, days used
 
     for dt_str in hist_dates:
         snaps = by_date[dt_str]
@@ -170,6 +217,9 @@ def generate_intraday_curves(days=30, include_today=True):
         })
         for i in range(7):
             all_weights[i].append(w[i])
+        fv, ov = _leg_bucket_volumes(snaps, dt_str)
+        fut_vol = [a + b for a, b in zip(fut_vol, fv)]
+        opt_vol = [a + b for a, b in zip(opt_vol, ov)]
 
     n_days = len(daily_curves)
 
@@ -324,6 +374,7 @@ def generate_intraday_curves(days=30, include_today=True):
             "evening_pct": evening_pct,
         },
         "adaptive_ewma": adaptive_data,
+        "bucket_shape": _turnover_shape(today_str, fut_vol, opt_vol),
         "today": today_data,
         "percentiles": percentiles,
         "divergences": divergences,

@@ -437,6 +437,54 @@ def test_curves_skip_short_days():
 
 
 
+def test_curves_turnover_shape():
+    """The session profile's "a typical day has done X% by now" follows each
+    bucket's within-bucket shape: the payload sends BUCKET_SHAPE's futures and
+    options knots mixed by each leg's share of that bucket's turnover."""
+    print("\n[10a] Session profile: within-bucket shape of the turnover")
+    import lib.intraday_curves as ic
+    days = ["2026-11-17", "2026-11-18", "2026-11-19"]
+    def mixed(d):            # futures notional 3x option premium all day: futures 75% of every bucket
+        return [dict(s, fut_notl_cr=s["fut_notl_cr"] * 0.75, opt_prem_cr=s["fut_notl_cr"] * 0.25)
+                for s in _uniform_day(d)]
+    real_read, real_now = ic.supabase_read_all, ic.now_ist
+    ic.now_ist = lambda: datetime(2026, 11, 20, 12, 0)
+    try:
+        ic.supabase_read_all = lambda *a, **k: sum((mixed(d) for d in days), [])
+        c = ic.generate_intraday_curves(days=30, include_today=False)
+        ic.supabase_read_all = lambda *a, **k: sum((_uniform_day(d) for d in days), [])
+        c_fut = ic.generate_intraday_curves(days=30, include_today=False)
+    finally:
+        ic.supabase_read_all, ic.now_ist = real_read, real_now
+    sh = c["bucket_shape"]
+    fut, opt = cfg.bucket_shape("2026-11-20", "fut"), cfg.bucket_shape("2026-11-20", "opt")
+    want = [[round(0.75 * a + 0.25 * b, 4) for a, b in zip(f, o)] for f, o in zip(fut, opt)]
+    check("knots, opening bend and the winter table's 7 buckets",
+          sh["knots"] == list(cfg.BUCKET_SHAPE_KNOTS) and sh["open_alpha"] == cfg.OPEN_BUCKET_ALPHA
+          and len(sh["buckets"]) == 7, str(sh))
+    check("futures 75% of the turnover: each bucket's knots 3:1 futures:options",
+          sh["fut_share"] == [0.75] * 7 and sh["buckets"] == want, str(sh["buckets"][:2]))
+    check("futures only: the futures table",
+          c_fut["bucket_shape"]["buckets"] == [list(k) for k in fut], str(c_fut["bucket_shape"]["buckets"][:2]))
+
+    fv, ov = ic._leg_bucket_volumes(mixed("2026-11-18"), "2026-11-18")
+    check("leg volumes per bucket: 1 Cr a minute split 3:1",
+          [round(x, 6) for x in fv] == [round(0.75 * w, 6) for w in (90, 120, 150, 120, 150, 150, 115)]
+          and [round(x, 6) for x in ov] == [round(0.25 * w, 6) for w in (90, 120, 150, 120, 150, 150, 115)],
+          f"{fv} {ov}")
+    s = ic._turnover_shape("2026-11-18", [0.0] * 7, [0.0] * 7)
+    check("no volume in a bucket: the two shapes' plain mean",
+          s["buckets"] == [[round(x, 4) for x in k] for k in cfg.bucket_shape("2026-11-18")], str(s["buckets"][:2]))
+    real_table = cfg.BUCKET_SHAPE
+    cfg.BUCKET_SHAPE = {}
+    try:
+        s = ic._turnover_shape("2026-11-18", fv, ov)
+    finally:
+        cfg.BUCKET_SHAPE = real_table
+    check("a season without a table sends no knots (the page keeps the opening bend only)",
+          s["buckets"] is None and s["fut_share"] is None and s["open_alpha"] == cfg.OPEN_BUCKET_ALPHA, str(s))
+
+
 def test_freshness_relay_coverage():
     """The freshness scan flags a session whose snapshots stop before its own
     close: 2-16 Nov 2026 all ended at 23:30 and nothing noticed for two weeks."""
@@ -704,6 +752,7 @@ if __name__ == "__main__":
     test_replace_confirms_write()
     test_curves_and_freshness()
     test_curves_skip_short_days()
+    test_curves_turnover_shape()
     test_freshness_relay_coverage()
     test_session_shape()
     test_part_day_projection()
