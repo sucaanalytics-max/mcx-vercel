@@ -205,6 +205,7 @@ Rules for every step:
     - Measure the error and replace the arbitrary uncertainty formula with the measured percentiles.
     - Look at the growing over-projection: the non-F&O share and the tax-plus-depreciation median.
     - Document or remove `Q4_EXPENSE_ADJ_CR`.
+    - **Status 8 Dec: done on branch `feat/quarterly-runrate-backtest`** (`research/quarterly_runrate_backtest.py`, `_runrate_backtest` in `api/quarterly.py`). Ranges are now the 10th-90th percentile of measured errors (6-8 quarters per point). The over-projection was the tax-plus-depreciation step (+29 and +56 Cr in Q4 FY26 and Q2 FY27), not the non-F&O share (+4 Cr). PAT is now a least-squares fit on operating profit: walk-forward bias +12.1 → +2.2 Cr. `Q4_EXPENSE_ADJ_CR` stays, documented (weak support: two testable Q4s, +23 and +6 Cr). Q3 FY27 incl. non-F&O: PAT 656.6 → 617.0 Cr; next real test is the Q3 FY27 results in early February.
 12. **Today band.** Measure it only on sessions since the last model change (fall back to all 90 when n<40). Split it by day type, or at least flag EXPIRY and HIGH days.
 13. **Constants refresh.**
     - `NON_FO_REV_ANNUAL_CR` and `PAT_MARGIN` from Q2 FY27.

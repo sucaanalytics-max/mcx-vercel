@@ -284,7 +284,7 @@
     const miss = bt ? (all ? bt.miss_all_avg_cr : bt.miss_fo_avg_cr) : null;
     $('qpStats').innerHTML =
       stat('Profit after tax, model', `₹${num(pat, 1)}<small>Cr</small>`,
-           `Model range ₹${num(all ? nf.pat_low_cr : cq.pat_low_cr, 0)} – ${num(all ? nf.pat_high_cr : cq.pat_high_cr, 0)} Cr · margin ${num(all ? nf.pat_margin_pct : cq.pat_margin_pct, 1)}%`, true)
+           `Likely range ₹${num(all ? nf.pat_low_cr : cq.pat_low_cr, 0)} – ${num(all ? nf.pat_high_cr : cq.pat_high_cr, 0)} Cr · margin ${num(all ? nf.pat_margin_pct : cq.pat_margin_pct, 1)}%`, true)
       + stat('Revenue, projected', `₹${num(all ? nf.revenue_projected_cr : cq.revenue_projected_cr, 1)}<small>Cr</small>`,
              all ? `F&O ₹${num(cq.revenue_projected_cr, 1)} + non-F&O ₹${num(nf.estimate_cr, 1)} Cr` : `F&O only · ₹${num(cq.revenue_actual_cr, 1)} Cr booked`)
       + stat('Expenses, model', `₹${num(all ? nf.expenses_projected_cr : cq.expenses_projected_cr, 1)}<small>Cr</small>`,
@@ -293,7 +293,7 @@
 
     const box = $('qpChart');
     box.innerHTML = buildupSvg(Math.round(box.clientWidth) || 800, d, all);
-    $('qpChartCap').innerHTML = `<strong>Revenue build-up</strong> · cumulative F&amp;O revenue, ₹ crore${all ? ', with estimated non-F&amp;O revenue added at the end' : ''}; the grey bar is the model’s range for the quarter`;
+    $('qpChartCap').innerHTML = `<strong>Revenue build-up</strong> · cumulative F&amp;O revenue, ₹ crore${all ? ', with estimated non-F&amp;O revenue added at the end' : ''}; the grey bar is the likely range for the quarter, from past quarters’ misses at the same point`;
 
     // Quarter by quarter
     const acts = (d.actuals || []).slice(-7);
@@ -332,7 +332,7 @@
                               : ` Adjusted for their average past misses they point to ₹${num(adj.fo, 0)} Cr and ₹${num(adj.all, 0)} Cr for ${esc(cq.quarter)}.`;
       $('qpBacktestNote').innerHTML = p;
       const ex = (bt.excluded || []).map(e => `${esc(e.quarter)} (${esc(e.reason)})`);
-      $('qpBacktestBasis').innerHTML = INFO + `<span>Walk-forward: for each quarter, the expense model, tax rate and non-F&amp;O share come only from earlier quarters. `
+      $('qpBacktestBasis').innerHTML = INFO + `<span>Walk-forward: for each quarter, the expense model, profit model and non-F&amp;O share come only from earlier quarters. `
         + `Non-F&amp;O revenue is the gap between reported revenue and the sum of daily F&amp;O revenue.${ex.length ? ' Left out: ' + ex.join('; ') + '.' : ''}</span>`;
     }
 
