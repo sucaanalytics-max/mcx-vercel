@@ -796,11 +796,12 @@ options revenue = 2 × option premium  × ₹4,180 per crore</pre>
     </section>
     <section class="md-topic" id="md-projection" hidden>
       <h3>The live projection</h3>
-      <p>Futures and options are projected separately: what has been booked so far, multiplied up to a full day.</p>
-      <pre class="md-formula">multiplier = w × (1 ÷ share of hours gone) + (1 − w) × (1 ÷ share of a normal day done)
-w = (share of hours gone)^1.5</pre>
-      <p>The share of a normal day done by now comes from an intraday curve, a weighted average of recent complete days (half-life 10 trading days). Early in the day the curve dominates; by the evening straight-line extrapolation takes over.</p>
-      <p>A drift check compares today’s completed time buckets with that curve and scales the curve’s multiplier, capped at ±25%. On live data it sits at the +25% cap on most days from mid-morning, which offsets the curve’s tendency to project low; it stays until a calibration by time of day replaces it. A prior for scheduled events fades to nothing by the close.</p>
+      <p>Futures and options are projected separately: what has been booked so far, divided by the share of a normal day that is usually done by now.</p>
+      <pre class="md-formula">projection = booked so far ÷ share of a normal day done × event factor
+event factor = 1 + (day-type multiplier − 1) × (1 − share of hours gone)</pre>
+      <p>The share comes from an intraday curve for each leg, fitted on the complete, ordinary days of the last 60 calendar days (half-life 10 trading days) that closed at today’s time, 23:30 or 23:55. Part days, special sessions and US market holidays are left out. Futures use the weighted average of each day’s share by time bucket. Options use the weighted geometric mean of each day’s share done by the end of each bucket, so the few days that trade heavily early don’t make a typical day look behind. Inside each bucket the curve follows the measured shape, not a straight line.</p>
+      <p>The day-type multiplier is 1.11 on major macro days (RBI, FOMC, Budget, GDP) and 1.00 on other days. On a US market holiday the curve instead expects the evening at 55% of its usual pace against the morning.</p>
+      <p>Early in the day the projection is pulled toward the average of the last 20 ordinary days, times the day-type multiplier (0.70 on a US market holiday), and pulled harder when the curve runs far above it. The pull fades to nothing by the close, and the projection never falls below what has already traded. On a part-day session the projection uses hours gone alone.</p>
     </section>
     <section class="md-topic" id="md-range" hidden>
       <h3>The likely range</h3>
