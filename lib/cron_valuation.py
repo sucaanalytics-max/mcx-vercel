@@ -37,6 +37,24 @@ PE_LOOKBACK = 252   # trailing trading days for dynamic PE computation (1 year)
 
 # ─── Valuation computation (the only copy: scripts/valuation_refresh.py was removed in Phase 3) ──────────
 
+def _median(xs):
+    xs = sorted(xs)
+    n = len(xs)
+    return xs[n // 2] if n % 2 else (xs[n // 2 - 1] + xs[n // 2]) / 2
+
+
+def robust_pe_band(pes):
+    """(mean, sd) P/E band from a list of implied P/Es: median and scaled MAD
+    (1.4826 × MAD, the normal-equivalent SD; the plain SD around the median
+    when the MAD is ≤ 0.5), both rounded to 2 dp. None with fewer than 30."""
+    if len(pes) < 30:
+        return None
+    med = _median(pes)
+    mad_scaled = _median([abs(p - med) for p in pes]) * 1.4826
+    sd = mad_scaled if mad_scaled > 0.5 else math.sqrt(sum((p - med) ** 2 for p in pes) / len(pes))
+    return round(med, 2), round(sd, 2)
+
+
 def compute_valuations(rev_rows, price_rows, pe_mean=None, pe_sd=None):
     price_map = {}
     for r in price_rows:
@@ -71,34 +89,29 @@ def compute_valuations(rev_rows, price_rows, pe_mean=None, pe_sd=None):
             "implied_pe": round(price / eps, 2) if (price and eps > 0) else None,
         })
 
-    # Dynamic P/E — trailing window + robust quantile bands
-    # Uses trailing PE_LOOKBACK observations to avoid regime-shift contamination
-    # (e.g. MCX PE was 10x in 2022, 35x in 2025 — full-history mean is misleading)
-    if pe_mean is None or pe_sd is None:
-        all_pes = [e["implied_pe"] for e in eps_series if e["implied_pe"] is not None]
-        # Use only trailing PE_LOOKBACK observations
-        recent_pes = all_pes[-PE_LOOKBACK:] if len(all_pes) > PE_LOOKBACK else all_pes
-        if len(recent_pes) >= 30:
-            # Robust: median + scaled MAD (resistant to outliers and skew)
-            recent_sorted = sorted(recent_pes)
-            n = len(recent_sorted)
-            pe_median = recent_sorted[n // 2] if n % 2 else (recent_sorted[n // 2 - 1] + recent_sorted[n // 2]) / 2
-            abs_devs = sorted(abs(p - pe_median) for p in recent_sorted)
-            mad_raw = abs_devs[len(abs_devs) // 2] if len(abs_devs) % 2 else (abs_devs[len(abs_devs) // 2 - 1] + abs_devs[len(abs_devs) // 2]) / 2
-            mad_scaled = mad_raw * 1.4826  # scale factor for normal-equivalent SD
-
-            pe_mean = round(pe_median, 2)
-            pe_sd = round(mad_scaled, 2) if mad_scaled > 0.5 else round(math.sqrt(sum((p - pe_median) ** 2 for p in recent_pes) / n), 2)
+    # Dynamic P/E, point in time: each row's band comes from the PE_LOOKBACK
+    # implied P/Es BEFORE it (median + scaled MAD; trailing, so the 10x of 2022
+    # does not set the 35x of 2025). Until 8 Dec 2026 one band, from the last
+    # 252 values at run time, was stamped on every row, so a historical fair
+    # value used P/Es from its own future (look-ahead), and the daily run, which
+    # rewrites 30 rows, left the table on a mix of bands. Rows with fewer than
+    # 30 earlier P/Es use PE_MEAN_DEFAULT / PE_SD_DEFAULT. pe_mean / pe_sd, when
+    # given, fix one band for every row.
+    fixed = pe_mean is not None and pe_sd is not None
+    bands, history = [], []
+    for e in eps_series:
+        if fixed:
+            bands.append((pe_mean, pe_sd))
         else:
-            pe_mean = PE_MEAN_DEFAULT
-            pe_sd = PE_SD_DEFAULT
-
-    pe_bear = max(pe_mean - pe_sd, 5.0)
-    pe_bull = pe_mean + pe_sd
+            bands.append(robust_pe_band(history[-PE_LOOKBACK:]) or (PE_MEAN_DEFAULT, PE_SD_DEFAULT))
+        if e["implied_pe"] is not None:
+            history.append(e["implied_pe"])
 
     # Pass 2: valuation rows
     valuations = []
-    for e in eps_series:
+    for e, (pe_mean, pe_sd) in zip(eps_series, bands):
+        pe_bear = max(pe_mean - pe_sd, 5.0)
+        pe_bull = pe_mean + pe_sd
         eps = e["eps"]
         price = e["price"]
         fv_bear = round(eps * pe_bear, 2)
