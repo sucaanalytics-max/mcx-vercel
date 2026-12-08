@@ -60,7 +60,7 @@ from lib.mcx_config import (
 
 from lib.curl_session import new_session
 from lib.cron_margins import (
-    _download_xls, _parse_xls,
+    _download_xls, _parse_xls, sharekhan_published_date,
     sb_upsert as margin_upsert,
 )
 try:
@@ -507,28 +507,16 @@ def send_heartbeat(status="running", last_rev=None, elapsed=None, error=None):
 
 def refresh_margins_local():
     """Download and upsert margin data from Sharekhan (runs locally to bypass cloud IP blocks).
-    Sharekhan's XLS "Date" column is an effective-from date, not the publication date,
-    so we use the HTTP Last-Modified header (in IST) as the authoritative snapshot_date."""
+    Rows are dated by the file's publication date (HTTP Last-Modified, IST): the XLS
+    "Date" column is an effective-from date. When Last-Modified cannot be read the
+    file is not stored: dating it today would mark the date as done and stop the
+    07:00 MCXCCL backfill from filling it."""
     print(f"\n  ── Margin Refresh ──")
     try:
-        # Probe Last-Modified to pin snapshot_date to when Sharekhan published the file.
-        from email.utils import parsedate_to_datetime
-        _IST_OFFSET = timezone(timedelta(hours=5, minutes=30))
-        pub_date = None
-        try:
-            req = urllib.request.Request(
-                "https://www.sharekhan.com/MediaGalary/Commodity/McxSpan.xls",
-                method="HEAD",
-                headers={"User-Agent": "Mozilla/5.0"},
-            )
-            with urllib.request.urlopen(req, timeout=10) as r:
-                lm = r.headers.get("Last-Modified")
-                if lm:
-                    pub_date = parsedate_to_datetime(lm).astimezone(_IST_OFFSET).strftime("%Y-%m-%d")
-        except Exception:
-            pass
+        pub_date = sharekhan_published_date()
         if pub_date is None:
-            pub_date = now_ist().strftime("%Y-%m-%d")
+            print("  ⚠ Margins skipped: Sharekhan Last-Modified unavailable (publication date unknown)")
+            return
 
         data = _download_xls(log=[])
         rows = _parse_xls(data)
@@ -543,14 +531,15 @@ def refresh_margins_local():
             print(f"  ⚠ Stale: Sharekhan file published {pub_date} ≠ today {today_str}")
         stats = {}
         errors = margin_upsert("mcx_margin_daily", rows, stats=stats)
-        skipped = stats.get("skipped", 0)
+        written, skipped = stats.get("written", 0), stats.get("skipped", 0)
+        extra = f", {stats['no_expiry']} without expiry dropped" if stats.get("no_expiry") else ""
         if errors:
             print(f"  ⚠ Upsert errors: {errors[:2]}")
-        elif skipped >= len(rows):
-            print(f"  · Margins {pub_date}: already stored, nothing written ({len(rows)} rows)")
+        elif not written:
+            print(f"  · Margins {pub_date}: already stored, nothing written ({len(rows)} rows{extra})")
         else:
-            print(f"  ✓ Margins upserted: {pub_date} ({len(rows) - skipped} rows"
-                  + (f", {skipped} already stored" if skipped else "") + ")")
+            print(f"  ✓ Margins upserted: {pub_date} ({written} rows"
+                  + (f", {skipped} already stored" if skipped else "") + extra + ")")
     except Exception as e:
         print(f"  ✗ Margin refresh failed: {e}")
 

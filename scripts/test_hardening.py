@@ -10,9 +10,16 @@ Regression tests for the Phase 1 hardening fixes (audit 2026-11-17).
   5. run_cron.py exits non-zero when the job reports success: false.
   6. close_session still runs margins / OI / commodity when the EOD write raises,
      and sends no eod_done heartbeat for a session whose revenue was not written.
-  7. sb_upsert counts 409 batches as skipped instead of silently "upserted".
+  7. Margins sb_upsert inserts on the unique key with ignore-duplicates: rows
+     already stored are kept, new rows in the same batch are still written
+     (a 409 used to drop the whole batch), rows without expiry are dropped,
+     and an unexpected 409 is an error.
   8. A relay heartbeat without an error clears last_error (a fixed 409 stayed
      on /api/refresh?health=1 for good).
+  9. The relay stores no Sharekhan margins when Last-Modified cannot be read
+     (they used to be dated today), and dates them by Last-Modified in IST.
+ 10. The MCXCCL backfill scrapes a date again when it has fewer than
+     MIN_MARGIN_ROWS rows, not only when it has none.
 
 Pure: Supabase, network and subprocess calls are stubbed.
 """
@@ -143,29 +150,55 @@ def test_close_session_survives_eod_failure():
 
 
 def test_sb_upsert_counts_409():
-    print("\n[7] sb_upsert counts 409 batches as skipped")
+    print("\n[7] margins sb_upsert keeps stored rows and writes new ones")
     import urllib.error, io
     import lib.cron_margins as cm
-    calls = {"n": 0}
+    import lib.supabase as sb
+    seen = []
 
     class _Resp:
+        def __init__(self, body): self.body = body
         def __enter__(self): return self
         def __exit__(self, *a): return False
+        def read(self): return self.body
 
     def fake_urlopen(req, timeout=15):
-        calls["n"] += 1
-        if calls["n"] == 1:
-            raise urllib.error.HTTPError(req.full_url, 409, "Conflict", {}, io.BytesIO(b"dup"))
-        return _Resp()
-    real = cm.urllib.request.urlopen
-    cm.urllib.request.urlopen = fake_urlopen
+        seen.append(req)
+        chunk = json.loads(req.data)
+        if len(seen) == 1:      # 30 of the first 50 rows already stored
+            return _Resp(json.dumps([{"snapshot_date": "x"}] * 20).encode())
+        return _Resp(json.dumps([{"snapshot_date": "x"}] * len(chunk)).encode())
+    rows = [{"snapshot_date": "2026-12-08", "symbol": f"S{i}", "instrument": "FUTCOM",
+             "expiry": "2026-12-31"} for i in range(80)]
+    rows += [{"snapshot_date": "2026-12-08", "symbol": "NOEXP", "instrument": "FUTCOM", "expiry": None}]
+    real = sb.urllib.request.urlopen
+    sb.urllib.request.urlopen = fake_urlopen
     try:
         stats = {}
-        errs = cm.sb_upsert("mcx_margin_daily", [{"i": i} for i in range(80)], stats=stats)
+        errs = cm.sb_upsert("mcx_margin_daily", rows, stats=stats)
     finally:
-        cm.urllib.request.urlopen = real
+        sb.urllib.request.urlopen = real
+    h = {k.lower(): v for k, v in seen[0].header_items()}
     check("no errors reported", errs == [], str(errs))
-    check("first 50-row batch counted as skipped", stats.get("skipped") == 50, str(stats))
+    check("upserts on the unique key", "on_conflict=snapshot_date,symbol,instrument,expiry" in seen[0].full_url,
+          seen[0].full_url)
+    check("ignore-duplicates, inserted rows returned",
+          "resolution=ignore-duplicates" in h.get("prefer", "") and "return=representation" in h.get("prefer", ""),
+          str(h))
+    check("written counts only inserted rows", stats.get("written") == 50, str(stats))
+    check("rows already stored counted as skipped", stats.get("skipped") == 30, str(stats))
+    check("row without expiry dropped, not sent",
+          stats.get("no_expiry") == 1 and all(r["symbol"] != "NOEXP" for q in seen for r in json.loads(q.data)),
+          str(stats))
+
+    def conflict(req, timeout=15):
+        raise urllib.error.HTTPError(req.full_url, 409, "Conflict", {}, io.BytesIO(b"dup"))
+    sb.urllib.request.urlopen = conflict
+    try:
+        errs = cm.sb_upsert("mcx_margin_daily", rows[:10], stats={})
+    finally:
+        sb.urllib.request.urlopen = real
+    check("an unexpected 409 is an error, not skipped", len(errs) == 1 and "409" in errs[0], str(errs))
 
 
 def test_heartbeat_clears_last_error():
@@ -187,6 +220,86 @@ def test_heartbeat_clears_last_error():
     check("eod_done clears it too", sent[2].get("last_error", "missing") is None, str(sent[2]))
 
 
+def test_relay_margins_need_publication_date():
+    print("\n[9] relay stores no margins without a publication date")
+    import importlib
+    import scripts.mcx_relay as relay
+    import lib.cron_margins as cm
+    relay = importlib.reload(relay)
+    written = []
+    real = (relay.sharekhan_published_date, relay._download_xls, relay._parse_xls, relay.margin_upsert)
+    relay._download_xls = lambda log=None: b"xls"
+    relay._parse_xls = lambda data: [{"snapshot_date": "2026-01-01", "symbol": "GOLD", "expiry": "2026-12-31"}]
+    relay.margin_upsert = lambda table, rows, stats=None: written.append([dict(r) for r in rows]) or []
+    try:
+        relay.sharekhan_published_date = lambda: None
+        relay.refresh_margins_local()
+        check("Last-Modified unavailable: nothing written", written == [], str(written))
+        relay.sharekhan_published_date = lambda: "2026-12-07"
+        relay.refresh_margins_local()
+        check("rows dated by publication date",
+              written and written[0][0]["snapshot_date"] == "2026-12-07", str(written))
+    finally:
+        (relay.sharekhan_published_date, relay._download_xls, relay._parse_xls, relay.margin_upsert) = real
+
+    class _Hdr:
+        def __init__(self, lm): self.headers = {"Last-Modified": lm} if lm else {}
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+    real_open = cm.urllib.request.urlopen
+    try:
+        cm.urllib.request.urlopen = lambda req, timeout=10: _Hdr("Mon, 07 Dec 2026 20:00:00 GMT")
+        check("Last-Modified converted to the IST date",
+              cm.sharekhan_published_date() == "2026-12-08", cm.sharekhan_published_date())
+        cm.urllib.request.urlopen = lambda req, timeout=10: _Hdr(None)
+        check("no Last-Modified header: None", cm.sharekhan_published_date() is None)
+        def boom(req, timeout=10): raise OSError("HEAD failed")
+        cm.urllib.request.urlopen = boom
+        check("HEAD failure: None", cm.sharekhan_published_date() is None)
+    finally:
+        cm.urllib.request.urlopen = real_open
+
+
+def test_backfill_rescrapes_partial_dates():
+    print("\n[10] MCXCCL backfill scrapes partly written dates again")
+    import lib.cron_margins as cm
+    import scripts.margin_refresh as mr
+    real = cm.get_margin_date_counts
+    cm.get_margin_date_counts = lambda since=None: {"2026-12-04": 170, "2026-12-07": 40}
+    try:
+        complete = cm.get_existing_margin_dates(complete_only=True)
+        anyrows = cm.get_existing_margin_dates()
+    finally:
+        cm.get_margin_date_counts = real
+    check("partial date is not complete", complete == {"2026-12-04"}, str(complete))
+    check("without complete_only every stored date counts", anyrows == {"2026-12-04", "2026-12-07"}, str(anyrows))
+
+    asked = []
+    real_get = mr.get_existing_margin_dates
+    mr.get_existing_margin_dates = lambda since=None, complete_only=False: (
+        asked.append(complete_only) or ({"2026-12-04"} if complete_only else {"2026-12-04", "2026-12-07"}))
+    import types
+    fake = types.ModuleType("scripts.mcxccl_scraper")
+    scraped = []
+    fake.make_session = lambda: object()
+    fake.scrape_date = lambda session, d: (scraped.append(d.isoformat()) or ([], 0))
+    real_mod = sys.modules.get("scripts.mcxccl_scraper")
+    sys.modules["scripts.mcxccl_scraper"] = fake
+    real_sleep = time.sleep
+    time.sleep = lambda s: None
+    try:
+        mr.backfill_mcxccl(["2026-12-04", "2026-12-07"])
+    finally:
+        time.sleep = real_sleep
+        mr.get_existing_margin_dates = real_get
+        if real_mod is not None:
+            sys.modules["scripts.mcxccl_scraper"] = real_mod
+        else:
+            del sys.modules["scripts.mcxccl_scraper"]
+    check("backfill asks for complete dates", asked == [True], str(asked))
+    check("only the partial date is scraped", scraped == ["2026-12-07"], str(scraped))
+
+
 if __name__ == "__main__":
     print("=" * 72)
     print("hardening regression tests")
@@ -199,6 +312,8 @@ if __name__ == "__main__":
     test_close_session_survives_eod_failure()
     test_sb_upsert_counts_409()
     test_heartbeat_clears_last_error()
+    test_relay_margins_need_publication_date()
+    test_backfill_rescrapes_partial_dates()
     print("\n" + "=" * 72)
     if FAILED:
         print(f"{len(FAILED)} FAILED: {', '.join(FAILED)}")

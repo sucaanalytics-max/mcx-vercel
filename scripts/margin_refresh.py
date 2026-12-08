@@ -21,7 +21,8 @@ def show_gaps(lookback_days=30):
     """Print missing trading days in last N days."""
     today = now_ist().date()
     existing = get_existing_margin_dates(
-        since=(today - timedelta(days=lookback_days)).strftime("%Y-%m-%d")) or set()
+        since=(today - timedelta(days=lookback_days)).strftime("%Y-%m-%d"),
+        complete_only=True) or set()
     missing = []
     for i in range(lookback_days):
         d = today - timedelta(days=i)
@@ -47,12 +48,16 @@ def backfill_mcxccl(target_dates):
         print("No dates to backfill.")
         return
 
-    # Skip dates already in DB
-    existing = get_existing_margin_dates(since=min(target_dates)) or set()
+    # Skip dates already complete in the DB (a partly written date is scraped
+    # again; the upsert keeps the rows already stored and adds the rest)
+    existing = get_existing_margin_dates(since=min(target_dates), complete_only=True)
+    if existing is None:
+        print("ERROR: could not read stored margin dates")
+        return False
     to_scrape = [d for d in target_dates if d not in existing]
     skipped = len(target_dates) - len(to_scrape)
     if skipped:
-        print(f"Skipping {skipped} dates already in DB")
+        print(f"Skipping {skipped} dates already complete in DB")
     if not to_scrape:
         print("All dates already have data.")
         return
@@ -94,12 +99,15 @@ def backfill_mcxccl(target_dates):
             time.sleep(2)
             continue
 
-        errors = sb_upsert("mcx_margin_daily", rows)
+        stats = {}
+        errors = sb_upsert("mcx_margin_daily", rows, stats=stats)
         if errors:
             print(f"{len(rows)} rows — {len(errors)} upsert errors!")
             total_errors.extend(errors)
         else:
-            print(f"{len(rows)} rows — OK")
+            print(f"{len(rows)} rows — {stats.get('written', 0)} written, "
+                  f"{stats.get('skipped', 0)} already stored"
+                  + (f", {stats['no_expiry']} without expiry dropped" if stats.get("no_expiry") else ""))
             dates_ok += 1
 
         total_rows += len(rows)
@@ -130,7 +138,11 @@ def main():
         # Find missing trading days in last N days
         today = now_ist().date()
         existing = get_existing_margin_dates(
-            since=(today - timedelta(days=args.backfill)).strftime("%Y-%m-%d")) or set()
+            since=(today - timedelta(days=args.backfill)).strftime("%Y-%m-%d"),
+            complete_only=True)
+        if existing is None:
+            print("ERROR: could not read stored margin dates")
+            return 1
         missing = []
         for i in range(args.backfill):
             d = today - timedelta(days=i)
