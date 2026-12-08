@@ -270,7 +270,38 @@
   // bar but is never "the last session" and never in the 45-day or rank comparisons.
   const typicalDays = daily => daily.filter(x => !x.special);
 
-  MCX.todayModel = { profileShares, profileEmptyNote, bucketShape, bucketProgress, doneBy, doneByPoints, sessionState, homeBehind, gridAt, likelyRange, finalBand, rangePct, bandWords, headlineLive, bookedNote, vsAvg, ladderTakeaway,
+  // Which sessions the likely range comes from (lib/home_view.projection_accuracy). The band
+  // describes the projection model now running once `min_sessions` of its sessions have closed
+  // (basis "model"); until then it is the last sessions of any model (basis "all").
+  // left: what was left out of the measurement ('4 part-day sessions'), or ''.
+  function trustBasis(acc, left) {
+    if (!acc || !acc.sessions) return '';
+    const since = acc.model_since ? fmt.dayMonth(acc.model_since) : null;
+    const s = `Measured on the last ${acc.sessions} normal trading days (${fmt.span(acc.first, acc.last)})` + (left ? `; ${left} left out.` : '.');
+    if (acc.basis === 'model') return s + ` All ran on the projection model in use since the ${since} session.`;
+    if (acc.basis !== 'all' || !since) return s;           // an older payload: no basis to report
+    const k = acc.model_sessions || 0;
+    const until = `the range will use only sessions from then on once ${acc.min_sessions} have closed`;
+    return s + (k ? ` ${k} ran on the current projection model and the rest on earlier versions; it changed for the ${since} session, and ${until}.`
+                  : ` All ran on earlier versions of the projection model, which changed for the ${since} session; ${until} (none yet).`);
+  }
+
+  // On a day type the range has no band of its own for (MEDIUM, HIGH, EXPIRY): how past days of
+  // that type fared against it. min: minutes after 09:00 when live, for the figure at this time.
+  const TYPE_NAME = { HIGH: 'high-event (major macro)', MEDIUM: 'medium-event', EXPIRY: 'CrudeOil expiry' };
+  function dayTypeNote(acc, min) {
+    const t = acc && acc.today_type;
+    if (!t || !TYPE_NAME[t.day_type]) return null;
+    const name = TYPE_NAME[t.day_type];
+    let s = `Today is a ${name} day. The likely range is measured on every kind of day, as ${t.sessions === 0 ? 'no' : 'only ' + t.sessions} past ${name} day${t.sessions === 1 ? '' : 's'} could be measured`;
+    if (t.share_pct === null || t.share_pct === undefined) return s + '.';
+    s += `; on ${t.sessions === 1 ? 'that day' : 'those'}, the final landed outside the range ${num(t.share_pct, 0)}% of the time, against 20% if it holds on 8 days in 10`;
+    const at = min === null || min === undefined ? null : (t.by_min || []).filter(x => x.min <= min && x.n).pop();
+    if (at) s += ` (at ${String(Math.floor((540 + at.min) / 60)).padStart(2, '0')}:${String((540 + at.min) % 60).padStart(2, '0')}, ${at.out} of ${at.n})`;
+    return s + '.';
+  }
+
+  MCX.todayModel = { trustBasis, dayTypeNote, profileShares, profileEmptyNote, bucketShape, bucketProgress, doneBy, doneByPoints, sessionState, homeBehind, gridAt, likelyRange, finalBand, rangePct, bandWords, headlineLive, bookedNote, vsAvg, ladderTakeaway,
                      vsPrev45, rankText, takeaway, change, spread, niceTicks, rolling, typicalDays };
   if (window.MCX_TEST) return;
 
@@ -366,6 +397,8 @@
       kicker = `${date} · live session, ${Math.round(d.r.elapsed_pct)}% of trading hours gone`;
       head = headlineLive(d.P, d.range, d.avgs, d.r.elapsed_pct, d.pending || d.rangeErr);
       if (d.h && d.h.today_us_holiday) notes.push('US markets are closed today; evenings are usually quieter on such days, so the projection may run high.');
+      const typeNote = d.range ? dayTypeNote(d.h && d.h.accuracy, null) : null;
+      if (typeNote) notes.push(typeNote);
       if (d.r.opening_artifact) notes.push('The first snapshot of the day looks stale, so treat this projection with care until the next update.');
     } else if (d.last) {
       if (d.state === 'closed') {
@@ -779,8 +812,9 @@
     }
     const left = [acc.excluded_part_day ? `${acc.excluded_part_day} part-day session${acc.excluded_part_day === 1 ? '' : 's'}` : '',
                   acc.excluded_us_holiday ? `${acc.excluded_us_holiday} US market holiday${acc.excluded_us_holiday === 1 ? '' : 's'}` : ''].filter(Boolean);
-    side.innerHTML = rows + `<p class="note">${note} Measured on the last ${acc.sessions} normal trading days (${fmt.span(acc.first, acc.last)})`
-      + (left.length ? `; ${left.join(' and ')} left out` : '') + '.</p>';
+    const typeNote = dayTypeNote(acc, d.state === 'live' ? d.min : null);
+    side.innerHTML = rows + `<p class="note">${note} ${esc(trustBasis(acc, left.join(' and ')))}`
+      + (typeNote ? ' ' + esc(typeNote) : '') + '</p>';
   }
 
   function renderDaily(d) {

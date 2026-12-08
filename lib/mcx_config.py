@@ -337,6 +337,18 @@ for _yr in sorted({2026, _current_ist_year(), _current_ist_year() + 1}):
     _HIGH_EVENTS |= _h
     _MEDIUM_EVENTS |= _m
     _EXPIRY_EVENTS |= _e
+# First session whose live projections all came from the projection model now
+# running. The Today page's likely range (lib.home_view.band_sessions) is measured
+# only on sessions from here on once BAND_MIN_SESSIONS of them have closed; until
+# then on the last 90 sessions of any model, and the page says which. mcx_snapshots
+# carries no model version, so this is a date: move it to the first full session
+# after any change that alters proj_total_rev (the relay starts at 08:55 and runs
+# that day on the code it started with). Changes so far:
+#   18-20 Nov 2026  curve only, no drift; front-loaded opening; heavy-morning shrink (#42, #44, #46)
+#   8 Dec 2026      US holidays, within-bucket shape, day multipliers, geometric
+#                   options curve (#97, merged 09:37 IST, so 9 Dec is the first full session)
+PROJECTION_MODEL_SINCE = "2026-12-09"
+
 _warn_if_calendar_stale()
 
 

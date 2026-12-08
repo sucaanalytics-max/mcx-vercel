@@ -140,6 +140,11 @@ when that was run). Quarterly actuals are **code**, not a table:
   the range chips (`RANGE_DAYS`, `BOUNDED_RANGE_DAYS` for endpoints without
   Max, `DEFAULT_RANGE`; keep them in step with `RANGE_TRADING_DAYS` in
   `assets/js/core.js`), `FINAL_ROW_SOURCES` and `safe_float`.
+- **Projection changes**: a change that alters `proj_total_rev` moves
+  `PROJECTION_MODEL_SINCE` (`lib/mcx_config.py`) to the first full session
+  after it goes live on the relay. The Today page's likely range uses only
+  sessions from that date once 40 have closed, else the last 90 of any
+  model (`band_sessions` in `lib/home_view.py`; study: `research/today_band_by_model.py`).
 - **Calendar** only in `lib/calendar.py`. When MCX publishes a year's holiday
   circular (mid-December), add its full-day, morning-closed and evening-closed
   dates **and** the year to `MCX_CALENDAR_YEARS`; the freshness `calendar`

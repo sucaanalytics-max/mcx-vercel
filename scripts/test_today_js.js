@@ -24,6 +24,28 @@ function check(name, got, want) {
 const r2 = v => Math.round(v * 100) / 100;
 const pct2 = (a, b) => Math.abs((a / b - 1) * 100);
 
+// Which sessions the likely range comes from (accuracy.basis from lib/home_view.py)
+const accAll = { sessions: 90, first: '2026-07-24', last: '2026-12-07', basis: 'all', model_since: '2026-12-09', model_sessions: 0, min_sessions: 40 };
+const spanAll = MCX.fmt.span('2026-07-24', '2026-12-07');
+check('basis: fallback says the sessions predate the model and when it switches', M.trustBasis(accAll, '4 part-day sessions and 2 US market holidays'),
+  `Measured on the last 90 normal trading days (${spanAll}); 4 part-day sessions and 2 US market holidays left out. `
+  + 'All ran on earlier versions of the projection model, which changed for the 9 Dec session; the range will use only sessions from then on once 40 have closed (none yet).');
+check('basis: some sessions on the current model, still under 40', M.trustBasis(Object.assign({}, accAll, { model_sessions: 12 }), ''),
+  `Measured on the last 90 normal trading days (${spanAll}). 12 ran on the current projection model and the rest on earlier versions; `
+  + 'it changed for the 9 Dec session, and the range will use only sessions from then on once 40 have closed.');
+check('basis: current model only', M.trustBasis(Object.assign({}, accAll, { basis: 'model', sessions: 45, first: '2026-12-09', last: '2027-02-12', model_sessions: 45 }), ''),
+  'Measured on the last 45 normal trading days (' + MCX.fmt.span('2026-12-09', '2027-02-12') + '). All ran on the projection model in use since the 9 Dec session.');
+check('basis: an older payload without a basis still names its sessions', M.trustBasis({ sessions: 90, first: '2026-07-24', last: '2026-12-07' }, ''),
+  `Measured on the last 90 normal trading days (${spanAll}).`);
+const accExp = { today_type: { day_type: 'EXPIRY', sessions: 4, share_pct: 7.1, by_min: [{ min: 600, n: 4, out: 0 }, { min: 720, n: 4, out: 1 }] } };
+check('day type: expiry note with the share outside', M.dayTypeNote(accExp, null),
+  'Today is a CrudeOil expiry day. The likely range is measured on every kind of day, as only 4 past CrudeOil expiry days could be measured; '
+  + 'on those, the final landed outside the range 7% of the time, against 20% if it holds on 8 days in 10.');
+check('day type: live adds the figure at the latest time measured', M.dayTypeNote(accExp, 700).endsWith('(at 19:00, 0 of 4).'), true);
+check('day type: LOW days and older payloads get no note', [M.dayTypeNote({ today_type: null }, 600), M.dayTypeNote({}, 600), M.dayTypeNote(null, 600)], [null, null, null]);
+check('day type: no past days of the type', M.dayTypeNote({ today_type: { day_type: 'HIGH', sessions: 0, share_pct: null, by_min: [] } }, 600),
+  'Today is a high-event (major macro) day. The likely range is measured on every kind of day, as no past high-event (major macro) days could be measured.');
+
 // Session profile with no qualifying day (17 Nov 2026: winter days cut at 23:30)
 const ra0 = { days_used: 0, incomplete_days_excluded: 10, other_season_days_excluded: 17, part_days_excluded: 1,
   us_holidays_excluded: 1 };
