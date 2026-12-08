@@ -363,6 +363,8 @@ def generate_momentum_response(range_key=DEFAULT_RANGE):
 # Backtest references: the ADR edge stress test (pre-registered, 28 Oct 2026) — Schedule B, signal > 0,
 # 2.5% half-spread per leg plus costs, 2022–2026, on point-in-time revenue (correction of
 # 20 Nov 2026; was PCS +22.0% / 75%, CDS +32.0% / 61% on revenue scaled to reported results).
+# On that point-in-time series the stress test fails its criterion 1 (20-day IC t 1.80, t >= 2 needed) and
+# the bullish filter was post-hoc, so the Options page shows these with a caveat (OPT_CAVEAT, signals.js).
 OPTIONS_BACKTEST = {
     "PCS": {"label": "Put credit spread", "mean": 0.146, "hit": 0.679, "n": 28},
     "CDS": {"label": "Call debit spread", "mean": 0.235, "hit": 0.607, "n": 28},

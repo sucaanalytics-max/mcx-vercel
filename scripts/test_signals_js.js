@@ -311,7 +311,7 @@ const eps = [{ flag: 'turning_down', date: '2026-10-29', ret: null }];
 const verdictFx = { rules: [{ rule: 'Turning up', verdict: 'Most promising, not for MCX', detail: '52 episodes; MCX alone +1.5%' },
   { rule: 'Trade at ±2 SD', verdict: 'Not proven', detail: 'About 1 trade a year per stock; 8 test trades' },
   { rule: 'Turning down / top of the band', verdict: 'Exit flag, not a short', detail: 'Shorts lost in the rising market; returns below average' },
-  { rule: 'Revenue trend (10d > 45d), long only', verdict: 'Passes on MCX', detail: 'Sharpe 2.3' }] };
+  { rule: 'Revenue trend (10d > 45d), long only', verdict: 'Not proven', detail: 'Lagged buy-and-hold on MCX: +137% against +212%; the earlier Sharpe 2.3 was against cash' }] };
 const sig = M.signalRows({ name: 'MCX', today: { ...mcxLive, date: '2026-10-30' }, history: hist, flags: flagsFx, episodes: eps }, verdictFx);
 check('signals: five rules in order', sig.map(r => r.name), ['Turning up', 'At lower band', 'At upper band', 'Turning down', 'Revenue trend alone']);
 check('signals: rule definitions', sig.map(r => r.rule), ['ADR10 > ADR45 and z ≤ −1', 'z ≤ −2', 'z ≥ +2', 'ADR10 < ADR45 and z ≥ +1', 'ADR10 > ADR45']);
@@ -327,8 +327,8 @@ check('signals: revenue trend starts where the 10-day crossed (return rounded to
 check('signals: tested result is the verdict and its first clause', sig.map(r => r.tested),
   [{ verdict: 'Most promising, not for MCX', detail: '52 episodes' }, { verdict: 'Not proven', detail: 'About 1 trade a year per stock' },
    { verdict: 'Exit flag, not a short', detail: 'Shorts lost in the rising market' }, { verdict: 'Exit flag, not a short', detail: 'Shorts lost in the rising market' },
-   { verdict: 'Passes on MCX', detail: 'Sharpe 2.3' }]);
-check('signals: status on MCX', sig.map(r => r.status), ['Not proven', 'Not proven', 'Exit only', 'Exit only', 'Live']);
+   { verdict: 'Not proven', detail: 'Lagged buy-and-hold on MCX: +137% against +212%' }]);
+check('signals: status on MCX: nothing is live, the revenue trend lagged buy-and-hold', sig.map(r => r.status), ['Not proven', 'Not proven', 'Exit only', 'Exit only', 'Not proven']);
 check('signals: status on BSE: turning up is live, the trend alone is not proven',
   M.signalRows({ name: 'BSE', today: bseLive, history: hist, flags: flagsFx }, verdictFx).map(r => r.status), ['Live', 'Not proven', 'Exit only', 'Exit only', 'Not proven']);
 check('signals: every Motilal Oswal status is Not proven',
