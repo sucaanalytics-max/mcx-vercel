@@ -78,7 +78,7 @@ docs/           write-ups (not deployed); tasks/  todo + reports (not deployed)
 scripts/run_tests.sh -q                       # all tests; must be green before a push (hook)
 scripts/mcx_uv.sh python scripts/<job>.py     # any script with the locked deps
 scripts/mcx_uv.sh --extra research python -I research/<study>.py
-python3 scripts/freshness_scan.py             # data freshness per domain (read-only)
+python3 scripts/freshness_scan.py             # data freshness per domain, 60-day interior gaps, daily_verify status (read-only)
 scripts/run_cron.py valuation|models|momentum|commodity_signals|margins|oi [recent|latest|backfill]
 vercel deploy                                 # preview; previews are behind Vercel auth:
 vercel curl /api/quarterly --deployment <preview-url>
