@@ -2,7 +2,7 @@
 /api/valuation — EPS-Path Fair Value Model (Model A)
 
 Economic chain:
-  45DMA F&O Rev → Annualized Total Rev → PAT (55% margin) → EPS → Fair Value via P/E bands
+  45DMA F&O Rev → Annualized Total Rev → PAT (PAT_MARGIN) → EPS → Fair Value via P/E bands
 
 Primary: reads pre-computed valuations from mcx_valuation table (written by lib/cron_valuation.py: the Vercel cron, and scripts/run_cron.py valuation locally).
 
@@ -18,7 +18,7 @@ from lib.mcx_config import (
     TRADING_DAYS, PAT_MARGIN, NON_FO_REV_ANNUAL_CR, DILUTED_SHARES_CR,
     PE_MEAN_DEFAULT, PE_SD_DEFAULT,
     SUPABASE_ANON_KEY, supabase_read, supabase_read_all, now_ist,
-    RANGE_DAYS, DEFAULT_RANGE,
+    RANGE_DAYS, DEFAULT_RANGE, SCENARIO_DEFAULTS,
 )
 
 from lib import house_model
@@ -255,6 +255,8 @@ def generate_valuation(range_key=DEFAULT_RANGE):
         "history": history,
         "house": house,
         "house_error": house_error,
+        # the Scenarios page's starting inputs (lib/mcx_config.py; the page keeps none of its own)
+        "scenario_defaults": SCENARIO_DEFAULTS,
         "data_quality": {
             "valuation_rows": len(precomputed),
             "history_returned": len(history),

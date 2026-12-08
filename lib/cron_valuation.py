@@ -7,7 +7,7 @@ Computes today's (and last 30 days') valuations and upserts to mcx_valuation.
 Secured by CRON_SECRET — Vercel cron sends this automatically.
 Can also be triggered manually via GET with ?secret=<CRON_SECRET>.
 
-Chain: 45DMA F&O Rev → Annualized Rev → PAT (55%) → EPS → Fair Value via P/E bands
+Chain: 45DMA F&O Rev → Annualized Rev → PAT (PAT_MARGIN) → EPS → Fair Value via P/E bands
 """
 from http.server import BaseHTTPRequestHandler
 import json, math

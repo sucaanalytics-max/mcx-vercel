@@ -322,7 +322,10 @@ def test_valuation_basis():
              "implied_pe": 45.67, "signal": "OVERVALUED", "pe_mean_used": 40.04, "pe_sd_used": 6.91}
     pt = v.history_point(stale)
     eps = v.compute_eps_chain(12.91)["eps"]
-    check("eps from today's chain, not the stored 81.67", pt["eps"] == eps and abs(eps - 81.67) > 1, str(pt))
+    # The stale writer's 252 days and Rs 527 Cr at 55% happen to give almost the same EPS as the
+    # 8 Dec 2026 constants (421 Cr at 55.8%), so prove the stored eps is ignored with a sentinel.
+    check("eps from today's chain, not the stored one",
+          pt["eps"] == eps and v.history_point({**stale, "eps": 1.0})["eps"] == eps, str(pt))
     check("fair base = eps x the row's P/E", pt["fair_base"] == round(eps * 40.04, 2), str(pt))
     check("implied P/E recomputed", pt["implied_pe"] == round(3729.6 / eps, 2), str(pt))
     no_ma = v.history_point({"trading_date": "2020-01-01", "close_price": 100.0})
