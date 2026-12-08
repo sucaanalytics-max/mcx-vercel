@@ -14,13 +14,15 @@ Figures for the Today page (/api/exchange_dashboard?view=home).
   on 8 past days in 10. Signed percentiles matter: at midday the projection has
   mostly run high, so mirroring the size of those misses onto the upside (as a
   |error| percentile does) overstates how far above the projection the final goes.
+  The sessions come from the projection model now running once 40 have closed
+  (PROJECTION_MODEL_SINCE), else the last 90 of any model; the payload says which.
 """
 from datetime import date, datetime, timedelta
 
 from lib.mcx_config import (
     supabase_read_all, now_ist, is_trading_day,
     SESSION_START, MCX_MORNING_CLOSE, MCX_EVENING_CLOSE,
-    FINAL_ROW_SOURCES,
+    FINAL_ROW_SOURCES, PROJECTION_MODEL_SINCE, get_day_type,
 )
 try:
     from lib.mcx_config import MCX_SPECIAL_SESSIONS   # weekend Muhurat etc.
@@ -51,6 +53,8 @@ ACCURACY_SESSIONS = 90      # past normal sessions used to measure projection er
 ACCURACY_GRID = list(range(30, 841, 30))    # minutes after 09:00: 09:30 to 23:00
 ACCURACY_WINDOW = 20        # use the last snapshot in the 20 minutes up to each grid time
 ACCURACY_MIN_N = 20         # fewer days than this at a time: no figure
+BAND_MIN_SESSIONS = 40      # sessions since the model change before the band uses only them
+FLAG_DAY_TYPES = ("MEDIUM", "HIGH", "EXPIRY")   # the page says how past days of the type fared
 
 
 # ─── Calendar helpers ──────────────────────────────────────────────────────
@@ -182,34 +186,37 @@ def _quantile(xs, p):
     return xs[f] + (xs[c] - xs[f]) * (k - f)
 
 
-def projection_accuracy(snaps, days, today):
-    """Error of past live projections at each time of day, from stored snapshots.
+def _day_type(d_iso):
+    return get_day_type(datetime.fromisoformat(d_iso))
 
-    snaps: rows with trading_date, elapsed_min, proj_total_rev.
-    days: completed days (the finals). Part-day sessions are left out.
-    """
-    finals = {r["date"].isoformat(): r["total"] for r in days}
+
+def projections_by_day(snaps, finals, today):
+    """{date: [(elapsed_min, proj_total_rev), ...] sorted} for completed days before today."""
     by_day = {}
-    skip = THIN_SESSIONS | US_MARKET_HOLIDAYS
     for s in snaps:
         p, m, d = s.get("proj_total_rev"), s.get("elapsed_min"), s.get("trading_date")
         if not p or m is None or d not in finals or d >= today.isoformat():
             continue
         by_day.setdefault(d, []).append((m, p))
-    all_days = sorted(by_day)
-    use = [d for d in all_days if d not in skip][-ACCURACY_SESSIONS:]
-    thin = [d for d in all_days if d in THIN_SESSIONS and use and d >= use[0]]
-    us = [d for d in all_days if d in US_MARKET_HOLIDAYS and d not in THIN_SESSIONS and use and d >= use[0]]
-    for d in use:
-        by_day[d].sort()
+    for v in by_day.values():
+        v.sort()
+    return by_day
 
+
+def errors_at(by_day, finals, use, m):
+    """Signed error (projection / final - 1) of the last projection in the window up to minute m, per day."""
+    errs = []
+    for d in use:
+        inside = [p for (em, p) in by_day[d] if m - ACCURACY_WINDOW <= em <= m]
+        if inside:
+            errs.append(inside[-1] / finals[d] - 1)
+    return errs
+
+
+def error_grid(by_day, finals, use, minutes=ACCURACY_GRID):
     grid = []
-    for m in ACCURACY_GRID:
-        errs = []
-        for d in use:
-            inside = [p for (em, p) in by_day[d] if m - ACCURACY_WINDOW <= em <= m]
-            if inside:
-                errs.append(inside[-1] / finals[d] - 1)
+    for m in minutes:
+        errs = errors_at(by_day, finals, use, m)
         row = {"min": m, "time": minutes_to_clock(m), "n": len(errs),
                "q10_pct": None, "median_pct": None, "q90_pct": None, "p90_abs_pct": None}
         if len(errs) >= ACCURACY_MIN_N:
@@ -218,10 +225,80 @@ def projection_accuracy(snaps, days, today):
             row["q90_pct"] = round(_quantile(errs, 0.9) * 100, 2)
             row["p90_abs_pct"] = round(_quantile([abs(e) for e in errs], 0.9) * 100, 2)
         grid.append(row)
+    return grid
+
+
+def band_sessions(eligible, since=PROJECTION_MODEL_SINCE, min_n=BAND_MIN_SESSIONS, keep=ACCURACY_SESSIONS):
+    """The sessions the likely range is measured on: (dates, basis, sessions since the model change).
+
+    eligible: measurable sessions, oldest first (part-day sessions and US holidays already out).
+    The band describes the projection model now running, so it uses only sessions on or after
+    `since` (PROJECTION_MODEL_SINCE). Until `min_n` of those have closed, ten percentiles of a
+    handful of days would be noise, so it falls back to the last `keep` sessions of any model
+    (basis "all"); from then on the last `keep` sessions since the change (basis "model").
+    """
+    newer = [d for d in eligible if d >= since]
+    if len(newer) >= min_n:
+        return newer[-keep:], "model", len(newer)
+    return eligible[-keep:], "all", len(newer)
+
+
+def type_outside(by_day, finals, sessions, grid):
+    """How often `sessions` (past days of one type) landed outside the band `grid`.
+
+    by_min: at each grid time with a figure, how many of them had a projection then (n) and
+    how many of those finals fell outside [P / (1 + q90), P / (1 + q10)] (out); share_pct
+    pools every time. 8 in 10 inside means about 20% outside.
+    """
+    by_min, hit, tot = [], 0, 0
+    for row in grid:
+        if row["q10_pct"] is None:
+            continue
+        errs = errors_at(by_day, finals, sessions, row["min"])
+        out = sum(1 for e in errs if not row["q10_pct"] / 100 <= e <= row["q90_pct"] / 100)
+        by_min.append({"min": row["min"], "n": len(errs), "out": out})
+        hit, tot = hit + out, tot + len(errs)
+    return {"sessions": len(sessions), "share_pct": round(hit / tot * 100, 1) if tot else None,
+            "by_min": by_min}
+
+
+def projection_accuracy(snaps, days, today):
+    """Error of past live projections at each time of day, from stored snapshots.
+
+    snaps: rows with trading_date, elapsed_min, proj_total_rev.
+    days: completed days (the finals). Part-day sessions and US market holidays are left out.
+
+    One band for every day type, measured on band_sessions(). A band per day type was
+    tested (research/today_band_by_model.py, 8 Dec 2026): only LOW had the sessions for one,
+    and walked forward it held no more often than the pooled band at the same width, while
+    HIGH (9 days), EXPIRY (4) and MEDIUM (14) are far too few. So on a FLAG_DAY_TYPES day,
+    `today_type` reports how often past days of that type landed outside the pooled band.
+    """
+    finals = {r["date"].isoformat(): r["total"] for r in days}
+    by_day = projections_by_day(snaps, finals, today)
+    skip = THIN_SESSIONS | US_MARKET_HOLIDAYS
+    all_days = sorted(by_day)
+    eligible = [d for d in all_days if d not in skip]
+    use, basis, n_model = band_sessions(eligible)
+    thin = [d for d in all_days if d in THIN_SESSIONS and use and d >= use[0]]
+    us = [d for d in all_days if d in US_MARKET_HOLIDAYS and d not in THIN_SESSIONS and use and d >= use[0]]
+    grid = error_grid(by_day, finals, use)
+
+    today_type = get_day_type(datetime(today.year, today.month, today.day))
+    flag = None
+    if today_type in FLAG_DAY_TYPES:
+        flag = {"day_type": today_type,
+                **type_outside(by_day, finals, [d for d in use if _day_type(d) == today_type], grid)}
     return {
         "sessions": len(use),
         "first": use[0] if use else None,
         "last": use[-1] if use else None,
+        "basis": basis,
+        "model_since": PROJECTION_MODEL_SINCE,
+        "model_sessions": n_model,
+        "min_sessions": BAND_MIN_SESSIONS,
+        "today_day_type": today_type,
+        "today_type": flag,
         "excluded_part_day": len(thin),
         "excluded_us_holiday": len(us),
         "window_min": ACCURACY_WINDOW,

@@ -137,6 +137,54 @@ check("a time with too few days has no figure", (at[330]["n"], at[330]["p90_abs_
 check("sessions counted and window dates", (acc["sessions"], acc["first"], acc["last"]), (30, acc_days[0].isoformat(), acc_days[-1].isoformat()))
 check("part-day sessions are not measured", all(g["n"] <= 30 for g in acc["grid"]), True)
 
+# ── Which sessions the band uses: the current model's once 40 have closed ──
+pool = [f"2026-{m:02d}-{d:02d}" for m in (9, 10, 11, 12) for d in range(1, 29)]   # 112 fake sessions
+use, basis, n = hv.band_sessions(pool, since="2026-12-01", min_n=40, keep=90)
+check("fallback: 28 sessions since the change (< 40) -> the last 90 of any model",
+      (basis, n, len(use), use[0], use[-1]), ("all", 28, 90, pool[-90], "2026-12-28"))
+use, basis, n = hv.band_sessions(pool, since="2026-11-03", min_n=40, keep=90)
+check("40 or more since the change -> only those",
+      (basis, n, len(use), use[0]), ("model", 54, 54, "2026-11-03"))
+use, basis, n = hv.band_sessions(pool, since="2026-11-17", min_n=40, keep=90)
+check("exactly 40 since the change is enough", (basis, n, use[0]), ("model", 40, "2026-11-17"))
+use, basis, n = hv.band_sessions(pool, since="2026-11-18", min_n=40, keep=90)
+check("39 is not", (basis, n, len(use)), ("all", 39, 90))
+use, basis, n = hv.band_sessions(pool, since="2026-09-01", min_n=40, keep=90)
+check("more than 90 since the change -> the last 90 of them", (basis, n, len(use), use[-1]), ("model", 112, 90, "2026-12-28"))
+check("the live constant is a date", bool(date.fromisoformat(hv.PROJECTION_MODEL_SINCE)), True)
+
+# Through projection_accuracy: the fixture's 30 sessions all predate the change -> basis "all"
+check("payload says which sessions the band uses",
+      (acc["basis"], acc["model_since"], acc["model_sessions"], acc["min_sessions"]),
+      ("all", hv.PROJECTION_MODEL_SINCE, 0, hv.BAND_MIN_SESSIONS))
+saved = hv.PROJECTION_MODEL_SINCE
+try:
+    # Move the change back so 20 of the 30 sessions follow it: still < 40, so all 30 stay
+    hv.band_sessions.__defaults__ = (acc_days[10].isoformat(), hv.BAND_MIN_SESSIONS, hv.ACCURACY_SESSIONS)
+    a2 = hv.projection_accuracy(snaps, finals, TODAY)
+    check("20 since the change: still all 30, model_sessions 20", (a2["basis"], a2["sessions"], a2["model_sessions"]), ("all", 30, 20))
+    hv.band_sessions.__defaults__ = (acc_days[10].isoformat(), 20, hv.ACCURACY_SESSIONS)
+    a3 = hv.projection_accuracy(snaps, finals, TODAY)
+    check("enough since the change: only those, from the change on", (a3["basis"], a3["sessions"], a3["first"]),
+          ("model", 20, acc_days[10].isoformat()))
+finally:
+    hv.band_sessions.__defaults__ = (saved, hv.BAND_MIN_SESSIONS, hv.ACCURACY_SESSIONS)
+
+# Day type: one pooled band; on HIGH / EXPIRY / MEDIUM days, how past days of the type fared
+check("a LOW day carries no day-type note", (acc["today_day_type"], acc["today_type"]), ("LOW", None))
+exp_day = date(2026, 10, 19)                       # CrudeOil expiry (19th, a Monday)
+check("19 Oct 2026 is an expiry day", hv.get_day_type(datetime(2026, 10, 19)), "EXPIRY")
+oct_finals = hv.completed_days(rows_for(acc_days + [date(2026, 9, 7)], total=10.0), datetime(2026, 10, 19, 12))
+a4 = hv.projection_accuracy(snaps, oct_finals, exp_day)
+past_exp = [d for d in acc_days if hv.get_day_type(datetime(d.year, d.month, d.day)) == "EXPIRY"]
+check("expiry day: the note counts past expiry days in the pool", (a4["today_type"]["day_type"], a4["today_type"]["sessions"], len(past_exp) > 0),
+      ("EXPIRY", len(past_exp), True))
+row300 = [g for g in a4["grid"] if g["min"] == 300][0]
+outs = [e for d, e in zip(acc_days, errs) if d in past_exp and not row300["q10_pct"] / 100 <= e <= row300["q90_pct"] / 100]
+check("... and how many landed outside the band at 14:00", [x for x in a4["today_type"]["by_min"] if x["min"] == 300],
+      [{"min": 300, "n": len(past_exp), "out": len(outs)}])
+check("the band itself is the pooled one, as on a LOW day", a4["grid"], acc["grid"])
+
 # ── Whole payload from fixtures ────────────────────────────────────────────
 home = hv.generate_home(now=mid, rows=rows, snaps=snaps)
 check("payload basics", (home["success"], home["today"], home["today_final"], home["sessions_through"], len(home["averages"]), home["today_us_holiday"]),
