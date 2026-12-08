@@ -1206,10 +1206,71 @@ def cache_header(result, ok_value: str) -> str:
 
 # ─── EPS-PATH VALUATION MODEL (Model A) ────────────────────────────────────
 # Economic chain: 45DMA F&O Rev → Annualized → (+Non-F&O) → PAT → EPS → Fair Value
-PAT_MARGIN           = float(os.environ.get("MCX_PAT_MARGIN", "0.55"))        # PAT ÷ total income: FY26 54.8%, Q1 FY27 55.0%
-NON_FO_REV_ANNUAL_CR = float(os.environ.get("MCX_NON_FO_REV", "374.5"))      # ₹ Cr/yr outside F&O fees, last four reported quarters (Q2 FY26–Q1 FY27):
-                                                                              # non-F&O operating revenue 230.3 (reported revenue − daily F&O sums) + other income 144.2.
-                                                                              # Refresh each quarter. Replaces an undocumented 527.
+#
+# Trailing four reported quarters (QUARTERLY_ACTUALS in api/quarterly.py, Screener consolidated).
+# Refresh everything in this block each time a quarter is added (quarterly-updater checklist);
+# scripts/test_valuation_constants.py recomputes it from QUARTERLY_ACTUALS and fails until the
+# window names the latest quarter and the figures match. Set 8 Dec 2026 from Q3 FY26–Q2 FY27
+# (was Q2 FY26–Q1 FY27: 374.5 and 0.55, set 29 Sep 2026).
+VALUATION_TTM_QUARTERS = ("Q3 FY26", "Q4 FY26", "Q1 FY27", "Q2 FY27")
+TTM_REVENUE_CR       = 3057.0   # revenue from operations: 666 + 889 + 702 + 800
+TTM_OTHER_INCOME_CR  = 169.0    # other income: 31 + 36 + 50 + 52
+TTM_EXPENSES_CR      = 793.0    # operating expenses excl. depreciation: 172 + 224 + 208 + 189
+TTM_DEPRECIATION_CR  = 85.0     # 22 + 19 + 21 + 23
+TTM_PAT_CR           = 1799.0   # consolidated PAT: 401 + 530 + 413 + 455
+# Non-F&O operating revenue: reported revenue 3,057 − the daily F&O sums in mcx_daily_revenue
+# (607.15 + 811.10 + 645.66 + 741.13 = 2,805.04 Cr on 8 Dec 2026): 58.85 + 77.90 + 56.34 + 58.87 = 251.96.
+# The one input not in QUARTERLY_ACTUALS (it needs the daily table); /api/quarterly's
+# actuals carry fo_revenue_cr per quarter for the refresh.
+TTM_NON_FO_OPERATING_CR = 252.0
+# PAT ÷ total income (revenue + other income): 1,799 ÷ 3,226 = 0.558. P2-11's quarterly PAT fit
+# (PAT = 13.21 + 0.7688 × (revenue − expenses), api/quarterly.py) gives 1,793 on the same four
+# quarters, 0.556 of total income, so the two agree on the window. The fit's margin rises with
+# revenue (expenses are partly fixed): 0.57 at the Q3 FY27 projection (617.0 ÷ (1,033.8 + ~52
+# other income)), so at today's run rate this flat margin is the more conservative of the two.
+PAT_MARGIN           = float(os.environ.get("MCX_PAT_MARGIN", "0.558"))
+# ₹ Cr/yr outside F&O fees: non-F&O operating revenue 252.0 + other income 169.0 = 421.0.
+NON_FO_REV_ANNUAL_CR = float(os.environ.get("MCX_NON_FO_REV", str(TTM_NON_FO_OPERATING_CR + TTM_OTHER_INCOME_CR)))
 DILUTED_SHARES_CR    = float(os.environ.get("MCX_DILUTED_SHARES", "25.451"))  # 254.51M diluted shares
 PE_MEAN_DEFAULT      = float(os.environ.get("MCX_PE_MEAN", "34.79"))          # Dynamic PE median (trailing 252 obs)
 PE_SD_DEFAULT        = float(os.environ.get("MCX_PE_SD", "3.49"))             # Scaled MAD (robust PE dispersion)
+
+# ─── Scenarios page defaults (served by /api/valuation as `scenario_defaults`) ───────────
+# The page's editable inputs start here; assets/js/value.js keeps no numbers of its own
+# (scripts/test_value_js.js fails if they come back). Each value is one of:
+#   measured  the trailing four quarters above (refresh with them);
+#   actual    FY26 as reported (fixed);
+#   house     the Tusk house model, lib/house_model.py (scripts/test_valuation_constants.py
+#             checks they match it): FY28 ₹15 Cr/day × 260, non-F&O and other income
+#             338.11 (FY26) +20% to FY27 = 405.7 and +15% to FY28 = 466.6, PAT 57%, base 48×;
+#   page      a page input with no source in the house model, kept from before 8 Dec 2026.
+# Shares, sessions (FY27 / FY28: house_model.HOUSE_DAYS) and the price come from the API's
+# live figures; revenue per day starts at today's projection (the 45-day ADR until it loads).
+_TTM_PBT_CR = TTM_REVENUE_CR - TTM_EXPENSES_CR - TTM_DEPRECIATION_CR + TTM_OTHER_INCOME_CR   # 2,348
+SCENARIO_DEFAULTS = {
+    # One year at a revenue per day: revenue − costs + other income = PBT, − tax = PAT
+    "year": {
+        "pe": 42,                                                          # page
+        "opex": TTM_EXPENSES_CR + TTM_DEPRECIATION_CR,                     # measured: 793 + 85 = 878
+        "other": TTM_OTHER_INCOME_CR,                                      # measured: 169
+        "tax": round((1 - TTM_PAT_CR / _TTM_PBT_CR) * 100, 1),             # measured: 1 − 1,799 ÷ 2,348 = 23.4%
+    },
+    "adj": {"bearRev": -15, "bearPe": -10, "bullRev": 15, "bullPe": 10},  # page
+    # The FY table ("Based on the latest trend": the Tusk sheet's layout)
+    "trend": {
+        # actual: F&O daily sum 2,090.95 over 257 sessions (8.136 a day); non-F&O 211.06 + other income 127.05;
+        # PAT 1,332 ÷ total 2,429.05 = 54.8%. P/E: page.
+        "26": {"adr": 8.136, "days": 257, "other": 338.1, "margin": 54.8, "pe": 55},
+        # FY27: other and margin house; revenue per day and P/E page
+        "27": {"adr": 11.2, "days": 256, "other": 405.7, "margin": 57, "pe": 42},
+        # FY28: all house (base case P/E)
+        "28": {"adr": 15.0, "days": 260, "other": 466.6, "margin": 57, "pe": 48},
+    },
+    # FY27 bear / base / bull: other and margin house (FY27), P/Es page, discount = the house hurdle
+    "cases": {
+        "bear": {"growth": 0, "adr": 11.2, "other": 405.7, "margin": 57, "pe": 36},
+        "base": {"growth": 0, "adr": 11.2, "other": 405.7, "margin": 57, "pe": 42},
+        "bull": {"growth": 0, "adr": 11.2, "other": 405.7, "margin": 57, "pe": 48},
+    },
+    "disc": 18,
+}

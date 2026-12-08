@@ -123,5 +123,23 @@ check('regression cases without a price: no comparison', M.regressionCases(REG, 
 check('a payload from before the cases: null', M.regressionCases({ value: 3501, low: 2649, high: 4627 }, 4112.3), null);
 check('no regression: null', M.regressionCases(null, 4112.3), null);
 
+// Scenarios: the starting inputs come only from /api/valuation's scenario_defaults
+// (lib/mcx_config.py SCENARIO_DEFAULTS). Fails if numbers come back into value.js or index.html.
+{
+  const src = fs.readFileSync(path.join(__dirname, '..', 'assets', 'js', 'value.js'), 'utf8');
+  const a = src.indexOf('//  Scenarios'), b = src.indexOf('MCX.value = {');
+  const sc = src.slice(a, b);
+  const decl = sc.slice(sc.indexOf('const SC = {'), sc.indexOf('};', sc.indexOf('const SC = {')));
+  check('the SC declaration holds no numbers', decl.match(/\d+(\.\d+)?/g), null);
+  const keys = 'rev|pe|opex|other|tax|adr|days|margin|growth|disc|bearRev|bearPe|bullRev|bullPe';
+  check('no input key gets a literal number in the Scenarios code',
+    sc.match(new RegExp(`\\b(${keys})\\s*:\\s*-?\\d`, 'g')), null);
+  check('no old default value in the Scenarios code', sc.match(/\b(12\.62|51\.5|13\.5|403|336|280|700|126|20\.3)\b/g), null);
+  check('defaults are read from the API', /v\.scenario_defaults/.test(sc), true);
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  check('the sliders carry no starting value in index.html',
+    ['fcRevSlider', 'fcRevInput', 'fcPeSlider', 'fcPeInput'].filter(id => new RegExp(`id="${id}"[^>]*\\svalue=`).test(html)), []);
+}
+
 console.log(failed ? `\n${failed} FAILED` : '\nAll value model tests passed.');
 process.exit(failed ? 1 : 0);

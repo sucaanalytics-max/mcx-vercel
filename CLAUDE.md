@@ -139,7 +139,11 @@ when that was run). Quarterly actuals are **code**, not a table:
 - **Fee schedule and valuation constants** only in `lib/mcx_config.py`; so are
   the range chips (`RANGE_DAYS`, `BOUNDED_RANGE_DAYS` for endpoints without
   Max, `DEFAULT_RANGE`; keep them in step with `RANGE_TRADING_DAYS` in
-  `assets/js/core.js`), `FINAL_ROW_SOURCES` and `safe_float`.
+  `assets/js/core.js`), `FINAL_ROW_SOURCES` and `safe_float`. `PAT_MARGIN` and
+  `NON_FO_REV_ANNUAL_CR` come from the last four reported quarters: refresh them
+  with every new quarter (`scripts/test_valuation_constants.py` fails until you
+  do). The Scenarios page's starting inputs are `SCENARIO_DEFAULTS`, served by
+  `/api/valuation`; `assets/js/value.js` keeps none of its own.
 - **Projection changes**: a change that alters `proj_total_rev` moves
   `PROJECTION_MODEL_SINCE` (`lib/mcx_config.py`) to the first full session
   after it goes live on the relay. The Today page's likely range uses only

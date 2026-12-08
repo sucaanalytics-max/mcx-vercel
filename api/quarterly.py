@@ -47,6 +47,10 @@ except ImportError:                             # older lib: fixed 23:30 close
 
 
 # ─── Quarterly Actuals (from Screener.in, validated) ─────────────────────────
+# other_income_cr and depreciation_cr (Screener consolidated, from Q2 FY25) feed the
+# trailing-four-quarter valuation constants in lib/mcx_config.py (VALUATION_TTM_QUARTERS):
+# add both with every new quarter, then refresh those constants (the quarterly-updater
+# checklist; scripts/test_valuation_constants.py fails until they match).
 QUARTERLY_ACTUALS = [
     {"quarter": "Q4 FY24", "label": "Mar 2024", "fy": "FY24", "q_num": 4,
      "start": "2024-01-01", "end": "2024-03-31",
@@ -56,27 +60,34 @@ QUARTERLY_ACTUALS = [
      "revenue_cr": 234, "expenses_cr": 102, "pat_cr": 111},
     {"quarter": "Q2 FY25", "label": "Sep 2024", "fy": "FY25", "q_num": 2,
      "start": "2024-07-01", "end": "2024-09-30",
-     "revenue_cr": 286, "expenses_cr": 106, "pat_cr": 154},
+     "revenue_cr": 286, "expenses_cr": 106, "pat_cr": 154,
+     "other_income_cr": 26, "depreciation_cr": 14},
     {"quarter": "Q3 FY25", "label": "Dec 2024", "fy": "FY25", "q_num": 3,
      "start": "2024-10-01", "end": "2024-12-31",
-     "revenue_cr": 301, "expenses_cr": 108, "pat_cr": 160},
+     "revenue_cr": 301, "expenses_cr": 108, "pat_cr": 160,
+     "other_income_cr": 24, "depreciation_cr": 15},
     {"quarter": "Q4 FY25", "label": "Mar 2025", "fy": "FY25", "q_num": 4,
      "start": "2025-01-01", "end": "2025-03-31",
-     "revenue_cr": 291, "expenses_cr": 131, "pat_cr": 135},
+     "revenue_cr": 291, "expenses_cr": 131, "pat_cr": 135,
+     "other_income_cr": 30, "depreciation_cr": 22},
     {"quarter": "Q1 FY26", "label": "Jun 2025", "fy": "FY26", "q_num": 1,
      "start": "2025-04-01", "end": "2025-06-30",
-     "revenue_cr": 373, "expenses_cr": 132, "pat_cr": 203},
+     "revenue_cr": 373, "expenses_cr": 132, "pat_cr": 203,
+     "other_income_cr": 33, "depreciation_cr": 17},
     {"quarter": "Q2 FY26", "label": "Sep 2025", "fy": "FY26", "q_num": 2,
      "start": "2025-07-01", "end": "2025-09-30",
-     "revenue_cr": 374, "expenses_cr": 132, "pat_cr": 197},
+     "revenue_cr": 374, "expenses_cr": 132, "pat_cr": 197,
+     "other_income_cr": 27, "depreciation_cr": 20},
     {"quarter": "Q3 FY26", "label": "Dec 2025", "fy": "FY26", "q_num": 3,
      "start": "2025-10-01", "end": "2025-12-31",
-     "revenue_cr": 666, "expenses_cr": 172, "pat_cr": 401},
+     "revenue_cr": 666, "expenses_cr": 172, "pat_cr": 401,
+     "other_income_cr": 31, "depreciation_cr": 22},
     # Q4 FY26 reported May 2026 (Screener.in consolidated; triple-corroborated
     # with Business Standard + MarketsMojo). Revenue +205% YoY, PAT +291% YoY.
     {"quarter": "Q4 FY26", "label": "Mar 2026", "fy": "FY26", "q_num": 4,
      "start": "2026-01-01", "end": "2026-03-31",
-     "revenue_cr": 889, "expenses_cr": 224, "pat_cr": 530},
+     "revenue_cr": 889, "expenses_cr": 224, "pat_cr": 530,
+     "other_income_cr": 36, "depreciation_cr": 19},
     # Q1 FY27 reported 04 Aug 2026 (Screener.in consolidated; corroborated with
     # Business Standard/Capital Market, Trendlyne, MarketsMojo and the filing via
     # ScanX — all six agree exactly). Revenue +88% YoY, PAT +103% YoY.
@@ -87,7 +98,8 @@ QUARTERLY_ACTUALS = [
     # the clearing-corporation subsidiary. No exceptional/extraordinary items.
     {"quarter": "Q1 FY27", "label": "Jun 2026", "fy": "FY27", "q_num": 1,
      "start": "2026-04-01", "end": "2026-06-30",
-     "revenue_cr": 702, "expenses_cr": 208, "pat_cr": 413, "reported": "2026-08-04"},
+     "revenue_cr": 702, "expenses_cr": 208, "pat_cr": 413,
+     "other_income_cr": 50, "depreciation_cr": 21, "reported": "2026-08-04"},
     # Q2 FY27 reported 03 Nov 2026 (Screener.in consolidated; revenue and PAT
     # corroborated with Business Standard, Kotak Neo, Angel One, Multibagg and
     # Investywise, citing the BSE filing). Revenue +114% YoY, PAT +130% YoY.
@@ -97,7 +109,8 @@ QUARTERLY_ACTUALS = [
     # Tax was ~185 Cr (~29% effective vs ~21% in Q1), so PAT grew less than PBT.
     {"quarter": "Q2 FY27", "label": "Sep 2026", "fy": "FY27", "q_num": 2,
      "start": "2026-07-01", "end": "2026-09-30",
-     "revenue_cr": 800, "expenses_cr": 189, "pat_cr": 455, "reported": "2026-11-03"},
+     "revenue_cr": 800, "expenses_cr": 189, "pat_cr": 455,
+     "other_income_cr": 52, "depreciation_cr": 23, "reported": "2026-11-03"},
 ]
 
 # "reported" is the date a quarter's results were published, where known. The run-rate

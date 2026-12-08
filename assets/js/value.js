@@ -539,6 +539,8 @@
   function renderFairValue() {
     const v = FV.data;
     if (!v) return;
+    const c0 = v.snapshot && v.snapshot.eps_chain, md = $('mdRunRate');      // the method note, from the live constants
+    if (c0 && md) md.textContent = `run-rate EPS = (45-day revenue per day × ${c0.trading_days} + ₹${num(c0.non_fo_rev_cr, 1)} Cr) × ${num(c0.pat_margin * 100, 1)}% ÷ shares\nfair value   = run-rate EPS × median P/E of the last 252 days`;
     const h = v.house;
     if (!h) { MCX.ui.error($('fvStats'), v.house_error ? 'House model unavailable: ' + v.house_error : 'No house model.', mountFairValue); return; }
     if (!FV.inp) { FV.inp = houseInputs(h); FV.calc = houseCalc(FV.inp, h.shares_cr, MCX.market.ist().iso); renderInputs(h); }
@@ -642,7 +644,7 @@
       + 'The margin is applied to total revenue including other income, which is how the sheet’s figures are computed. The target is P/E on FY28 earnings, brought back to FY27 and then to today.</span>';
 
     $('fvDdChain').innerHTML = chain([
-      ['Run-rate EPS', `₹${num(c.eps, 2)}`, `ADR ₹${num(c.ma45_rev_cr, 2)} Cr × ${c.trading_days} days + non-F&amp;O ₹${num(c.non_fo_rev_cr, 1)} Cr, × ${Math.round(c.pat_margin * 100)}%, ÷ ${num(c.diluted_shares_cr, 3)} Cr shares`],
+      ['Run-rate EPS', `₹${num(c.eps, 2)}`, `ADR ₹${num(c.ma45_rev_cr, 2)} Cr × ${c.trading_days} days + non-F&amp;O ₹${num(c.non_fo_rev_cr, 1)} Cr, × ${num(c.pat_margin * 100, 1)}%, ÷ ${num(c.diluted_shares_cr, 3)} Cr shares`],
       ['Multiple', `${num(pe, 1)}×`, `Median of the stock’s own P/E on run-rate EPS; band ±1 SD = ${num(pb.bear_pe, 1)}–${num(pb.bull_pe, 1)}×`],
       ['Fair value today', `₹${num(fv.base, 0)}`, `Range ₹${num(fv.bear, 0)} – ${num(fv.bull, 0)} · no discounting: a spot multiple on current earnings`],
       ['Revenue priced in', `₹${num(implied, 2)} Cr/day`, `What today’s price needs at ${num(pe, 1)}×; each ₹1 Cr a day is worth about ₹${num(c.trading_days * c.pat_margin / c.diluted_shares_cr * pe, 0)} a share`],
@@ -706,20 +708,20 @@
   // ════════════════════════════════════════════════════════════════════════
   //  Scenarios
   // ════════════════════════════════════════════════════════════════════════
-  // Editable house defaults; shares, sessions and the price come from the backend unless the user edits them
-  const SC = { rev: 12.62, pe: 42, opex: 700, other: 126, tax: 20.3, shares: null, days: null, cmp: null,
-               adj: { bearRev: -15, bearPe: -10, bullRev: 15, bullPe: 10 }, touched: new Set(), ready: false,
-               trend: { 26: { adr: 9.1, days: 257, other: 280, margin: 51.5, pe: 55 }, 27: { adr: 11.2, days: 256, other: 336, margin: 60, pe: 42 }, 28: { adr: 13.5, days: 260, other: 403, margin: 60, pe: 55 } },
-               cases: { bear: { growth: 0, adr: 11.2, other: 336, margin: 60, pe: 36 }, base: { growth: 0, adr: 11.2, other: 336, margin: 60, pe: 42 }, bull: { growth: 0, adr: 11.2, other: 336, margin: 60, pe: 48 } },
-               disc: 18 };
+  // Every starting input comes from the backend: /api/valuation's scenario_defaults (lib/mcx_config.py
+  // SCENARIO_DEFAULTS), its live shares and sessions, and the price. This file keeps no numbers of its
+  // own (scripts/test_value_js.js checks). Revenue per day starts at today's projection, else the 45-day ADR.
+  const SC = { rev: null, pe: null, opex: null, other: null, tax: null, shares: null, days: null, cmp: null,
+               adj: null, trend: null, cases: null, disc: null, touched: new Set(), ready: false, built: false };
   const ASSUMP = [['opex', 'Operating costs, a year', '₹ Cr', 10], ['other', 'Other income, a year', '₹ Cr', 10], ['tax', 'Tax rate', '%', 0.1],
                   ['shares', 'Diluted shares', 'Cr', 0.001], ['days', 'Trading days in the year', 'days', 1], ['cmp', 'Share price', '₹', 1]];
   const inputBox = (attrs, val, unit, step, label) => `<span class="hin-box"><input type="number" inputmode="decimal" step="${step}" ${attrs} value="${val ?? ''}" aria-label="${esc(label)}"><small>${unit}</small></span>`;
   const cellInput = (attrs, val, step, label) => `<input type="number" inputmode="decimal" class="cell-input" step="${step}" ${attrs} value="${val}" aria-label="${esc(label)}">`;
   const scA = () => ({ days: SC.days, opex: SC.opex, other: SC.other, tax: SC.tax, shares: SC.shares });
 
-  // Built once, so typing never loses focus; outputs update in place
+  // Built once, when the defaults arrive, so typing never loses focus; outputs update in place
   function buildScenarios() {
+    SC.built = true;
     $('scAssumpForm').innerHTML = ASSUMP.map(([k, lab, unit, step]) => `<label class="hin"><span>${lab}</span>${inputBox(`data-sc="${k}"`, SC[k], unit, step, lab)}</label>`).join('');
     $('scAdjust').innerHTML = `<span>Bear: revenue ${cellInput('data-adj="bearRev"', SC.adj.bearRev, 1, 'Bear case: change in revenue per day, %')}% and P/E ${cellInput('data-adj="bearPe"', SC.adj.bearPe, 1, 'Bear case: change in P/E, %')}%</span>`
       + `<span>Bull: revenue ${cellInput('data-adj="bullRev"', SC.adj.bullRev, 1, 'Bull case: change in revenue per day, %')}% and P/E ${cellInput('data-adj="bullPe"', SC.adj.bullPe, 1, 'Bull case: change in P/E, %')}%</span>`;
@@ -741,12 +743,12 @@
   }
 
   function syncSliders() {
-    $('fcRevSlider').value = SC.rev; $('fcRevInput').value = SC.rev;
-    $('fcPeSlider').value = SC.pe; $('fcPeInput').value = SC.pe;
+    if (SC.rev !== null) { $('fcRevSlider').value = SC.rev; $('fcRevInput').value = SC.rev; }
+    if (SC.pe !== null) { $('fcPeSlider').value = SC.pe; $('fcPeInput').value = SC.pe; }
   }
 
   function renderScenarios() {
-    if (!SC.shares || !SC.days || !SC.cmp) return;             // waiting for the backend figures
+    if (!SC.built || !SC.rev || !SC.shares || !SC.days || !SC.cmp) return;   // waiting for the backend figures
     const a = scA(), base = yearModel(SC.rev, SC.pe, a), cmp = SC.cmp, gap = (base.price / cmp - 1) * 100;
     const cp = currentPrice(), t = MCX.store.get('ttmEps');
     $('scKicker').textContent = `Scenarios · price ₹${num(cmp, 0)}${cp ? `, ${cp.label}` : ''} · revenue per day starts at today’s projection`;
@@ -786,6 +788,7 @@
   }
 
   function renderEarningsTables() {
+    if (!SC.built) return;
     const sh = SC.shares, cmp = SC.cmp;
     const set = (sel, v) => { const el = document.querySelector(sel); if (el) el.innerHTML = v; };
     ['26', '27', '28'].forEach(y => {
@@ -803,8 +806,21 @@
     });
   }
 
+  // The page's starting inputs, once: later loads keep what the user typed
+  function applyScenarioDefaults(d, c) {
+    const copy = o => JSON.parse(JSON.stringify(o));
+    Object.assign(SC, copy(d.year));
+    SC.adj = copy(d.adj); SC.trend = copy(d.trend); SC.cases = copy(d.cases); SC.disc = d.disc;
+    if (!SC.touched.has('rev') && SC.rev === null && c.ma45_rev_cr > 0) SC.rev = +c.ma45_rev_cr.toFixed(2);
+    buildScenarios(); syncSliders();
+  }
+
   function fillScenarioInputs(v, q) {
     const c = v.snapshot.eps_chain;
+    if (!SC.built) {
+      if (!v.scenario_defaults) throw new Error('the backend sent no scenario defaults');
+      applyScenarioDefaults(v.scenario_defaults, c);
+    }
     const put = (k, val) => { if (!SC.touched.has(k) && val !== null && val !== undefined) { SC[k] = val; const el = document.querySelector(`[data-sc="${k}"]`); if (el) el.value = val; } };
     put('shares', c.diluted_shares_cr); put('days', c.trading_days);
     const cp = currentPrice();
@@ -830,7 +846,6 @@
     MCX.poll.kick('cmp');
   }
 
-  buildScenarios();
   const num0 = el => { const v = parseFloat(el.value); return isFinite(v) ? v : null; };
   $('scenarios').addEventListener('input', e => {
     const el = e.target;
