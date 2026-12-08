@@ -56,6 +56,73 @@ REVIEW_THRESHOLD_PCT = 5.0   # flag, don't replace, other sources beyond this
 # other non-relay write over a relay row is still refused.
 RECONCILED_DATA_SOURCE = "mcx_historical_reconciled"
 DEFAULT_DAYS = 3             # T-1's options leg is often unsettled at 07:00
+# Older rows from a replaceable source are checked again every morning until a
+# check settles them ("ok"), however long MCX takes to finalise the report. Up
+# to 8 Dec 2026 a row was checked on DEFAULT_DAYS mornings only, so a short
+# relay row whose report was still partial on all three was never compared.
+RECHECK_DAYS = 30            # calendar days back
+# Dates whose last check said "ok", so later runs skip them. Local to the Mac
+# that runs this (gitignored); losing it only means one run re-checks 30 days.
+RECONCILE_STATE = os.environ.get("MCX_RECONCILE_STATE") or os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".claude", "state", "reconcile-state.json")
+# relay_heartbeat row this run writes its outcome to (the relay's own row is
+# MCX_RELAY_ID, "default"); /api/refresh?health=1 ignores it for relay health.
+RUN_STATUS_ID = "daily_verify"
+
+
+def load_settled(path=None):
+    """{date: note} of dates already settled; {} when the file is missing or bad."""
+    try:
+        with open(path or RECONCILE_STATE) as f:
+            return dict(json.load(f).get("settled") or {})
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def save_settled(settled, today_iso, path=None):
+    """Write the settled dates, dropping those older than RECHECK_DAYS + 15."""
+    path = path or RECONCILE_STATE
+    cutoff = (datetime.strptime(today_iso, "%Y-%m-%d") - timedelta(days=RECHECK_DAYS + 15)).strftime("%Y-%m-%d")
+    keep = {d: v for d, v in settled.items() if d >= cutoff}
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump({"settled": keep}, f, indent=1, sort_keys=True)
+    os.replace(tmp, path)
+
+
+def recheck_candidates(t, verified, settled, read=None):
+    """Older stored rows to reconcile this morning: trading dates within
+    RECHECK_DAYS of t, not among the dates verify_date already covers, from a
+    replaceable source (relay EOD, historical, or a reconciled replacement,
+    which may itself have come from a report that was not final), and not yet
+    settled. Oldest first. A failed read raises."""
+    since = (t - timedelta(days=RECHECK_DAYS)).strftime("%Y-%m-%d")
+    rows = (read or (lambda: supabase_read_all(
+        "mcx_daily_revenue",
+        f"?trading_date=gte.{since}&select=trading_date,total_rev_cr,fut_rev_cr,opt_rev_cr,"
+        f"fut_notl_cr,opt_prem_cr,source,data_source&order=trading_date.asc",
+        max_rows=200)))() or []
+    today = t.strftime("%Y-%m-%d")
+    return [r for r in rows
+            if r["trading_date"] < today and r["trading_date"] not in verified
+            and r["trading_date"] not in settled and r.get("source") in REPLACEABLE_SOURCES]
+
+
+def write_run_status(status, summary, t=None, upsert=None):
+    """One relay_heartbeat row (relay_id 'daily_verify') with this run's outcome:
+    status 'ok' / 'issues' / 'failed', last_error the first problems. Returns an
+    error string, or None. Never raises: a failed write is printed and the
+    run's exit code still reports the run."""
+    t = t or now_ist()
+    row = {"relay_id": RUN_STATUS_ID, "heartbeat_at": t.strftime("%Y-%m-%dT%H:%M:%S+05:30"),
+           "trading_date": t.strftime("%Y-%m-%d"), "status": status,
+           "last_error": (summary or None) and summary[:200]}
+    try:
+        (upsert or supabase_upsert)("relay_heartbeat", row, on_conflict="relay_id")
+        return None
+    except Exception as e:                     # noqa: BLE001 - report only
+        return f"{type(e).__name__}: {str(e)[:150]}"
 
 
 def reconcile_decision(stored, hist, tolerance_pct=RECONCILE_TOLERANCE_PCT):
@@ -381,6 +448,54 @@ def dates_to_verify(t, days):
     return out
 
 
+def reconcile_row(date_iso, rev, result):
+    """Compare a stored row with MCX's historical report (see
+    reconcile_decision) and replace it when it is out by more than the
+    tolerance. Adds to result's issues / actions, sets result["reconcile"] to
+    the action ("unsettled", "ok", "replace", "review") or None when there was
+    no report, and returns it."""
+    # Reconcile with MCX's historical report (see reconcile_decision).
+    # The report lags ~1 trading day on the OPTIONS leg: for T-1 it often
+    # returns futures only, which is incomplete, not a divergence. Such
+    # days are skipped and checked again on later mornings until settled
+    # (DEFAULT_DAYS, then recheck_candidates up to RECHECK_DAYS back).
+    result["reconcile"] = None
+    hist = fetch_mcx_historical(date_iso)
+    if hist:
+        action, delta_pct, why = reconcile_decision(rev, hist)
+        result["reconcile"] = action
+        if action == "unsettled":
+            result["actions"].append(
+                f"Historical not yet settled (got {hist['total_rev_cr']:.2f} Cr, "
+                f"opt={hist.get('opt_rev_cr') or 0:.2f}; {why}) — cross-check skipped"
+            )
+        elif action == "replace":
+            err = replace_with_historical(date_iso, hist)
+            if err:
+                result["issues"].append(
+                    f"Stored {rev['source']} {rev['total_rev_cr']:.4f} differs from historical "
+                    f"{hist['total_rev_cr']:.4f} ({delta_pct:+.2f}%) but replace failed: {err}")
+            else:
+                result["revenue"] = hist["total_rev_cr"]
+                result["source"] = "mcx_historical"
+                result["actions"].append(
+                    f"Replaced {rev['source']} {rev['total_rev_cr']:.4f} with historical "
+                    f"{hist['total_rev_cr']:.4f} Cr ({delta_pct:+.2f}%)")
+        elif action == "review":
+            result["issues"].append(
+                f"Historical API divergence vs stored ({rev['source']}): "
+                f"{hist['total_rev_cr']:.4f} vs {rev['total_rev_cr']:.4f} ({delta_pct:+.1f}%) — review"
+            )
+    elif _hist_unavailable:
+        result["issues"].append(f"MCX historical client unavailable ({_hist_unavailable}) "
+                                f"— cross-check skipped; run under the homebrew python")
+    else:
+        # Even T-1 has at least its futures leg by 07:00, so no report at all
+        # means the fetch failed. Say so: a silent skip hides a short row.
+        result["issues"].append("MCX historical report unavailable — cross-check skipped")
+    return result["reconcile"]
+
+
 def verify_date(date_iso):
     """Verify a single trading date. Returns dict with status."""
     result = {"date": date_iso, "issues": [], "actions": []}
@@ -414,42 +529,7 @@ def verify_date(date_iso):
         elif rev["total_rev_cr"] > 30.0:
             result["issues"].append(f"Revenue unusually high: {rev['total_rev_cr']:.4f}")
 
-        # Reconcile with MCX's historical report (see reconcile_decision).
-        # The report lags ~1 trading day on the OPTIONS leg: for T-1 it often
-        # returns futures only, which is incomplete, not a divergence. Such
-        # days are skipped and picked up on a later morning (DEFAULT_DAYS).
-        hist = fetch_mcx_historical(date_iso)
-        if hist:
-            action, delta_pct, why = reconcile_decision(rev, hist)
-            if action == "unsettled":
-                result["actions"].append(
-                    f"Historical not yet settled (got {hist['total_rev_cr']:.2f} Cr, "
-                    f"opt={hist.get('opt_rev_cr') or 0:.2f}; {why}) — cross-check skipped"
-                )
-            elif action == "replace":
-                err = replace_with_historical(date_iso, hist)
-                if err:
-                    result["issues"].append(
-                        f"Stored {rev['source']} {rev['total_rev_cr']:.4f} differs from historical "
-                        f"{hist['total_rev_cr']:.4f} ({delta_pct:+.2f}%) but replace failed: {err}")
-                else:
-                    result["revenue"] = hist["total_rev_cr"]
-                    result["source"] = "mcx_historical"
-                    result["actions"].append(
-                        f"Replaced {rev['source']} {rev['total_rev_cr']:.4f} with historical "
-                        f"{hist['total_rev_cr']:.4f} Cr ({delta_pct:+.2f}%)")
-            elif action == "review":
-                result["issues"].append(
-                    f"Historical API divergence vs stored ({rev['source']}): "
-                    f"{hist['total_rev_cr']:.4f} vs {rev['total_rev_cr']:.4f} ({delta_pct:+.1f}%) — review"
-                )
-        elif _hist_unavailable:
-            result["issues"].append(f"MCX historical client unavailable ({_hist_unavailable}) "
-                                    f"— cross-check skipped; run under the homebrew python")
-        else:
-            # Even T-1 has at least its futures leg by 07:00, so no report at all
-            # means the fetch failed. Say so: a silent skip hides a short row.
-            result["issues"].append("MCX historical report unavailable — cross-check skipped")
+        reconcile_row(date_iso, rev, result)
     else:
         result["issues"].append("MISSING from mcx_daily_revenue")
         # Try to backfill
@@ -506,6 +586,29 @@ def quarter_coverage_report(read=None, actuals=None):
 
 
 def main():
+    """Run the checks, then record the outcome in relay_heartbeat
+    (RUN_STATUS_ID): 'ok', 'issues' (with the first problems) or 'failed'
+    when the run itself crashed. Exit code: 0 only when every date is OK."""
+    problems = []
+    try:
+        rc = _main_body(problems)
+    except Exception as e:
+        err = write_run_status("failed", f"{type(e).__name__}: {e}")
+        if err:
+            print(f"Run status not written: {err}")
+        raise
+    err = write_run_status("ok" if not problems else "issues", "; ".join(problems))
+    print(f"Run status: {'ok' if not problems else 'issues'}"
+          + (f" (not written: {err})" if err else " (relay_heartbeat daily_verify)"))
+    return rc
+
+
+RECHECK_UNSETTLED_ISSUE_DAYS = 7   # an older report still partial after this is an issue
+
+
+def _main_body(problems):
+    """main() without the status write. Appends one short line per problem
+    (a date with issues, a failed soft step, a quarter outside the band)."""
     days = DEFAULT_DAYS
     for i, arg in enumerate(sys.argv):
         if arg == "--days" and i + 1 < len(sys.argv):
@@ -520,8 +623,14 @@ def main():
     print("=" * 70)
 
     all_ok = calendar_check()
-    for date_iso in dates_to_verify(t, days):
+    if not all_ok:
+        problems.append("calendar STALE")
+    settled = load_settled()
+    verified = dates_to_verify(t, days)
+    for date_iso in verified:
         result = verify_date(date_iso)
+        if result.get("reconcile") == "ok":
+            settled[date_iso] = f"ok {t.strftime('%Y-%m-%d')}"
 
         status_icon = "OK" if result["status"] == "OK" else "!!"
         rev_str = f"{result.get('revenue', 0):.4f} Cr" if result.get("revenue") else "NO DATA"
@@ -539,6 +648,41 @@ def main():
 
         if result["status"] != "OK":
             all_ok = False
+            problems.append(f"{date_iso}: {result['issues'][0][:80]}")
+
+    # 1b. Older rows not yet settled: reconcile until a check says "ok".
+    print(f"\nRe-check of older unsettled rows (last {RECHECK_DAYS} days)...")
+    try:
+        older = recheck_candidates(t, set(verified), settled)
+    except Exception as e:
+        older = []
+        all_ok = False
+        problems.append(f"recheck read failed: {type(e).__name__}")
+        print(f"  ISSUE: mcx_daily_revenue read failed ({type(e).__name__}: {str(e)[:120]})")
+    if not older:
+        print("  none")
+    for rev in older:
+        d = rev["trading_date"]
+        result = {"date": d, "issues": [], "actions": []}
+        action = reconcile_row(d, rev, result)
+        age = (t.date() - datetime.strptime(d, "%Y-%m-%d").date()).days
+        if action == "unsettled" and age > RECHECK_UNSETTLED_ISSUE_DAYS:
+            result["issues"].append(f"historical report still not settled after {age} days")
+        if action == "ok":
+            settled[d] = f"ok {t.strftime('%Y-%m-%d')}"
+        tag = "OK" if not result["issues"] else "!!"
+        print(f"  [{tag}] {d}  {rev['total_rev_cr']:.4f} Cr ({rev.get('source')})  {action or 'no report'}")
+        for issue in result["issues"]:
+            print(f"    ISSUE: {issue}")
+        for a in result["actions"]:
+            print(f"    FIXED: {a}")
+        if result["issues"]:
+            all_ok = False
+            problems.append(f"{d}: {result['issues'][0][:80]}")
+    try:
+        save_settled(settled, t.strftime("%Y-%m-%d"))
+    except OSError as e:
+        print(f"  reconcile state not saved ({e}); the next run re-checks those dates")
 
     # 4. iCOMDEX index levels (BULLDEX & siblings) — trailing-week self-heal.
     # Data publishes T+1, so the 07:00 run picks up yesterday. Soft-fail:
@@ -547,6 +691,7 @@ def main():
     if _run_script("icomdex_refresh.py", [], timeout=120):
         print("  icomdex_refresh OK")
     else:
+        problems.append("icomdex_refresh failed")
         print("  icomdex_refresh FAILED (non-fatal; freshness scanner will flag if stale)")
 
     # 5. Commodity prices (WTI/NatGas/USDINR via yfinance) — nothing else
@@ -557,6 +702,7 @@ def main():
     if _run_script("commodity_price_refresh.py", [], timeout=120):
         print("  commodity_price_refresh OK")
     else:
+        problems.append("commodity_price_refresh failed")
         print("  commodity_price_refresh FAILED (non-fatal; freshness scanner will flag if stale)")
 
     # 5b. Margins. The Vercel cron for this could never work: it downloads a
@@ -570,6 +716,7 @@ def main():
     if _run_script("margin_refresh.py", ["--backfill", "3"], timeout=180):
         print("  margin_refresh OK")
     else:
+        problems.append("margin_refresh failed")
         print("  margin_refresh FAILED (non-fatal; freshness scanner will flag if stale)")
 
     # 5c. OI participants. The Vercel cron for this could never succeed: it
@@ -585,6 +732,7 @@ def main():
     if _run_script("backfill_oi_participants.py", ["--recent", "5"], timeout=180):
         print("  backfill_oi_participants OK")
     else:
+        problems.append("backfill_oi_participants failed")
         print("  backfill_oi_participants FAILED (non-fatal; freshness scanner will flag if stale)")
 
     # 5d. Commodity futures open interest. MCX's historical report has no OI;
@@ -599,6 +747,7 @@ def main():
     if ok:
         print("  backfill_commodity_oi OK")
     else:
+        problems.append("backfill_commodity_oi failed")
         print(f"  backfill_commodity_oi FAILED (non-fatal; commodity_signals will skip the "
               f"missing OI): {tail[-200:]}")
 
@@ -611,6 +760,7 @@ def main():
     if _run_script("backfill_contract_eod.py", ["--recent", "10"], timeout=300):
         print("  backfill_contract_eod OK")
     else:
+        problems.append("backfill_contract_eod failed")
         print("  backfill_contract_eod FAILED (non-fatal; the next run retries the missing days)")
 
     # 6. Derived signal tables (models / momentum / commodity_signals).
@@ -641,12 +791,15 @@ def main():
     print("\nReported-quarter coverage (stored F&O revenue / reported revenue, band 80-97%)...")
     for line in quarter_coverage_report():
         print(f"  {line}")
+        if "!! outside" in line or "SKIPPED" in line:
+            problems.append(f"quarter coverage {line.split(':')[0]}")
 
     print("\nDerived signal refresh (valuation / models / momentum / commodity_signals)...")
     for _job in ("valuation", "models", "momentum", "commodity_signals"):
         if _run_script("run_cron.py", [_job, "backfill" if _job == "models" else "recent"], timeout=180):
             print(f"  {_job} OK")
         else:
+            problems.append(f"{_job} failed")
             print(f"  {_job} FAILED (non-fatal; freshness scanner will flag if stale)")
 
     print("\n" + "=" * 70)

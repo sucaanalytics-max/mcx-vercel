@@ -282,7 +282,14 @@ def test_daily_verify_and_relay():
     print("\n[5] daily_verify runs it (non-fatal); the relay no longer writes it")
     import scripts.daily_verify as dv
     calls = []
-    saved = (dv.dates_to_verify, dv._run_script, dv.run_commodity_oi_backfill)
+    saved = (dv.dates_to_verify, dv._run_script, dv.run_commodity_oi_backfill,
+             dv.recheck_candidates, dv.write_run_status, dv.load_settled, dv.save_settled)
+    # main() also re-checks older rows (Supabase + MCX), keeps a state file and
+    # writes a run-status row: all faked, so this stays offline.
+    dv.recheck_candidates = lambda t, verified, settled: []
+    dv.write_run_status = lambda status, summary, **k: None
+    dv.load_settled = lambda path=None: {}
+    dv.save_settled = lambda settled, today, path=None: None
 
     def run_script(name, args, timeout=60):
         calls.append((name, list(args), timeout))
@@ -295,7 +302,8 @@ def test_daily_verify_and_relay():
         dv._run_script = lambda name, args, timeout=60: True
         rc_ok = dv.main()
     finally:
-        dv.dates_to_verify, dv._run_script, dv.run_commodity_oi_backfill = saved
+        (dv.dates_to_verify, dv._run_script, dv.run_commodity_oi_backfill,
+         dv.recheck_candidates, dv.write_run_status, dv.load_settled, dv.save_settled) = saved
     step = [c for c in calls if c[0] == "backfill_contract_eod.py"]
     check("runs backfill_contract_eod.py --recent 10", step and step[0][1] == ["--recent", "10"], str(step))
     check("with a timeout", step and 60 <= step[0][2] <= 600, str(step))

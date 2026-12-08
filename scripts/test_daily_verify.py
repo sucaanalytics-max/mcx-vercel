@@ -16,6 +16,12 @@ turned that into "no row". The backfill then inserted without on_conflict,
 hit the unique trading_date (409, the row was there all along), and the run
 reported "MISSING ... Historical API also unavailable" for a stored day.
 
+And the 8 Dec 2026 review: a row was reconciled on DEFAULT_DAYS mornings only,
+so a short relay row whose report stayed partial for three mornings was never
+compared; and nothing outside the log recorded how a run went. Older rows are
+now re-checked until a check settles them, and each run writes a
+relay_heartbeat row (relay_id 'daily_verify').
+
 Offline: Supabase, MCX and subprocesses are faked.
 Run:  python3 scripts/test_daily_verify.py
 """
@@ -131,20 +137,52 @@ def test_presence_ignores_oi_stubs():
     check("query filters turnover_cr=gt.0", seen and "turnover_cr=gt.0" in seen[0], str(seen))
 
 
-def test_main_exits_nonzero():
-    print("\n[5] main() exits non-zero when a day still has no commodity rows")
-    saved = (dv.dates_to_verify, dv.verify_date, dv._run_script, dv.run_commodity_oi_backfill)
+_MAIN_STUBS = ("dates_to_verify", "verify_date", "_run_script", "run_commodity_oi_backfill",
+               "recheck_candidates", "write_run_status", "load_settled", "save_settled",
+               "fetch_mcx_historical", "replace_with_historical", "quarter_coverage_report")
+
+
+def _run_main(verify=None, older=(), hist=None, crash=False):
+    """dv.main() with every outside call faked. Returns (rc, statuses, saved settled)."""
+    saved = {k: getattr(dv, k) for k in _MAIN_STUBS}
+    statuses, saved_state = [], {}
     dv.dates_to_verify = lambda t, days: ["2026-11-09"]
-    dv.verify_date = lambda d: {"date": d, "status": "ISSUES", "revenue": 11.93, "source": "mcx_relay_eod",
-                                "snapshots": 59, "actions": [],
-                                "issues": ["No commodity breakdown in mcx_commodity_daily (bhav_refresh exit 1: ...)"]}
+    if crash:
+        def boom(d): raise RuntimeError("boom")
+        dv.verify_date = boom
+    else:
+        dv.verify_date = verify or (lambda d: {"date": d, "status": "OK", "revenue": 11.93,
+                                               "source": "mcx_relay_eod", "snapshots": 59,
+                                               "actions": [], "issues": [], "reconcile": "ok"})
     dv._run_script = lambda *a, **k: True
     dv.run_commodity_oi_backfill = lambda *a, **k: (True, "")
+    dv.recheck_candidates = lambda t, verified, settled: [dict(r) for r in older]
+    dv.write_run_status = lambda status, summary, **k: statuses.append((status, summary))
+    dv.load_settled = lambda path=None: {}
+    dv.save_settled = lambda settled, today, path=None: saved_state.update(settled)
+    dv.fetch_mcx_historical = lambda d: dict(hist) if hist else None
+    dv.replace_with_historical = lambda d, h: None
+    dv.quarter_coverage_report = lambda **k: ["Q2 FY27: 900.0 of 1000 Cr = 90.0% (60 days)  OK"]
     try:
-        rc = dv.main()
+        try:
+            rc = dv.main()
+        except RuntimeError:
+            rc = "raised"
     finally:
-        dv.dates_to_verify, dv.verify_date, dv._run_script, dv.run_commodity_oi_backfill = saved
+        for k, v in saved.items():
+            setattr(dv, k, v)
+    return rc, statuses, saved_state
+
+
+def test_main_exits_nonzero():
+    print("\n[5] main() exits non-zero when a day still has no commodity rows")
+    rc, statuses, _ = _run_main(verify=lambda d: {
+        "date": d, "status": "ISSUES", "revenue": 11.93, "source": "mcx_relay_eod",
+        "snapshots": 59, "actions": [], "reconcile": "ok",
+        "issues": ["No commodity breakdown in mcx_commodity_daily (bhav_refresh exit 1: ...)"]})
     check("exit code 1", rc == 1, f"rc={rc}")
+    check("run status 'issues' names the date",
+          statuses and statuses[-1][0] == "issues" and "2026-11-09" in statuses[-1][1], str(statuses))
 
 
 def test_interpreter_needs_packages():
@@ -263,6 +301,86 @@ def test_backfill_upsert_merges_on_trading_date():
         dv.fetch_mcx_historical, dv.supabase_upsert = saved
 
 
+OLD_ROW = {"trading_date": "2026-11-20", "total_rev_cr": 10.0, "fut_rev_cr": 2.0, "opt_rev_cr": 8.0,
+           "fut_notl_cr": 50000, "opt_prem_cr": 30000, "source": "mcx_relay_eod",
+           "data_source": "mcx_relay_eod"}
+
+
+def test_recheck_candidates():
+    print("\n[10] older rows are re-checked until settled")
+    from datetime import datetime
+    t = datetime(2026, 12, 8, 7, 0)
+    rows = [dict(OLD_ROW, trading_date="2026-11-20"),
+            dict(OLD_ROW, trading_date="2026-11-21"),                       # settled
+            dict(OLD_ROW, trading_date="2026-12-05"),                       # verified today
+            dict(OLD_ROW, trading_date="2026-11-24", source="excel_import"),  # not replaceable
+            dict(OLD_ROW, trading_date="2026-11-25", source="mcx_historical",
+                 data_source="mcx_historical_reconciled"),                  # replaced, not yet confirmed
+            dict(OLD_ROW, trading_date="2026-12-08")]                       # today
+    got = [r["trading_date"] for r in dv.recheck_candidates(
+        t, {"2026-12-05"}, {"2026-11-21": "ok"}, read=lambda: rows)]
+    check("unsettled replaceable rows only, oldest first", got == ["2026-11-20", "2026-11-25"], str(got))
+
+    rc, statuses, settled = _run_main(older=[OLD_ROW], hist=dict(OLD_ROW))
+    check("matching report settles the date", "2026-11-20" in settled and "2026-11-09" in settled,
+          str(settled))
+    check("all OK: exit 0, status ok", rc == 0 and statuses == [("ok", "")], f"rc={rc} {statuses}")
+
+    partial = dict(OLD_ROW, opt_rev_cr=0, total_rev_cr=2.0)
+    rc, statuses, settled = _run_main(older=[OLD_ROW], hist=partial)
+    check("report still partial after 18 days: issue, not settled",
+          rc == 1 and "2026-11-20" not in settled and statuses[-1][0] == "issues"
+          and "not settled" in statuses[-1][1], f"rc={rc} {statuses} {settled}")
+
+    short = dict(OLD_ROW, total_rev_cr=9.0, fut_rev_cr=1.8, opt_rev_cr=7.2)
+    rc, statuses, settled = _run_main(older=[short], hist=dict(OLD_ROW))
+    check("short row replaced, settled only by a later 'ok'",
+          rc == 0 and "2026-11-20" not in settled, f"rc={rc} {settled}")
+
+
+def test_settled_state_file():
+    print("\n[11] settled-dates file")
+    import tempfile
+    d = tempfile.mkdtemp()
+    path = os.path.join(d, "sub", "state.json")
+    check("missing file -> {}", dv.load_settled(path) == {})
+    dv.save_settled({"2026-12-01": "ok", "2026-09-01": "ok"}, "2026-12-08", path)
+    check("round trip drops dates older than RECHECK_DAYS + 15",
+          dv.load_settled(path) == {"2026-12-01": "ok"}, str(dv.load_settled(path)))
+    with open(path, "w") as f:
+        f.write("{not json")
+    check("corrupt file -> {}", dv.load_settled(path) == {})
+
+
+def test_run_status_row():
+    print("\n[12] run status in relay_heartbeat")
+    from datetime import datetime
+    seen = []
+    err = dv.write_run_status("issues", "x" * 300, t=datetime(2026, 12, 8, 7, 5),
+                              upsert=lambda table, row, **k: seen.append((table, row, k)))
+    table, row, k = seen[0]
+    check("relay_heartbeat, relay_id daily_verify, merges on relay_id",
+          table == "relay_heartbeat" and row["relay_id"] == "daily_verify"
+          and k == {"on_conflict": "relay_id"}, str(seen))
+    check("status, date and a 200-char summary",
+          row["status"] == "issues" and row["trading_date"] == "2026-12-08"
+          and len(row["last_error"]) == 200 and err is None, str(row))
+    dv.write_run_status("ok", "", upsert=lambda table, row, **k: seen.append((table, row, k)))
+    check("ok run clears last_error", seen[-1][1]["last_error"] is None, str(seen[-1][1]))
+    def fail(*a, **k): raise Exception("Supabase upsert 401")
+    check("failed write returns the error, does not raise",
+          "401" in (dv.write_run_status("ok", "", upsert=fail) or ""))
+
+    rc, statuses, _ = _run_main(crash=True)
+    check("a crashed run writes 'failed' and still raises",
+          rc == "raised" and statuses and statuses[-1][0] == "failed" and "boom" in statuses[-1][1],
+          f"rc={rc} {statuses}")
+
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                            "api", "refresh.py")).read()
+    check("/api/refresh?health=1 skips the daily_verify row", "relay_id=neq.daily_verify" in src)
+
+
 if __name__ == "__main__":
     print("=" * 72)
     print("daily_verify tests")
@@ -276,6 +394,9 @@ if __name__ == "__main__":
     test_revenue_read_failure_is_not_missing()
     test_missing_row_backfill_outcomes()
     test_backfill_upsert_merges_on_trading_date()
+    test_recheck_candidates()
+    test_settled_state_file()
+    test_run_status_row()
     print("\n[guard] no test reached a real subprocess")
     check("no real subprocess (MCX / Supabase jobs) was started", not SPAWNED, str(SPAWNED)[:300])
     print("\n" + "=" * 72)

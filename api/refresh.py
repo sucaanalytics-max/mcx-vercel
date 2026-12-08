@@ -49,7 +49,10 @@ class handler(JSONHandler):
 
             heartbeat, hb_error = None, None
             try:
-                hb = supabase_read("relay_heartbeat", "?order=heartbeat_at.desc&limit=1")
+                # Skip daily_verify's run-status row (relay_id 'daily_verify'), which
+                # shares the table: it is not the relay.
+                hb = supabase_read("relay_heartbeat",
+                                   "?relay_id=neq.daily_verify&order=heartbeat_at.desc&limit=1")
                 if hb:
                     heartbeat = hb[0]
             except Exception as e:
