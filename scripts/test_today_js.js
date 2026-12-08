@@ -87,6 +87,15 @@ check('a failed refresh (no snapshot today) is before the open', M.sessionState(
 check('a snapshot from another day is not today', M.sessionState(snap({ trading_date: '2026-09-28' }), '2026-09-29'), 'pre');
 check('open session', M.sessionState(snap(), '2026-09-29'), 'live');
 check('closed session', M.sessionState(snap({ session_closed: true }), '2026-09-29'), 'closed');
+// Completed days are re-read at the close, then until they reach the closed session (its final row)
+const closedSnap = snap({ session_closed: true });
+check('re-read completed days', [
+  M.homeBehind(snap(), { sessions_through: '2026-09-28' }, false),               // live: no
+  M.homeBehind(closedSnap, null, false),                                          // just closed: yes
+  M.homeBehind(closedSnap, { sessions_through: '2026-09-28' }, true),             // final row not in yet: yes
+  M.homeBehind(closedSnap, { sessions_through: '2026-09-29' }, true),             // final row in: no
+  M.homeBehind({ success: false, error: 'No data for today yet.' }, null, false), // no snapshot: no
+], [false, true, true, false, false]);
 
 // Measured error at the current minute
 const grid = [{ min: 300, p90_abs_pct: 35 }, { min: 330, p90_abs_pct: 32 }, { min: 360, p90_abs_pct: null }, { min: 390, p90_abs_pct: 29 }];

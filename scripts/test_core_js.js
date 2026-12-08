@@ -59,6 +59,20 @@ check('MCX close by date',
   ['2025-10-31', '2025-11-03', '2026-03-06', '2026-03-09', '2026-10-30', '2026-11-02', '2027-03-12', '2027-03-15'].map(MCX.market.closeMin),
   [1410, 1435, 1435, 1410, 1410, 1435, 1435, 1410]);
 check('MCX session length and label in winter', [MCX.market.sessionMin('2026-11-02'), MCX.market.closeLabel('2026-11-02')], [895, '23:55']);
+// The live poll runs to 30 minutes after the close: past midnight in winter, on the session's weekday
+const poll = ist => MCX.market.livePoll(at(ist));
+check('live poll window', [
+  poll('2026-12-07T03:24:00Z'),   // Mon 08:54 IST: before the window
+  poll('2026-12-07T03:25:00Z'),   // Mon 08:55
+  poll('2026-12-07T18:20:00Z'),   // Mon 23:50, winter: the session is still open (the old window stopped at 23:35)
+  poll('2026-12-07T18:50:00Z'),   // Tue 00:20, winter: Monday's close + 25 min
+  poll('2026-12-07T19:00:00Z'),   // Tue 00:30, winter: past close + 30
+  poll('2026-12-11T18:50:00Z'),   // Sat 00:20: Friday's winter session
+  poll('2026-12-12T18:50:00Z'),   // Sun 00:20: no Saturday session
+  poll('2026-12-13T05:00:00Z'),   // Sun 10:30
+  poll('2026-09-28T18:06:00Z'),   // Mon 23:36, summer: close 23:30 + 6
+  poll('2026-09-28T18:31:00Z'),   // Tue 00:01, summer: past close + 30
+], [false, true, true, true, false, true, false, false, true, false]);
 check('MCX close label in summer', MCX.market.closeLabel('2026-10-28'), '23:30');
 check('closed Sat 11:00 IST', MCX.market.nseOpen(at('2026-10-03T05:30:00Z')), false);
 

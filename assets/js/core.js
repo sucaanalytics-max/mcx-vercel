@@ -155,6 +155,16 @@
     },
     // Session length in minutes after 09:00 (870, or 895 in US winter) and the close as 'HH:MM'
     sessionMin(iso) { return MCX.market.closeMin(iso) - 540; },
+    // The live poll's window: weekdays from 08:55 until 30 minutes after that day's close, so an
+    // open page sees the close and the final row. A winter close (23:55) carries it past midnight,
+    // when it still belongs to the previous weekday's session. Holidays are not modelled: the
+    // snapshot simply does not change.
+    livePoll(d) {
+      const now = d || new Date(), t = istNow(now);
+      if (t.dow >= 1 && t.dow <= 5 && t.min >= 535 && t.min <= MCX.market.closeMin(t.iso) + 30) return true;
+      const p = istNow(new Date(now.getTime() - 86400000));
+      return p.dow >= 1 && p.dow <= 5 && t.min + 1440 <= MCX.market.closeMin(p.iso) + 30;
+    },
     closeLabel(iso) { const c = MCX.market.closeMin(iso); return `${Math.floor(c / 60)}:${String(c % 60).padStart(2, '0')}`; },
   };
 
