@@ -379,9 +379,13 @@ snapshots stop at 23:30), so it was checked in-sample only.
       Aug-Nov 1.02x (9 days). Replay the projection on HIGH days before
       changing it: the multiplier also scales the curve, so the day level is not
       automatically the right value.
-- [ ] EXPIRY days project 7-13% low at 25-55% of the session (8 days with
-      snapshots since Feb 2026): more of an expiry day trades in the evening.
-      The day level is lower (0.906, n=9), and the two roughly cancel at 1.00;
-      0.906 made the projection worse. The fix is an evening-heavy expiry curve
-      (like `us_holiday_curve`, the other way) once ~15 expiry days have full
-      snapshots (about mid-2027).
+- [x] Tested, not adopted (2026-12-08): an evening-heavier expiry curve
+      (`us_holiday_curve`'s rule with a factor above 1). On the 6 expiry days
+      with snapshots to the close, the evening's pace against the morning's
+      was 1.02 / 1.20 / 1.73 / 0.73 / 0.98 / 1.01 (geometric mean 1.07): two
+      heavy evenings, one light, three flat. Replayed on the 8 expiry days
+      since Feb 2026, fitted leaving each day out, MAE rose at every point
+      (+0.1 to +2.1). Fixed 1.1 / 1.2 / 1.3 helped nowhere consistently. The
+      expiry-day misses (-44% to +23% at 25% of the session) are day-level
+      surprises, not a shared shape. Re-test once ~15 expiry days have full
+      snapshots (mid-2027), using the same leave-one-out replay.

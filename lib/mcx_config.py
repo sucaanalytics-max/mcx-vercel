@@ -165,12 +165,17 @@ def bucket_labels(d=None):
 #     Feb-Jul at four of six. Applied to the prior only, 25-55% ran 4-8% low:
 #     an event day's extra volume comes later in the day, so the curve needs it
 #     too. 1.11 applied; re-run by mid-2027, as the effect is fading.
-#   EXPIRY (8 days): already 7-13% low at 25-55% with 1.00, because more of the
-#     day trades in the evening (crude futures expire at the close). 0.906 made
-#     it worse (MAE +0.3 to +1.5); 0.906 on the prior alone was neutral. Held at
-#     1.00: the lower day level and the later volume roughly cancel. An
-#     evening-heavy expiry curve (like us_holiday_curve, reversed) would be the
-#     fix once there are enough expiry days with snapshots to fit one.
+#   EXPIRY (8 days): median error -7 / -13 / -6% at 25 / 40 / 55% with 1.00,
+#     but single days run from -44% (17 Apr) to +23% (17 Jul) at 25%: day-level
+#     surprises, not a shared shape. 0.906 made MAE worse (+0.3 to +1.5); 0.906
+#     on the prior alone was neutral. Held at 1.00.
+#     An evening-heavier expiry curve (us_holiday_curve's rule, factor > 1) was
+#     tested 8 Dec 2026 and not adopted. On the 6 expiry days with snapshots to
+#     the close, the evening's pace against the morning's (vs each day's fitted
+#     curve, both legs) was 1.02 / 1.20 / 1.73 / 0.73 / 0.98 / 1.01 (Mar, May,
+#     Aug, Sep, Oct, Nov; geometric mean 1.07). Fitted leaving each day out,
+#     it raised MAE at every point (+0.1 to +2.1); fitted on earlier days only,
+#     also worse; fixed 1.1 / 1.2 / 1.3 helped nowhere consistently.
 #   MEDIUM (31 days): 1.02 -> 1.00 gives 12.2 / 13.2 / 13.8 / 13.0 / 5.3 / 3.9
 #     -> 12.4 / 13.1 / 13.6 / 12.8 / 5.2 / 3.8 (each within about 1 se), median
 #     error -2 / 0 / 0 / 0 / +2 / +2% -> -4 / -2 / -1 / -1 / +1 / +1%; 1.044
@@ -210,7 +215,7 @@ US_HOLIDAY_EVENING_FACTOR = 0.55
 DAY_DESCRIPTION = {
     "HIGH":   "High-event — major macro (RBI/FOMC/Budget/GDP). Observed +11% vs baseline (n=26); 1.11x applied.",
     "MEDIUM": "Medium — CrudeOil T-1 · NatGas expiry · CPI · NFP. Observed +4% (n=40, not significant); held at 1.0x, as +2% and +4% projected no better.",
-    "EXPIRY": "CrudeOil expiry day — the day runs ~9% below baseline (n=9), but more of it trades in the evening, so the projection holds at 1.0x.",
+    "EXPIRY": "CrudeOil expiry day — observed ~9% below baseline (n=9, not significant); held at 1.0x, as 0.91x projected worse.",
     "LOW":    "No scheduled catalyst — baseline (n=371).",
     "US_HOLIDAY": "COMEX / NYMEX shut or closing early for a US market holiday, so the evening session runs thin. Observed -29% vs nearby days (n=15); 0.70x applied, evening buckets at 0.55x.",
 }
