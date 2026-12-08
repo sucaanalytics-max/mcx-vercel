@@ -331,35 +331,48 @@ def supabase_upsert(table, data, timeout=10, on_conflict=None):
 # ─── Batched upserts that report errors instead of raising ─────────────────
 
 def upsert_batches(table, rows, on_conflict=None, batch=50, timeout=15, stats=None,
-                   on_409="error"):
+                   on_409="error", resolution="merge-duplicates"):
     """POST `rows` in batches with merge-duplicates (write key). Returns a list
     of error strings, one per failed batch ("batch i: HTTP code — body"); an
     empty list means every batch was accepted. Network errors (URLError,
     timeout) still raise.
 
+    resolution="ignore-duplicates" (needs on_conflict, the table's unique key):
+    rows whose key is already stored are left as they are and the rest of the
+    batch is inserted (first write wins, row by row). Only the inserted rows
+    come back, so stats["written"] counts them and stats["skipped"] the rest.
+
     on_409="skip": a 409 (a unique-key collision merge-duplicates cannot
     resolve, e.g. a table with no on_conflict target) drops that batch without
     counting it as an error, and adds its size to stats["skipped"]. Every
-    accepted row is added to stats["written"]. Used by the margins and OI
-    jobs, whose re-runs hit 409 on rows that already exist (Phase 1 H5).
+    accepted row is added to stats["written"]. Used by the OI
+    job, whose re-runs hit 409 on rows that already exist (Phase 1 H5).
 
     This is the shape every cron job reports ({"success": not errors, ...}),
     and their handlers answer 500 on any error."""
     url = f"{SUPABASE_URL}/rest/v1/{table}"
     if on_conflict:
         url += f"?on_conflict={on_conflict}"
+    ignore = resolution == "ignore-duplicates"
+    if ignore:
+        if not on_conflict:
+            raise ValueError("ignore-duplicates needs on_conflict (the table's unique key)")
+        url += f"&select={on_conflict.split(',')[0]}"     # inserted rows come back, one column each
     headers = {**supabase_headers(SUPABASE_WRITE_KEY), "Content-Type": "application/json",
-               "Prefer": "resolution=merge-duplicates"}
+               "Prefer": f"resolution={resolution}" + (",return=representation" if ignore else "")}
     errors = []
     for i in range(0, len(rows), batch):
         chunk = rows[i:i + batch]
         req = urllib.request.Request(url, data=json.dumps(chunk).encode(), method="POST",
                                      headers=headers)
         try:
-            with urllib.request.urlopen(req, timeout=timeout):
-                pass
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                body = resp.read() if ignore else b""
             if stats is not None:
-                stats["written"] = stats.get("written", 0) + len(chunk)
+                written = len(json.loads(body or b"[]")) if ignore else len(chunk)
+                stats["written"] = stats.get("written", 0) + written
+                if written < len(chunk):
+                    stats["skipped"] = stats.get("skipped", 0) + len(chunk) - written
         except urllib.error.HTTPError as e:
             body = e.read().decode()[:200] if e.fp else ""
             if e.code == 409 and on_409 == "skip":

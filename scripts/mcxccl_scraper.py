@@ -30,7 +30,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Supabase access goes through lib.supabase (keys, headers, batching).
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from lib.supabase import upsert_batches  # noqa: E402
 
 MCXCCL_URL = "https://www.mcxccl.com/risk-management/daily-margin"
 
@@ -136,9 +135,10 @@ def parse_ajax_data(data, snapshot_date):
 
 
 def sb_upsert(table, rows):
-    """Upsert rows in batches of 50; returns a list of error strings (a 409
-    counts as an error here, unlike lib.cron_margins.sb_upsert)."""
-    return upsert_batches(table, rows)
+    """Insert rows on the table's unique key, keeping rows already stored
+    (lib.cron_margins.sb_upsert); returns a list of error strings."""
+    from lib.cron_margins import sb_upsert as margin_upsert
+    return margin_upsert(table, rows)
 
 
 def make_session():

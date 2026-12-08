@@ -149,24 +149,59 @@ def _parse_xls(data):
     return rows
 
 
+# The table's unique key (a unique index; expiry is nullable, and NULLs never
+# collide, so a row without an expiry would be stored again on every run).
+MARGIN_KEY = "snapshot_date,symbol,instrument,expiry"
+# A date with fewer rows than this is treated as partly written and scraped
+# again (2026: 142-177 rows a date from either source).
+MIN_MARGIN_ROWS = 100
+
+
 def sb_upsert(table, rows, stats=None):
-    """Upsert rows in batches; returns a list of error strings.
+    """Insert margin rows, keeping rows already stored; returns a list of
+    error strings.
 
-    A 409 means the batch hit the table's unique key on rows already stored
-    (there is no on_conflict, so merge-duplicates cannot update them). Those
-    rows are kept as they are, not written: counted in stats['skipped'] when a
-    stats dict is passed, so callers stop reporting them as upserted."""
+    Upserts on the unique key with ignore-duplicates, row by row: rows already
+    stored keep their values (first write wins, as before) and new rows in the
+    same batch are still written. Counted in stats['written'] / ['skipped'].
+    Rows with no expiry are dropped (stats['no_expiry']): the key cannot match
+    them, so they would be duplicated. Any 409 or other HTTP error is an error."""
     from lib.supabase import upsert_batches
-    return upsert_batches(table, rows, stats=stats, on_409="skip")
+    if stats is None:
+        stats = {}
+    keep = [r for r in rows if r.get("expiry")]
+    if len(keep) < len(rows):
+        stats["no_expiry"] = stats.get("no_expiry", 0) + len(rows) - len(keep)
+    if not keep:
+        return []
+    return upsert_batches(table, keep, on_conflict=MARGIN_KEY, stats=stats,
+                          resolution="ignore-duplicates")
 
-def get_existing_margin_dates(since=None):
-    """Distinct snapshot_dates in mcx_margin_daily on or after `since` (YYYY-MM-DD;
-    default: 60 days back).
 
-    Pages through the rows: a single limit=500 read covered only ~3 dates at
-    ~176 rows a day, so --gaps / --backfill N>3 reported false gaps and
-    re-scraped. Returns None on a read error (callers treat that as "unknown",
-    not as "every date is missing")."""
+def sharekhan_published_date(timeout=10):
+    """IST date Sharekhan published McxSpan.xls, from the HTTP Last-Modified
+    header; None when it cannot be read. The XLS "Date" column is an
+    effective-from date, not the publication date, so this is the snapshot
+    date; when it is unknown the file is not stored (dating it today would
+    mark the date as done for the MCXCCL backfill)."""
+    from email.utils import parsedate_to_datetime
+    from datetime import timezone
+    try:
+        req = urllib.request.Request(SHAREKHAN_URL, method="HEAD",
+                                     headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            lm = r.headers.get("Last-Modified")
+        if not lm:
+            return None
+        ist = timezone(timedelta(hours=5, minutes=30))
+        return parsedate_to_datetime(lm).astimezone(ist).strftime("%Y-%m-%d")
+    except Exception:
+        return None
+
+
+def get_margin_date_counts(since=None):
+    """{snapshot_date: row count} in mcx_margin_daily on or after `since`
+    (YYYY-MM-DD; default: 60 days back). None on a read error."""
     from lib.mcx_config import supabase_read_all
     if since is None:
         since = (now_ist().date() - timedelta(days=60)).strftime("%Y-%m-%d")
@@ -177,14 +212,34 @@ def get_existing_margin_dates(since=None):
             max_rows=200000)
     except Exception:
         return None
-    return set(r["snapshot_date"] for r in rows)
+    counts = {}
+    for r in rows:
+        counts[r["snapshot_date"]] = counts.get(r["snapshot_date"], 0) + 1
+    return counts
+
+
+def get_existing_margin_dates(since=None, complete_only=False):
+    """Distinct snapshot_dates in mcx_margin_daily on or after `since` (YYYY-MM-DD;
+    default: 60 days back). complete_only: only dates with at least
+    MIN_MARGIN_ROWS rows, so a partly written date counts as missing.
+
+    Pages through the rows: a single limit=500 read covered only ~3 dates at
+    ~176 rows a day, so --gaps / --backfill N>3 reported false gaps and
+    re-scraped. Returns None on a read error (callers treat that as "unknown",
+    not as "every date is missing")."""
+    counts = get_margin_date_counts(since)
+    if counts is None:
+        return None
+    return {d for d, n in counts.items() if not complete_only or n >= MIN_MARGIN_ROWS}
 
 
 def detect_gaps(lookback_days=7):
-    """Find missing trading days in last N days that have no margin data."""
+    """Trading days in the last N days with no margin data, or fewer than
+    MIN_MARGIN_ROWS rows."""
     today = now_ist().date()
     existing = get_existing_margin_dates(
-        since=(today - timedelta(days=lookback_days)).strftime("%Y-%m-%d")) or set()
+        since=(today - timedelta(days=lookback_days)).strftime("%Y-%m-%d"),
+        complete_only=True) or set()
     missing = []
     for i in range(1, lookback_days + 1):  # skip today (may not be captured yet)
         d = today - timedelta(days=i)
@@ -216,18 +271,28 @@ def refresh_margins():
     if not rows:
         return {"success": False, "error": "No rows parsed", "log": log}
 
-    snapshot_date = rows[0]["snapshot_date"]
-    log.append(f"Snapshot date: {snapshot_date}")
+    # Date the rows by publication (Last-Modified), as the relay does; when
+    # that cannot be read, store nothing rather than guess.
+    snapshot_date = sharekhan_published_date()
+    if snapshot_date is None:
+        return {"success": False, "log": log,
+                "error": "Sharekhan Last-Modified unavailable; publication date unknown, nothing stored"}
+    for r in rows:
+        r["snapshot_date"] = snapshot_date
+    log.append(f"Snapshot date: {snapshot_date} (published)")
 
-    # Stale-data check: warn if XLS date is not today
+    # Stale-data check: warn if the file was not published today
     today_str = now_ist().strftime("%Y-%m-%d")
     if snapshot_date != today_str:
-        log.append(f"⚠ STALE: XLS date {snapshot_date} ≠ today {today_str} — Sharekhan may not have updated yet")
+        log.append(f"⚠ STALE: file published {snapshot_date} ≠ today {today_str} — Sharekhan may not have updated yet")
 
     # Upsert
-    errors = sb_upsert("mcx_margin_daily", rows)
+    stats = {}
+    errors = sb_upsert("mcx_margin_daily", rows, stats=stats)
     if errors:
         log.extend([f"Error: {e}" for e in errors])
+    log.append(f"Written {stats.get('written', 0)}, already stored {stats.get('skipped', 0)}"
+               + (f", no expiry {stats['no_expiry']}" if stats.get("no_expiry") else ""))
 
     # Summary
     symbols = sorted(set(r["symbol"] for r in rows))
@@ -244,7 +309,8 @@ def refresh_margins():
         "success": len(errors) == 0,
         "stale": is_stale,
         "snapshot_date": snapshot_date,
-        "rows_upserted": len(rows),
+        "rows_upserted": stats.get("written", 0),
+        "rows_already_stored": stats.get("skipped", 0),
         "symbols": symbols,
         "avg_total_margin_pct": round(avg_total_margin, 2),
         "log": log,
