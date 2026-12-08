@@ -210,5 +210,14 @@ check("MCX: the 21 Oct 2025 Muhurat is dropped (day_type MEDIUM)", [d for d, _ i
 check("band methods: MCX ratio, the rest rupee",
       am.BAND_METHOD.get("MCX") == "ratio" and all(am.BAND_METHOD.get(n, "rupee") == "rupee" for n, _, _ in am.BAND_STOCKS if n != "MCX"))
 
+# 9. The page quotes VERDICT. The revenue trend lagged buy-and-hold (30 Nov 2026 backtest) and fails the
+#    stress test on point-in-time revenue (20 Nov correction), so it must not read as a pass
+trend = next(r for r in sb.VERDICT["rules"] if r["rule"] == "Revenue trend (10d > 45d), long only")
+check("verdict: revenue trend is Not proven, against buy-and-hold, Sharpe flagged as vs cash",
+      trend["verdict"] == "Not proven" and "+137% against +212%" in trend["detail"].split(";")[0]
+      and "against cash" in trend["detail"] and "Passes" not in trend["verdict"], trend)
+check("verdict: dates (tested 21 Nov, revised 30 Nov) and a note for the drawer",
+      (sb.VERDICT["tested"], sb.VERDICT["as_of"], bool(sb.VERDICT.get("note"))) == ("2026-11-21", "2026-11-30", True))
+
 print(f"\n{'ALL PASS' if not failed else str(failed) + ' FAILED'}")
 sys.exit(1 if failed else 0)

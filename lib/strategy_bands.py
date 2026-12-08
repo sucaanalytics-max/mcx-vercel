@@ -35,8 +35,16 @@ METHODS = ("rupee", "ratio")
 VERDICT = {
     # Rerun on point-in-time MCX revenue (21 Nov 2026): the stored Jan 2022 - Aug 2024 MCX series
     # was scaled to each quarter's reported revenue, which is only known later.
-    "as_of": "2026-11-21",
-    "doc": "internal research memo (not published)",
+    # Revenue-trend row revised 30 Nov 2026 from two later in-house results: the ADR edge stress
+    # test, corrected 20 Nov to point-in-time revenue, fails pre-registered criterion 1 (20-day IC
+    # 0.26, t 1.80, t >= 2 needed); and a trade backtest (30 Nov, not pre-registered, close
+    # 24 Apr 2025 - 27 Nov 2026, 0.125% a side) has the rule at +136.7% against +212.4% for
+    # buy-and-hold. The Sharpe 2.3 it replaces was measured against cash, not against holding.
+    "as_of": "2026-11-30",
+    "tested": "2026-11-21",
+    "note": "The revenue-trend row was revised on 30 Nov 2026 from two later results: a trade backtest "
+            "(not pre-registered) and the 20 Nov point-in-time correction of the ADR edge stress test.",
+    "doc": "internal research memos (not published): ADR bands test, ADR edge stress test, ADR bands trade backtest",
     "rules": [
         {"rule": "Line as fair value", "verdict": "Descriptive for exchanges",
          "detail": "R² 0.88 (MCX), 0.88 (BSE), 0.24 (Angel One); MCX price does not revert to the line (half-life about 86 trading days)"},
@@ -47,8 +55,10 @@ VERDICT = {
                    "MCX alone +1.5% (t 0.9). Pooled t is overstated: the three stocks move together"},
         {"rule": "Turning down / top of the band", "verdict": "Exit flag, not a short",
          "detail": "Shorts lost in the rising market; returns afterwards were 4–5% below average (t 2.6–3.8)"},
-        {"rule": "Revenue trend (10d > 45d), long only", "verdict": "Passes on MCX",
-         "detail": "Test period from Apr 2025, after the revenue fix: Sharpe 2.3, drawdown −20%, chance the edge is real 0.84"},
+        {"rule": "Revenue trend (10d > 45d), long only", "verdict": "Not proven",
+         "detail": "Lagged buy-and-hold on MCX: +137% against +212%, Apr 2025 – Nov 2026, out of the share 43% of days; "
+                   "the earlier Sharpe 2.3 was measured against cash, not against holding; "
+                   "on point-in-time revenue the 20-day IC is 0.26, t 1.80, short of the t 2 the stress test required"},
     ],
 }
 

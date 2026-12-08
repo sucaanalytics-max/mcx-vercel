@@ -465,7 +465,7 @@
     { key: 'turning_down', state: 'TURNING DOWN', name: 'Turning down', rule: 'ADR10 < ADR45 and z ≥ +1', action: 'Trim longs, not short',
       verdict: 'Turning down / top of the band', status: s => (bandCounted(s) ? 'Exit only' : 'Not proven') },
     { key: 'trend', state: null, name: 'Revenue trend alone', rule: 'ADR10 > ADR45', action: 'Long',
-      verdict: 'Revenue trend (10d > 45d), long only', status: s => (s.name === 'MCX' ? 'Live' : 'Not proven') },
+      verdict: 'Revenue trend (10d > 45d), long only', status: () => 'Not proven' },
   ];
   const agoTxt = n => (n === 0 ? 'today' : `${num(n)} session${n === 1 ? '' : 's'} ago`);
   // A date, with the year when it is not the reference date's year
@@ -1041,11 +1041,15 @@
     box.innerHTML = h;
   }
 
+  // The backtest is a reference, not a tested edge (ADR edge stress test, corrected 20 Nov 2026)
+  const OPT_CAVEAT = 'The backtest is not a proven edge: on point-in-time revenue the revenue-trend signal failed its pre-registered test '
+    + '(20-day IC t 1.80, t 2 needed), the bullish-only filter was chosen after the fact, and no mean above reaches t 2.';
   function renderOpTrack(d, f) {
     const rows = trackRows(d.track, d.backtest, d.trades), box = $('opTrack');
     const ref = Object.entries(d.backtest || {}).map(([k, b]) => `${esc(b.label)} ${signed(b.mean * 100, 0)}% per trade, ${num(b.hit * 100, 0)}% winners (${b.n} trades)`).join('; ');
     if (!rows.length) {
-      box.innerHTML = `<p class="note">No closed paper trades yet. The first series closes ${esc(fmt.day(f.exit_date))}. Backtest for comparison (2022–2026, bullish signal only): ${ref}. The review comes after six series.</p>`;
+      box.innerHTML = `<p class="note">No closed paper trades yet. The first series closes ${esc(fmt.day(f.exit_date))}. Backtest for comparison (2022–2026, bullish signal only): ${ref}. The review comes after six series.</p>`
+        + `<p class="note">${OPT_CAVEAT}</p>`;
       return;
     }
     box.innerHTML = tradeTable(rows.map(t => `<tr><td>${esc(BOOK[t.book] || t.book)}<small>${esc(variantText(t.variants))}</small></td>`
@@ -1053,7 +1057,8 @@
       + `<td>${t.ref ? `${signed(t.ref.mean * 100, 0)}%<small>${num(t.ref.hit * 100, 0)}% winners</small>` : '—'}</td></tr>`),
       ['Book', 'Trades', 'Mean return', 'Winners', 'P&amp;L, one lot', 'Backtest'])
       + (rows.some(t => t.variants.length > 1) ? '<p class="note">A row labelled with both signals is the same trades, counted once.</p>' : '')
-      + '<p class="note">Too few trades to judge yet; the review after six series checks for a clear failure, not for proof.</p>';
+      + '<p class="note">Too few trades to judge yet; the review after six series checks for a clear failure, not for proof.</p>'
+      + `<p class="note">${OPT_CAVEAT}</p>`;
   }
 
   // ════════════════════════════════════════════════════════════════════════
@@ -1254,7 +1259,7 @@
       + '</tbody></table></div>';
     $('mdBandsVerdict').innerHTML = verdict ? tradeTable(verdict.rules.map(r => `<tr><td>${esc(r.rule)}</td><td><strong>${esc(r.verdict)}</strong></td><td>${esc(r.detail)}</td></tr>`),
       ['Rule', 'Verdict', 'Out of sample, after costs'])
-      + `<p>Pre-registered test on MCX (2022–2026), BSE (2024–2026) and Angel One (2025–2026; its revenue is a model), ${esc(fmt.day(verdict.as_of))}. Full memo: ${esc(verdict.doc)}.</p>`
+      + `<p>Pre-registered test on MCX (2022–2026), BSE (2024–2026) and Angel One (2025–2026; its revenue is a model), ${esc(fmt.day(verdict.tested || verdict.as_of))}.${verdict.note ? ' ' + esc(verdict.note) : ''} Full memo: ${esc(verdict.doc)}.</p>`
       + '<p>Motilal Oswal was added on 1 Dec 2026; its revenue is a model of its broking business. On its own 2024–26 history, '
       + 'which the rules had not seen, no signal passed and turning down went the wrong way (right 2 times in 12), so its states are '
       + 'shown for context and are not counted as flags. While its revenue line slopes down (the price falls as revenue rises), '
