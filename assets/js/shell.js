@@ -147,7 +147,6 @@
   // ── Live snapshot: the refresh button, a refresh every 2 minutes in trading hours, the header time ──
   const AUTO_REFRESH_MS = 2 * 60 * 1000;
   let refreshing = false, refreshPoll = null;
-  const inTradingHours = () => { const t = MCX.market.ist(); return t.dow >= 1 && t.dow <= 5 && t.min >= 535 && t.min <= 1415; };
   function showSnapshotTime(d) {
     const meta = $('refreshMeta'), t = MCX.parseTs(d.timestamp);   // ISO from GET /api/refresh
     if (!t) { meta.textContent = '—'; return; }
@@ -175,7 +174,11 @@
         showSnapshotTime(data);
         if (manual) MCX.ui.toast('Data refreshed');
       } else if (manual) {
-        MCX.ui.toast('Refresh failed' + (data.error ? ': ' + data.error : ''), 'error');
+        // No snapshot today (weekend, holiday, before the open): the daily figures can still have
+        // moved (the 07:00 check), so drop them all; the next page opened reads them again.
+        clearRangedCache();
+        if (/^No data for today/.test(data.error || '')) MCX.ui.toast('No live snapshot yet today. Daily figures reloaded.');
+        else MCX.ui.toast('Refresh failed' + (data.error ? ': ' + data.error : ''), 'error');
       }
     } catch (e) {
       MCX.store.set('refresh', { success: false, error: e && e.message ? e.message : 'Network error' });
@@ -191,7 +194,7 @@
   // successful refresh inside trading hours, so a tab opened before 08:55 IST or
   // after one failed fetch never auto-refreshed again that day.
   refreshPoll = MCX.poll.every('refresh', () => refresh(false), AUTO_REFRESH_MS,
-    () => inTradingHours() && !document.hidden);
+    () => MCX.market.livePoll() && !document.hidden);
 
   // ── Share price: on the pages that show it (Fair value, Scenarios), when one opens and then
   // every minute in NSE hours. Other pages never read it, so it no longer loads with every page.

@@ -22,6 +22,15 @@
     return refresh.session_closed ? 'closed' : 'live';
   }
 
+  // Re-read the completed days? Once when the session closes, then on every tick until they reach
+  // the closed session: its final row lands a few minutes after the close and the summary is
+  // CDN-cached, so the first read after the close usually still ends the day before.
+  function homeBehind(refresh, home, wasClosed) {
+    if (!refresh || !refresh.success || !refresh.session_closed) return false;
+    if (!wasClosed) return true;
+    return !!(home && refresh.trading_date && home.sessions_through < refresh.trading_date);
+  }
+
   // Linear interpolation of a grid value at `min` minutes after 09:00; ends are held flat
   function gridAt(grid, min, key) {
     const pts = (grid || []).filter(g => g[key] !== null && g[key] !== undefined);
@@ -261,7 +270,7 @@
   // bar but is never "the last session" and never in the 45-day or rank comparisons.
   const typicalDays = daily => daily.filter(x => !x.special);
 
-  MCX.todayModel = { profileShares, profileEmptyNote, bucketShape, bucketProgress, doneBy, doneByPoints, sessionState, gridAt, likelyRange, finalBand, rangePct, bandWords, headlineLive, bookedNote, vsAvg, ladderTakeaway,
+  MCX.todayModel = { profileShares, profileEmptyNote, bucketShape, bucketProgress, doneBy, doneByPoints, sessionState, homeBehind, gridAt, likelyRange, finalBand, rangePct, bandWords, headlineLive, bookedNote, vsAvg, ladderTakeaway,
                      vsPrev45, rankText, takeaway, change, spread, niceTicks, rolling, typicalDays };
   if (window.MCX_TEST) return;
 
@@ -944,8 +953,8 @@
   MCX.store.on('refresh', r => {
     const was = S.refresh && S.refresh.session_closed;
     S.refresh = r;
-    // The day just closed: pick up its final row when it lands (if the completed days are shown or loaded)
-    if (r && r.session_closed && !was && (S.home || MCX.router.current() === 'today')) loadHome(true);
+    // The day closed: pick up its final row when it lands (if the completed days are shown or loaded)
+    if (homeBehind(r, S.home, was) && (S.home || MCX.router.current() === 'today')) loadHome(true);
     render();
   });
   makeRangeToggle({
