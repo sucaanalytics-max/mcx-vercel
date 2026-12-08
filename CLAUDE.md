@@ -92,10 +92,19 @@ interpreter that can import curl_cffi + pandas).
 | 08:55–close, every 15 min | `com.mcx.relay` → `mcx_relay.py --loop` | `mcx_snapshots`, `relay_heartbeat`; at the close `mcx_daily_revenue` (EOD), `mcx_margin_daily`, `mcx_oi_participants` |
 | 05:30–06:55 | `com.mcx.commodity-eod` → `bhav_refresh.py --commodity-recent 4` | `mcx_commodity_daily` (only complete reports) |
 | 07:00 | `com.mcx.daily-verify` → `daily_verify.py --days 3` | reconciles revenue vs MCX's report (>1% → replace), commodity breakdown, iCOMDEX, commodity prices, margins (MCXCCL), OI participants, futures OI from MCX's Bhavcopy (`backfill_commodity_oi.py --nightly`), per-contract futures EOD CSVs from the same Bhavcopy (`backfill_contract_eod.py --recent 10`; files in `$MCX_CONTRACT_EOD_DIR`, not Supabase), the reported-quarter coverage check (`lib/quarter_check.py`, report only: each quarter's stored F&O revenue must be 80–97% of reported), then valuation → models → momentum → commodity_signals |
+| 07:30 | `com.mcx.backtest` → `backtest_projection.py --days 30` | nothing in Supabase; a CSV of projection errors (`logs/backtest_<date>.csv` in the checkout) |
+| 15:10 Mon–Fri | `com.mcx.options-paper` → `options_paper.py run` (JVB's MacBook, main folder; not the relay Mac) | `mcx_options_paper`, `mcx_options_feed` |
 | 19:30 / 19:45 / 19:50 | Vercel crons: valuation, models, commodity_signals | `mcx_valuation`, `mcx_model_signals`, `mcx_commodity_signals` |
 | 08:00 Tue–Sat | Vercel cron: momentum | `mcx_momentum_signals` |
 | 09:00 Mon–Sat | `com.mcx.freshness-alert` → `freshness_alert.py` (read-only scan) | nothing; a macOS notification when any domain is not OK |
 | 09:00 (optional) | `com.mcx.freshness` → headless `/freshness-check` (also repairs data) | `.claude/state/freshness-status.json` |
+
+In `mcx_snapshots`, `fut_rev_cr`, `opt_rev_cr`, `total_rev_cr` and
+`proj_total_rev` are the **projected full-day** revenue at capture time
+(`calc_revenue(proj_fut, proj_opt)` in `mcx_relay.py`), not revenue booked so
+far; `total_rev_cr` is transaction revenue, `proj_total_rev` adds the daily
+non-transaction revenue. The booked-so-far volumes are `fut_notl_cr` /
+`opt_prem_cr`.
 
 The session closes 23:30, or 23:55 while the US is on standard time
 (`lib.calendar.session_end`). A second, old Vercel deployment (not in this

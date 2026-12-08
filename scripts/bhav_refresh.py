@@ -499,10 +499,72 @@ def recent_session_dates(days, today=None):
     return out
 
 
+def _same_value(sent, stored):
+    """True if a stored column equals the value sent (numbers to 1e-6 relative:
+    the table keeps the 2- and 4-decimal values this script sends)."""
+    if isinstance(sent, bool) or isinstance(stored, bool) or sent is None or stored is None:
+        return sent == stored
+    if isinstance(sent, (int, float)) and isinstance(stored, (int, float)):
+        return abs(sent - stored) <= 1e-6 * max(1.0, abs(sent))
+    return str(sent) == str(stored)
+
+
+def stored_mismatches(sent_rows, stored_rows):
+    """{trading_date: reason} for each sent row whose stored row is missing or
+    differs in any column that was sent. Empty when everything landed."""
+    stored = {r.get("trading_date"): r for r in stored_rows or []}
+    out = {}
+    for row in sent_rows:
+        d = row["trading_date"]
+        got = stored.get(d)
+        if got is None:
+            out[d] = "no row came back"
+            continue
+        diffs = [f"{k} sent {v!r}, stored {got.get(k)!r}"
+                 for k, v in row.items() if k in got and not _same_value(v, got.get(k))]
+        if diffs:
+            out[d] = "; ".join(diffs)
+    return out
+
+
+def warn_unstored(sent_rows, written):
+    """Print a warning per date whose stored row is not what was sent. The DB
+    guard (scripts/sql/guard_mcx_daily_revenue.sql) skips an overwrite of a
+    relay EOD row without an error: the upsert succeeds and that row simply
+    does not come back. Dates missing from the upsert's reply are read back to
+    show what is stored. Returns {date: reason}; never raises."""
+    bad = stored_mismatches(sent_rows, written)
+    if not bad:
+        return bad
+    dates = sorted(bad)
+    try:
+        now = supabase_read("mcx_daily_revenue",
+                            f"?trading_date=in.({','.join(dates)})"
+                            "&select=trading_date,source,data_source,total_rev_cr")
+        now = {r["trading_date"]: r for r in now}
+    except Exception as e:
+        now = None
+        print(f"  ⚠ read-back of {', '.join(dates)} failed: {e}")
+    for d in dates:
+        held = ""
+        if now is not None:
+            r = now.get(d)
+            held = (f" — stored: source {r.get('source')}, data_source {r.get('data_source')}, "
+                    f"total {r.get('total_rev_cr')} Cr" if r else " — stored: no row")
+        print(f"  ⚠ {d}: mcx_daily_revenue not updated as sent ({bad[d]}){held}. "
+              "A relay EOD row is kept by the DB guard unless the new row is "
+              "mcx_historical_reconciled.")
+    return bad
+
+
 def upsert_rows(rows):
     """Upsert revenue rows to mcx_daily_revenue (merge on trading_date); returns
-    the written rows. Raises on an HTTP error."""
-    return supabase_upsert("mcx_daily_revenue", rows, on_conflict="trading_date", timeout=15)
+    the written rows. Raises on an HTTP error. Warns (does not raise) for each
+    date where the stored row is not what was sent: the DB guard skips such an
+    overwrite silently."""
+    written = supabase_upsert("mcx_daily_revenue", rows, on_conflict="trading_date", timeout=15)
+    warn_unstored(rows, written)
+    return written
 
 
 def fetch_and_compute(date_iso, commodity_present=None):
@@ -597,7 +659,8 @@ def refresh(lookback_days=5, force_dates=None):
     if rows:
         print(f"\nUpserting {len(rows)} rows...")
         result = upsert_rows(rows)
-        print(f"Done — {len(result)} rows upserted.")
+        print(f"Done — {len(result)} of {len(rows)} rows upserted; see the warnings above."
+              if len(result) != len(rows) else f"Done — {len(result)} rows upserted.")
     else:
         print("No new data fetched.")
 
