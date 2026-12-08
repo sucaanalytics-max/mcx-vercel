@@ -49,7 +49,7 @@ def test_health_age_on_utc_host():
         refresh.supabase_read = fake_read
         sent = {}
         h = refresh.handler.__new__(refresh.handler)
-        h.send_json = lambda data, status=200: sent.update(data=data, status=status)
+        h.send_json = lambda data, status=200, cache=None: sent.update(data=data, status=status)
         h._health_check()
         age = sent["data"]["last_snapshot"]["age_min"]
         check("age is ~4 min, not ~334", 3.5 <= age <= 5.0, str(age))

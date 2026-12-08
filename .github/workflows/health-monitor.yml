@@ -1,0 +1,54 @@
+# Off-machine health monitor for the MCX dashboard. Everything else that
+# watches the data (relay, daily_verify, freshness alert) runs on the relay
+# Mac, so when that Mac sleeps or dies nothing alerts; this runs on GitHub.
+#
+# Polls /api/refresh?health=1 and keeps one issue labelled `health-alert`
+# open while anything is wrong (logic and failure kinds: scripts/health_monitor.py).
+#   every 30 min, Mon-Fri 09:30-00:15 IST   relay: snapshot age, heartbeat status / last_error, calendar
+#   daily 09:15 IST                         &full=1: also data freshness per domain
+# Scheduled runs use the default branch only. GitHub may start them late.
+name: health-monitor
+
+on:
+  schedule:
+    - cron: "0,30 4-18 * * 1-5"   # 09:30-00:00 IST, Mon-Fri
+    - cron: "45 18 * * 1-5"       # 00:15 IST (the winter session closes 23:55)
+    - cron: "45 3 * * *"          # 09:15 IST daily: full check (freshness)
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "Health URL (override to test, e.g. a bad URL opens an issue)"
+        required: false
+        default: "https://mcx-vercel.vercel.app/api/refresh?health=1"
+      full:
+        description: "Full check (adds data freshness)"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: health-monitor
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/health_monitor.py
+          sparse-checkout-cone-mode: false
+      - name: Check health and update the health-alert issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEALTH_URL: ${{ inputs.url || 'https://mcx-vercel.vercel.app/api/refresh?health=1' }}
+          FULL: ${{ github.event.schedule == '45 3 * * *' || inputs.full == true }}
+        run: |
+          args=()
+          if [ "$FULL" = "true" ]; then args+=(--full); fi
+          python3 scripts/health_monitor.py "${args[@]}"

@@ -61,14 +61,22 @@ def _zscore(values, idx, window):
 def compute_commodity_signals(mode="recent"):
     log = []
 
-    # Fetch raw commodity daily data
+    # Fetch raw commodity daily data. Rows with no turnover are left out (as
+    # bhav_refresh and daily_verify do): MCX's historical report lists every
+    # contract, so a contract that did not trade gets a row of zeros (and the
+    # old Dhan OI job wrote OI-only rows with turnover 0). Counted as a 0
+    # observation, such a day turns an illiquid complex's z-scores into noise:
+    # COTTON, with mostly zero days, read STRONG_BUY (z 7.7) on Rs 0.16 Cr on
+    # 3 Dec 2026. A day with no trade now gets no signal row.
     raw = fetch_all(
         "mcx_commodity_daily",
         "trading_date,commodity,commodity_head,instrument_type,"
         "contracts,volume_lots,turnover_cr,premium_turnover_cr,"
-        "open_interest,oi_value_cr"
+        "open_interest,oi_value_cr",
+        params="&turnover_cr=gt.0",
     )
-    log.append(f"Raw commodity rows: {len(raw)}")
+    raw = [r for r in raw if (r.get("turnover_cr") or 0) > 0]   # same rule if the filter is lost
+    log.append(f"Raw commodity rows (turnover > 0): {len(raw)}")
 
     # ── Aggregate by (trading_date, *parent* commodity) ──
     # COMMODITY_MAP folds mini/micro/petal variants under the parent symbol so
@@ -80,8 +88,8 @@ def compute_commodity_signals(mode="recent"):
         sym = COMMODITY_MAP.get(r["commodity"], r["commodity"])
         key = (r["trading_date"], sym)
         if key not in agg:
-            # commodity_head may be NULL on OI-only stub rows; fall back to the
-            # static taxonomy so the downstream NOT-NULL constraint never trips.
+            # commodity_head may be NULL on old rows; fall back to the static
+            # taxonomy so the downstream NOT-NULL constraint never trips.
             head = r.get("commodity_head") or COMMODITY_HEAD.get(sym) or "OTHER"
             agg[key] = {
                 "trading_date": r["trading_date"],
@@ -145,6 +153,8 @@ def compute_commodity_signals(mode="recent"):
             daily_totals[dt] = daily_totals.get(dt, 0) + h["total_turnover_cr"]
 
     # ── Compute z-scores for each commodity ──
+    all_dates = sorted(daily_totals)
+    recent_cutoff = all_dates[-30] if len(all_dates) >= 30 else (all_dates[0] if all_dates else "")
     results = []
     for c, hist in filtered.items():
         turnovers = [h["total_turnover_cr"] for h in hist]
@@ -159,13 +169,15 @@ def compute_commodity_signals(mode="recent"):
         ois = [ois[i] for i in full_idx]
         volumes = [volumes[i] for i in full_idx]
 
-        # Determine slice based on mode
+        # Determine slice based on mode. recent / latest write only the table's
+        # last 30 sessions / last session: with no-trade days left out, a
+        # commodity's own last 30 rows can lie years back (MCXMETLDEX last
+        # traded in 2022) and must not be rewritten every night.
         if mode == "backfill":
             process_range = range(len(hist))
-        elif mode == "recent":
-            process_range = range(max(0, len(hist) - 30), len(hist))
-        else:  # latest
-            process_range = range(len(hist) - 1, len(hist))
+        else:
+            since = recent_cutoff if mode == "recent" else all_dates[-1]
+            process_range = [i for i in range(len(hist)) if hist[i]["trading_date"] >= since]
 
         for i in process_range:
             h = hist[i]

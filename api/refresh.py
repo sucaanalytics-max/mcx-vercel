@@ -4,7 +4,10 @@
 The local relay (scripts/mcx_relay.py) fetches MCX every 15 minutes and writes
 mcx_snapshots; this endpoint only reads it and enriches it for the frontend
 (share of the session gone, projection band, booked/projected revenue by
-segment). ?health=1 reports relay health (last heartbeat + snapshot age).
+segment). ?health=1 reports relay health (snapshot age, heartbeat status and
+last_error, calendar) as `healthy` + `reasons`; &full=1 adds data freshness
+per domain (lib/freshness.py). Polled off-machine by
+.github/workflows/health-monitor.yml.
 
 GET only. The old POST path, which asked Vercel to fetch MCX itself and upsert
 the snapshot, was removed: MCX's Akamai blocks cloud IPs, so it only added
@@ -32,14 +35,19 @@ def _revenue_fields(fut_notl, opt_prem, proj_fut, proj_opt):
 
 class handler(JSONHandler):
 
-    def _health_check(self):
-        """Return relay health: last heartbeat + last snapshot age."""
-        from datetime import datetime, timezone
+    def _health_check(self, full=False):
+        """Relay health for the off-machine monitor (.github/workflows/
+        health-monitor.yml) and the header. `healthy` is lib.freshness.
+        relay_verdict: while MCX trades, a snapshot under 30 min old and a
+        heartbeat with no error status or last_error; at any time, a loaded
+        holiday calendar. `reasons` lists each failed check. full=True adds
+        `freshness` (per domain: latest vs expected, status) and folds its
+        stale domains into `healthy` and `reasons`. Never cached."""
+        from lib.freshness import relay_verdict, age_minutes
         try:
             t = now_ist()
 
-            # Try heartbeat table first
-            heartbeat = None
+            heartbeat, hb_error = None, None
             try:
                 # Skip daily_verify's run-status row (relay_id 'daily_verify'), which
                 # shares the table: it is not the relay.
@@ -47,31 +55,25 @@ class handler(JSONHandler):
                                    "?relay_id=neq.daily_verify&order=heartbeat_at.desc&limit=1")
                 if hb:
                     heartbeat = hb[0]
-            except Exception:
-                pass  # Table may not exist yet
+            except Exception as e:
+                hb_error = str(e)[:120]
 
-            # Last snapshot (always available)
             snaps = supabase_read("mcx_snapshots", "?order=captured_at.desc&limit=1")
             snap = snaps[0] if snaps else None
+            # age_minutes works in UTC: now_ist() is a naive IST wall clock, and
+            # astimezone() would read it in the host's zone (UTC on Vercel).
+            snap_age_min = age_minutes(snap.get("captured_at")) if snap else None
 
-            snap_age_min = None
-            if snap and snap.get("captured_at"):
-                cap = datetime.fromisoformat(snap["captured_at"].replace("Z", "+00:00"))
-                # now_ist() is a naive IST wall clock: astimezone() would read it in
-                # the host's zone (UTC on Vercel) and add 330 min to every age.
-                snap_age_min = round((datetime.now(timezone.utc) - cap.astimezone(timezone.utc)).total_seconds() / 60, 1)
-
-            is_market_hours = is_market_open(t)
-            alive = snap_age_min is not None and snap_age_min < 30 if is_market_hours else True
-            # A missing holiday calendar makes every session/projection wrong
-            # (holidays count as trading days): unhealthy until it is loaded.
             cal = calendar_status(t.date())
-            if cal["status"] == "STALE":
+            is_market_hours, alive, reasons = relay_verdict(t, snap_age_min, heartbeat, cal)
+            if hb_error and is_market_hours:
+                reasons.append(f"relay: heartbeat read failed: {hb_error}")
                 alive = False
 
             result = {
                 "success": True,
                 "healthy": alive,
+                "reasons": reasons,
                 "checked_at": t.strftime("%Y-%m-%dT%H:%M:%S+05:30"),
                 "market_open": is_market_hours,
                 "calendar": cal,
@@ -86,13 +88,25 @@ class handler(JSONHandler):
             if heartbeat:
                 result["heartbeat"] = heartbeat
 
-            self.send_json(result)
+            if full:
+                from lib.freshness import scan, compact, freshness_reasons
+                summary = compact(scan())
+                result["freshness"] = summary
+                fresh_reasons = freshness_reasons(summary)
+                if fresh_reasons:
+                    result["reasons"] = reasons + fresh_reasons
+                    result["healthy"] = False
+
+            self.send_json(result, cache="no-store")
         except Exception as e:
-            self.send_json({"success": False, "healthy": False, "error": str(e)[:200]})
+            self.send_json({"success": False, "healthy": False,
+                            "reasons": [f"health check failed: {str(e)[:200]}"],
+                            "error": str(e)[:200]}, cache="no-store")
 
     def do_GET(self):
         """F-08: Read latest snapshot from Supabase and enrich for frontend.
-        ?health=1 — relay health check (heartbeat + snapshot age)."""
+        ?health=1 — relay health check (heartbeat + snapshot age);
+        &full=1 adds the per-domain data freshness summary."""
         if not SUPABASE_ANON_KEY:
             self.send_json({"success": False, "error": "Supabase not configured"})
             return
@@ -101,7 +115,7 @@ class handler(JSONHandler):
         from urllib.parse import urlparse, parse_qs
         qs = parse_qs(urlparse(self.path).query)
         if "health" in qs:
-            return self._health_check()
+            return self._health_check(full=qs.get("full", ["0"])[0] not in ("", "0", "false"))
 
         try:
             today = now_ist().strftime("%Y-%m-%d")

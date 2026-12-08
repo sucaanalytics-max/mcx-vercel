@@ -22,7 +22,10 @@ Routes live in `assets/js/shell.js`. MCX's Akamai front end blocks Vercel and
 other cloud IPs, so **every MCX fetch runs locally** (relay / scripts). Vercel
 reads Supabase (plus yfinance for the share price); its only writer is
 `/api/cron`. `/api/refresh` is GET-only: the header's refresh button re-reads
-the relay's latest snapshot.
+the relay's latest snapshot; `?health=1` is the health check (`healthy` +
+`reasons`: snapshot age and heartbeat status / `last_error` while MCX trades,
+calendar; `&full=1` adds data freshness per domain), polled off-machine by
+GitHub Actions because everything else that watches runs on the relay Mac.
 
 ## Layout
 
@@ -51,6 +54,8 @@ lib/            Shared code, imported by api/ and scripts/
                   cron_models + cron_momentum, never by the revenue pages
   home_view.py, intraday_curves.py, hourly_analysis.py, margin_dashboard.py,
   oi_participants_dashboard.py, house_model.py, strategy_bands.py (ADR band tracker), options_costs.py, dhan_client.py,
+  freshness.py (freshness scan rules + logic, relay_verdict for ?health=1;
+  DOMAINS must match .claude/state/freshness-manifest.json, tested),
   mcx_bhavcopy.py (futures OI from MCX's daily Bhavcopy; local only),
   contract_eod.py (per-contract EOD CSVs from the Bhavcopy for a separate local project)
 scripts/        Local jobs, never deployed (.vercelignore)
@@ -58,11 +63,13 @@ scripts/        Local jobs, never deployed (.vercelignore)
   daily_verify.py   07:00 reconcile + backfills + signal recompute (see below)
   bhav_refresh.py   per-commodity breakdown from MCX's historical report
   launchd/          plists + install.sh (logs: ~/Library/Logs/mcx/)
-  run_tests.sh, mcx_uv.sh, mcx_python.sh, freshness_scan.py, project_sweep.py
+  run_tests.sh, mcx_uv.sh, mcx_python.sh, freshness_scan.py, project_sweep.py,
+  health_monitor.py (run by .github/workflows/health-monitor.yml, stdlib only)
   test_*.py / test_*_js.js   self-checking tests (run_tests.sh runs them all)
 research/       one-off studies (not scheduled, not deployed)
 docs/           write-ups (not deployed); tasks/  todo + reports (not deployed)
 .claude/        agents, commands (freshness-check, project-steward), manifest
+.github/        workflows/health-monitor.yml (the only GitHub Action)
 ```
 
 ## Commands
@@ -92,10 +99,20 @@ interpreter that can import curl_cffi + pandas).
 | 08:55–close, every 15 min | `com.mcx.relay` → `mcx_relay.py --loop` | `mcx_snapshots`, `relay_heartbeat`; at the close `mcx_daily_revenue` (EOD), `mcx_margin_daily`, `mcx_oi_participants` |
 | 05:30–06:55 | `com.mcx.commodity-eod` → `bhav_refresh.py --commodity-recent 4` | `mcx_commodity_daily` (only complete reports) |
 | 07:00 | `com.mcx.daily-verify` → `daily_verify.py --days 3` | reconciles revenue vs MCX's report (>1% → replace; older relay rows re-checked each morning up to 30 days back until a check settles them, settled dates in `.claude/state/reconcile-state.json`), commodity breakdown, iCOMDEX, commodity prices, margins (MCXCCL), OI participants, futures OI from MCX's Bhavcopy (`backfill_commodity_oi.py --nightly`), per-contract futures EOD CSVs from the same Bhavcopy (`backfill_contract_eod.py --recent 10`; files in `$MCX_CONTRACT_EOD_DIR`, not Supabase), the reported-quarter coverage check (`lib/quarter_check.py`, report only: each quarter's stored F&O revenue must be 80–97% of reported), then valuation → models → momentum → commodity_signals; last, its outcome to `relay_heartbeat` (relay_id `daily_verify`: ok / issues / failed) |
+| 07:30 | `com.mcx.backtest` → `backtest_projection.py --days 30` | nothing in Supabase; a CSV of projection errors (`logs/backtest_<date>.csv` in the checkout) |
+| 15:10 Mon–Fri | `com.mcx.options-paper` → `options_paper.py run` (JVB's MacBook, main folder; not the relay Mac) | `mcx_options_paper`, `mcx_options_feed` |
 | 19:30 / 19:45 / 19:50 | Vercel crons: valuation, models, commodity_signals | `mcx_valuation`, `mcx_model_signals`, `mcx_commodity_signals` |
 | 08:00 Tue–Sat | Vercel cron: momentum | `mcx_momentum_signals` |
 | 09:00 Mon–Sat | `com.mcx.freshness-alert` → `freshness_alert.py` (read-only scan) | nothing; a macOS notification when any domain is not OK |
 | 09:00 (optional) | `com.mcx.freshness` → headless `/freshness-check` (also repairs data) | `.claude/state/freshness-status.json` |
+| every 30 min Mon–Fri 09:30–00:15; daily 09:15 (`&full=1`) | GitHub Actions `health-monitor` → `scripts/health_monitor.py` → `/api/refresh?health=1` | one GitHub issue labelled `health-alert`, opened on failure (HTTP after one retry, relay, calendar, freshness), closed when every failed check passes again |
+
+In `mcx_snapshots`, `fut_rev_cr`, `opt_rev_cr`, `total_rev_cr` and
+`proj_total_rev` are the **projected full-day** revenue at capture time
+(`calc_revenue(proj_fut, proj_opt)` in `mcx_relay.py`), not revenue booked so
+far; `total_rev_cr` is transaction revenue, `proj_total_rev` adds the daily
+non-transaction revenue. The booked-so-far volumes are `fut_notl_cr` /
+`opt_prem_cr`.
 
 The session closes 23:30, or 23:55 while the US is on standard time
 (`lib.calendar.session_end`). A second, old Vercel deployment (not in this
