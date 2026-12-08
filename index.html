@@ -825,8 +825,11 @@ likely range = projection ÷ (1 + q90)  to  projection ÷ (1 + q10)</pre>
       <h3>Quarter P&amp;L</h3>
       <p><strong>Revenue:</strong> F&amp;O revenue booked so far, plus a daily projection for each session left. Today counts as left until its final record lands. The daily projection blends the last 10 sessions with the quarter’s average so far, leaning on the last 10 as the quarter goes on (at most 80%).</p>
       <pre class="md-formula">expenses = α + β × revenue   (at least ₹80 Cr; + ₹15 Cr in Q4)
-profit   = (revenue − expenses) × (1 − tax-and-depreciation rate)</pre>
-      <p>α and β are fitted to reported quarters; the tax-and-depreciation rate is the median of past quarters.</p>
+profit   = c + m × (revenue − expenses)</pre>
+      <p>α, β, c and m are least-squares fits to reported quarters. Reported expenses leave out depreciation and profit includes other income; both are roughly fixed in rupees, which c carries, so the share of operating profit lost to tax, depreciation and other items rises with scale. Until December 2026 that step was one median rate, which put profit ₹12 Cr high on average in the walk-forward test (₹2 Cr now).</p>
+      <p><strong>Likely range.</strong> The projection was re-run for every past quarter with actual daily records (since Q3 FY25) as it would have stood at the start, a quarter, half and three quarters of the way through and at the end, using only the daily records and results known then. The range is the 10th to 90th percentile of how far those projections landed from the outcome at the same point in the quarter, so it reaches further on the side past projections have missed:</p>
+      <pre class="md-formula">likely range = projection ÷ (1 + q90)  to  projection ÷ (1 + q10)</pre>
+      <p>Only six to eight quarters back each point, all in a period of rising volumes, so treat it as a rough guide. For F&amp;O revenue alone the outcome is the quarter’s F&amp;O sum; for profit on F&amp;O revenue alone it is reported profit, which that basis has always fallen short of, so its range sits above the projection.</p>
       <p><strong>Two bases.</strong> F&amp;O only, the default, or including non-F&amp;O revenue, estimated at the previous quarter’s share of F&amp;O revenue (used only when that share is between 0 and 20% and the quarter’s daily records are nearly complete). A walk-forward test on the last five reported quarters shows how each basis has missed.</p>
     </section>
     <section class="md-topic" id="md-fairvalue" hidden>

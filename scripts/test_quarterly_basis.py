@@ -83,8 +83,12 @@ bt3 = q._backtest(q._fo_by_quarter(rows))
 check("bad-data quarter excluded, with its reason", ([r["quarter"] for r in bt3["rows"]], bt3["excluded"][0]["quarter"]), (["Q4"], "Q5"))
 
 # The PAT model applies the expense floor and the Q4 seasonal addition
-check("expense floor of ₹80 Cr", q._pat_model(100, 10, 0.1, 0.2, 1)[0], 80)
-check("Q4 adds the seasonal expense", q._pat_model(1000, 50, 0.2, 0.2, 4)[0], 50 + 200 + q.Q4_EXPENSE_ADJ_CR)
+check("expense floor of ₹80 Cr", q._pat_model(100, 10, 0.1, (0, 0.8), 1)[0], 80)
+check("Q4 adds the seasonal expense", q._pat_model(1000, 50, 0.2, (0, 0.8), 4)[0], 50 + 200 + q.Q4_EXPENSE_ADJ_CR)
+check("PAT = c + m × (revenue − expenses)", round(q._pat_model(1000, 50, 0.2, (10, 0.75), 1)[1], 6), 10 + 0.75 * 750)
+LINE = [{"revenue_cr": r, "expenses_cr": 50 + 0.2 * r, "pat_cr": 12 + 0.75 * (0.8 * r - 50)} for r in (200, 400, 700, 900)]
+check("PAT fit recovers an exact line", q._fit_pat_model(LINE), (12.0, 0.75))
+check("PAT fit skips loss quarters", q._fit_pat_model(LINE + [{"revenue_cr": 60, "expenses_cr": 90, "pat_cr": -20}]), (12.0, 0.75))
 
 # generate_quarterly on the real actuals: F&O history at 90% of reported revenue in every
 # quarter, Q2 FY27 at ₹11/session. The model's projection (non_fo) is F&O ÷ 0.9, and the

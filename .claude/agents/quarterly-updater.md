@@ -20,7 +20,9 @@ file.
    (Business Standard / Moneycontrol / the BSE-NSE filing). These feed a live
    valuation model — do not use a single unverified source.
 4. Append ONE dict entry to QUARTERLY_ACTUALS in the existing format/order
-   (quarter, label, fy, q_num, start, end, revenue_cr, expenses_cr, pat_cr).
+   (quarter, label, fy, q_num, start, end, revenue_cr, expenses_cr, pat_cr, reported).
+   `reported` is the date MCX published the results (YYYY-MM-DD): the run-rate
+   backtest behind the Quarter page's ranges uses a quarter only from that date.
    Do NOT touch the FY-projection logic (it is already fiscal-year generic).
 5. Verify: `/opt/homebrew/bin/python3 -c "from api.quarterly import generate_quarterly; import json; r=generate_quarterly(); print(r['actuals'][-1], r['fy_projection']['fy'], r['fy_projection']['is_complete'])"`.
 6. Do NOT deploy and do NOT git push. Output the proposed/applied diff, cite both
