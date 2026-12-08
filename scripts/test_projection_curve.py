@@ -34,7 +34,11 @@ check("LOW day: 1 / cumulative share", close(m._multiplier_from_curve(0.5, 0.25,
 check("no linear pull: same share, any time_pct",
       close(m._multiplier_from_curve(0.2, 0.25, "LOW"), m._multiplier_from_curve(0.8, 0.25, "LOW")))
 check("HIGH prior fades with time",
-      close(m._multiplier_from_curve(0.5, 0.25, "HIGH"), 4.0 * (1 + 0.15 * 0.5)))
+      close(m._multiplier_from_curve(0.5, 0.25, "HIGH"), 4.0 * (1 + 0.11 * 0.5)))
+check("calibrated Dec 2026: HIGH 1.11, MEDIUM and EXPIRY at 1.00",
+      m.DAY_MULTIPLIER["HIGH"] == 1.11 and m.DAY_MULTIPLIER["MEDIUM"] == 1.00 and m.DAY_MULTIPLIER["EXPIRY"] == 1.00
+      and all(close(m._multiplier_from_curve(0.5, 0.25, t), m._multiplier_from_curve(0.5, 0.25, "LOW"))
+              for t in ("MEDIUM", "EXPIRY")))
 check("zero share falls back to linear", close(m._multiplier_from_curve(0.5, 0.0, "LOW"), 2.0))
 check("time 0 → 1.0", m._multiplier_from_curve(0.0, 0.3, "LOW") == 1.0)
 
@@ -56,7 +60,7 @@ orig = m._compute_adaptive_weights
 calls = []
 
 
-def fake(vol_fn=None, close_min=None):
+def fake(vol_fn=None, close_min=None, average="mean"):
     calls.append(close_min)
     return list(summer) if close_min == m.SESSION_END_US_DST else None
 
@@ -79,8 +83,10 @@ try:
 
     # project_full_day on a winter day follows the transferred curve exactly
     pf, po, _ = m.project_full_day(400.0, 100.0, 448, "LOW", trading_date="2026-11-18")
-    share = m.get_intraday_weight_dynamic(448, want, "2026-11-18")
-    check("winter projection = realized / transferred share", close(pf, 400.0 / share, 1e-6) and close(po, 100.0 / share, 1e-6))
+    share_f = m.get_intraday_weight_dynamic(448, want, "2026-11-18", leg="fut")
+    share_o = m.get_intraday_weight_dynamic(448, want, "2026-11-18", leg="opt")
+    check("winter projection = realized / transferred share (each leg its own shape)",
+          close(pf, 400.0 / share_f, 1e-6) and close(po, 100.0 / share_o, 1e-6))
 
     print("\n[4] drift check compares like with like")
     # A day that follows the curve exactly: no alerts (the old full-day
@@ -96,23 +102,58 @@ finally:
     for c in (m._adaptive_cache, m._adaptive_split_cache):
         c.clear()
 
-print("\n[5] the opening bucket is front-loaded")
-static = [w for *_, w in m.intraday_buckets("2026-10-15")]
+print("\n[5] the shape inside each bucket (BUCKET_SHAPE; the open's first minutes bent by OPEN_BUCKET_ALPHA)")
+d = "2026-10-15"
+static = [w for *_, w in m.intraday_buckets(d)]
 first = static[0]
-for e in (10, 25, 45, 70):
-    got = m.get_intraday_weight_dynamic(e, static, "2026-10-15")
-    check(f"{e} min: share = w0 * (e/90) ** alpha",
-          close(got, first * (e / 90) ** m.OPEN_BUCKET_ALPHA), f"{got:.5f}")
-    check(f"{e} min: static curve agrees", close(m.get_intraday_weight(e, "2026-10-15"), got))
-check("10 min share is over twice the linear one",
-      m.get_intraday_weight(10, "2026-10-15") > 2 * first * 10 / 90)
-check("continuous at the end of the bucket",
-      close(m.get_intraday_weight(90, "2026-10-15"), first)
-      and close(m.get_intraday_weight(89.999, "2026-10-15"), first, 1e-4))
-check("later buckets stay linear",
-      close(m.get_intraday_weight(150, "2026-10-15"), first + static[1] * 60 / 120))
-series = [m.get_intraday_weight(e, "2026-11-18") for e in range(0, 896)]
-check("curve stays monotonic", all(a <= b + 1e-12 for a, b in zip(series, series[1:])))
+shape = m.bucket_shape(d)                          # summer, futures and options averaged
+x1, k1 = m.BUCKET_SHAPE_KNOTS[0], shape[0][0]
+for e in (10, 15):
+    got = m.get_intraday_weight_dynamic(e, static, d)
+    check(f"{e} min (before the first knot): share = w0 * k1 * (x / x1) ** alpha",
+          close(got, first * k1 * ((e / 90) / x1) ** m.OPEN_BUCKET_ALPHA), f"{got:.5f}")
+    check(f"{e} min: static curve agrees", close(m.get_intraday_weight(e, d), got))
+check("10 min share is over twice the linear one", m.get_intraday_weight(10, d) > 2 * first * 10 / 90)
+check("continuous at the open's first knot (18 min)",
+      close(m.get_intraday_weight(18, d), first * k1) and close(m.get_intraday_weight(17.999, d), first * k1, 1e-4))
+cum = 0.0
+ok = True
+for i, (st_, en_, w) in enumerate(m.intraday_buckets(d)):
+    for x, k in zip(m.BUCKET_SHAPE_KNOTS, shape[i]):
+        e = st_ - m.SESSION_START + x * (en_ - st_)
+        ok &= close(m.get_intraday_weight(e, d), cum + w * k)
+    cum += w
+check("every bucket passes through its knots", ok)
+check("between knots it is linear (150 min: 10:30-12:30 at x = 0.5)",
+      close(m.get_intraday_weight(150, d), first + static[1] * (shape[1][1] + shape[1][2]) / 2))
+check("continuous at the end of a bucket", close(m.get_intraday_weight(90, d), first)
+      and close(m.get_intraday_weight(89.999, d), first, 1e-4))
+prime = m.bucket_shape(d, "fut")[5]
+check("19:30-22:00 is front-loaded and 17:00-19:30 back-loaded (summer futures)",
+      prime[1] > 0.4 + 0.05 and m.bucket_shape(d, "fut")[4][2] < 0.6)
+check("winter's 17:00-19:30 is more back-loaded than summer's (US data at 19:00 IST)",
+      m.bucket_shape("2026-11-18", "fut")[4][2] < m.bucket_shape(d, "fut")[4][2])
+check("legs take their own shape",
+      m.get_intraday_weight_dynamic(700, static, d, leg="fut") != m.get_intraday_weight_dynamic(700, static, d, leg="opt"))
+for dd in ("2026-11-18", d):
+    for leg in ("fut", "opt", None):
+        series = [m.get_intraday_weight_dynamic(e, static, dd, leg=leg) for e in range(0, m.session_total(dd) + 1)]
+        check(f"monotonic and ends at 1 ({dd}, {leg or 'both'})",
+              all(a <= b + 1e-12 for a, b in zip(series, series[1:])) and close(series[-1], 1.0))
+saved = m.BUCKET_SHAPE
+try:
+    m.BUCKET_SHAPE = {}
+    check("no table for the season: the old rule (open x ** alpha, linear after)",
+          close(m.get_intraday_weight(10, d), first * (10 / 90) ** m.OPEN_BUCKET_ALPHA)
+          and close(m.get_intraday_weight(150, d), first + static[1] * 60 / 120))
+finally:
+    m.BUCKET_SHAPE = saved
+m.SESSION_END_OVERRIDES["2026-12-24"] = 1380            # a made-up 23:00 close
+try:
+    check("an override close takes the nearest season's table (23:00 -> summer's)",
+          m.bucket_shape("2026-12-24", "fut") == m.BUCKET_SHAPE[m.SESSION_END_US_DST]["fut"])
+finally:
+    del m.SESSION_END_OVERRIDES["2026-12-24"]
 
 print("\n[6] early projections shrink toward the trailing mean")
 check("no prior: curve unchanged", m._blend_with_prior(50.0, None, 0.01, 0.01, "LOW") == 50.0)
@@ -165,7 +206,7 @@ try:
     # end to end: a 10-minute opening burst lands near the prior, not at 2x
     m.supabase_read_all = lambda *a, **k: rows
     m._eod_history_cache.clear()
-    m._compute_adaptive_weights = lambda vol_fn=None, close_min=None: None
+    m._compute_adaptive_weights = lambda vol_fn=None, close_min=None, average="mean": None
     for c in (m._adaptive_cache, m._adaptive_split_cache):
         c.clear()
     d = "2026-11-11"
@@ -180,6 +221,87 @@ finally:
     m._compute_adaptive_weights = orig
     m.eod_prior = lambda trading_date=None: None
     m._eod_history_cache.clear()
+    for c in (m._adaptive_cache, m._adaptive_split_cache):
+        c.clear()
+
+print("\n[7] the options curve: geometric mean of the days' cumulative shares")
+check("options averaged geometrically (OPTIONS_CURVE_AVERAGE)", m.OPTIONS_CURVE_AVERAGE == "geometric")
+
+
+def cum(w):
+    return [sum(w[:k + 1]) for k in range(7)]
+
+
+typical = [0.10, 0.15, 0.15, 0.15, 0.15, 0.15, 0.15]
+heavy = [0.30, 0.15, 0.10, 0.10, 0.10, 0.10, 0.15]   # a day that trades far more early
+check("identical days: geometric = mean = that day",
+      all(close(a, b, 1e-12) for a, b in zip(m._ewma_curve([(1.0, typical), (0.4, typical)], "geometric"), typical))
+      and all(close(a, b, 1e-12) for a, b in zip(m._ewma_curve([(1.0, typical), (0.4, typical)]), typical)))
+mixed = [(1.0, heavy)] + [(1.0, typical)] * 4
+gm, mn = m._ewma_curve(mixed, "geometric"), m._ewma_curve(mixed)
+check("sums to 1, no negative share", close(sum(gm), 1.0, 1e-12) and min(gm) >= 0, gm)
+check("each bucket end is the weighted geometric mean of the days'",
+      all(close(cum(gm)[k], math.exp((math.log(cum(heavy)[k]) + 4 * math.log(cum(typical)[k])) / 5), 1e-12)
+          for k in range(6)))
+check("decay weights apply (a heavier weight pulls toward that day)",
+      cum(m._ewma_curve([(3.0, heavy), (1.0, typical)], "geometric"))[0]
+      > cum(m._ewma_curve([(1.0, heavy), (1.0, typical)], "geometric"))[0])
+check("one heavy morning lifts the mean curve more than the geometric one",
+      all(cum(gm)[k] <= cum(mn)[k] + 1e-12 for k in range(6)) and cum(gm)[0] < cum(mn)[0] - 0.01,
+      (cum(gm)[0], cum(mn)[0]))
+check("so a typical day's first bucket projects nearer its total (0.10 traded of 1.0)",
+      abs(0.10 / gm[0] - 1) < abs(0.10 / mn[0] - 1), (0.10 / gm[0], 0.10 / mn[0]))
+
+# End to end through _compute_adaptive_weights, on relay-like snapshots.
+EV = m.EVENING_SESSION_START - m.SESSION_START
+
+
+def day_snaps(d, morning_rate=1.0, opt_from=0):
+    total = m.session_total(d)
+    return [{"trading_date": d, "elapsed_min": e, "fut_notl_cr": float(e),
+             "opt_prem_cr": morning_rate * max(0, min(e, EV) - opt_from) + max(0, e - EV)}
+            for e in list(range(15, total, 15)) + [total]]
+
+
+from datetime import datetime, timedelta   # noqa: E402
+nov = [(datetime(2026, 11, 2) + timedelta(days=i)).date().isoformat() for i in range(30)]
+ordinary = [d for d in nov if m.is_ordinary_session(d) and m.session_end(d) == m.session_end("2026-11-18")]
+oldest, recent = ordinary[0], ordinary[1:]
+OPT = lambda s: s.get("opt_prem_cr") or 0   # noqa: E731
+saved = m._adaptive_snapshots, m.now_ist
+try:
+    m.now_ist = lambda: datetime(2026, 12, 2, 10, 0)
+    close_min = m.session_end("2026-11-18")
+    base = [s for i, d in enumerate(recent) for s in day_snaps(d, 3.0 if i % 5 == 0 else 1.0)]
+    m._adaptive_snapshots = lambda start, today: base
+    geo = m._compute_adaptive_weights(OPT, close_min, average="geometric")
+    mean = m._compute_adaptive_weights(OPT, close_min)
+    check(f"fitted on {len(recent)} days: both curves sum to 1",
+          geo and mean and close(sum(geo), 1.0, 1e-9) and close(sum(mean), 1.0, 1e-9))
+    check("the geometric curve sits at or below the mean at every bucket end, below it early",
+          geo and all(cum(geo)[k] <= cum(mean)[k] + 1e-12 for k in range(6)) and cum(geo)[0] < cum(mean)[0])
+    # The oldest day had no options until 11:00: no volume by the end of the
+    # first bucket, so log(0). Geometric skips it; the mean still uses it.
+    m._adaptive_snapshots = lambda start, today: base + day_snaps(oldest, opt_from=120)
+    check("a day with nothing in the first bucket is skipped by the geometric curve",
+          m._compute_adaptive_weights(OPT, close_min, average="geometric") == geo)
+    check("... and still used by the mean", m._compute_adaptive_weights(OPT, close_min) != mean)
+finally:
+    m._adaptive_snapshots, m.now_ist = saved
+
+asked = []
+try:
+    m._compute_adaptive_weights = lambda vol_fn=None, close_min=None, average="mean": (
+        asked.append((vol_fn({"fut_notl_cr": 1.0, "opt_prem_cr": 2.0}) if vol_fn else "combined", average))
+        or list(typical))
+    for c in (m._adaptive_cache, m._adaptive_split_cache):
+        c.clear()
+    m.get_adaptive_bucket_weights_split("2026-11-18")
+    m.get_adaptive_bucket_weights("2026-11-18")
+    check("split: futures by the mean, options geometric; combined by the mean",
+          asked == [(1.0, "mean"), (2.0, "geometric"), ("combined", "mean")], asked)
+finally:
+    m._compute_adaptive_weights = orig
     for c in (m._adaptive_cache, m._adaptive_split_cache):
         c.clear()
 

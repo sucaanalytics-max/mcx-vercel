@@ -40,7 +40,7 @@ def check(name, cond, detail=""):
 # Keep the projection offline: no adaptive curve, so the static one is used.
 # test_curves_skip_short_days needs the real one, so keep a reference.
 _REAL_ADAPTIVE = cfg._compute_adaptive_weights
-cfg._compute_adaptive_weights = lambda vol_fn=None, close_min=None: None
+cfg._compute_adaptive_weights = lambda vol_fn=None, close_min=None, average="mean": None
 cfg.eod_prior = lambda trading_date=None: None   # no trailing-mean prior either
 
 
@@ -412,8 +412,9 @@ def test_curves_skip_short_days():
 
     # The EWMA must weight the newest day most. daily_curves is newest-first;
     # the loop used to reverse it, so the oldest day got age 0.
+    # ordinary sessions: 26 Nov (Thanksgiving, a US market holiday) is left out
     days_full = [d for d in ((date(2026, 11, 17) + timedelta(days=i)).isoformat() for i in range(25))
-                 if cfg.session_shape(d)["type"] == cfg.SESSION_FULL][:10]
+                 if cfg.is_ordinary_session(d)][:10]
     newest = days_full[-1]
     def back_loaded(d):      # volume grows with the square of time: a heavy late bucket
         return [dict(s, fut_notl_cr=s["elapsed_min"] ** 2 / 895) for s in _uniform_day(d)]
@@ -563,7 +564,7 @@ def test_part_day_projection():
     pf_hi, _, _ = cfg.project_full_day(1000, 100, 660, day_type="HIGH", trading_date="2026-11-10")
     tp = 180 / 415
     check("day-type prior fades with share gone",
-          abs(pf_hi - 1000 / tp * (1 + 0.15 * (1 - tp))) < 1e-6, f"{pf_hi:.2f}")
+          abs(pf_hi - 1000 / tp * (1 + 0.11 * (1 - tp))) < 1e-6, f"{pf_hi:.2f}")
 
     op = cfg.is_market_open
     check("11-10 12:00 market shut", not op(datetime(2026, 11, 10, 12, 0)))

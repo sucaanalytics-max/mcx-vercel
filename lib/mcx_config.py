@@ -95,11 +95,13 @@ FINAL_ROW_SOURCES = {"mcx_relay_eod", "mcx_historical"}
 from lib.calendar import (  # noqa: E402,F401
     SESSION_START, SESSION_END_US_DST, SESSION_END_US_STD, SESSION_END_OVERRIDES,
     _as_date, _nth_sunday, us_on_standard_time, session_end, session_total, fmt_ist_minutes,
+    us_market_holidays, is_us_market_holiday, is_us_holiday_session, US_HOLIDAY_REVENUE_WEIGHT,
     MCX_HOLIDAYS, MCX_MORNING_CLOSE, MCX_EVENING_CLOSE, MCX_SPECIAL_SESSIONS,
     MCX_CALENDAR_YEARS, CALENDAR_LEAD_DAYS, calendar_status,
     MCX_HOLIDAYS_2026, MCX_MORNING_CLOSE_2026, MCX_EVENING_CLOSE_2026,
     EVENING_SESSION_START, SESSION_FULL, SESSION_EVENING_ONLY, SESSION_MORNING_ONLY,
     SESSION_CLOSED, session_shape, PART_DAY_REVENUE_WEIGHT, session_weight, is_full_session,
+    is_ordinary_session,
     session_clock,
     traded_minutes, now_ist, is_trading_day, has_session, is_market_open,
     fy_label, fy_start, quarter_label, quarter_start, prev_quarter, yoy_quarter,
@@ -145,20 +147,77 @@ def bucket_labels(d=None):
     return [f"{fmt_ist_minutes(s)}–{fmt_ist_minutes(e)}" for s, e, _ in intraday_buckets(d)]
 
 # ─── DAY-TYPE CLASSIFICATION (F-21: algorithmic + manual overrides) ──────────
-# Volume multipliers — calibrated by research/calibrate_day_types.py against 400
-# trading days (2024-10-01 → 2026-04-24), month-normalized to LOW baseline:
-#   LOW    n=371  mean 1.000 (baseline)
-#   MEDIUM n=14   mean 1.016 ± 0.089 (95% CI [0.93, 1.10] — not significant)
-#   HIGH   n=10   mean 1.206 ± 0.295 (95% CI [0.91, 1.50] — high variance)
-#   EXPIRY n=4    mean 1.012 ± 0.154 (sample too small, hold at LOW)
-# Adopted values trim toward observed point estimates while remaining conservative
-# given the wide CIs on small samples. Re-run calibrate_day_types.py periodically.
-DAY_MULTIPLIER = {"HIGH": 1.15, "MEDIUM": 1.02, "EXPIRY": 1.00, "LOW": 1.00}
+# Volume multipliers. Each scales the trailing-mean prior and, fading to 1 at the
+# close, the curve projection (_multiplier_from_curve), so the right value is
+# the one that projects the day best, which need not be the day's level.
+# research/calibrate_day_types.py, re-run 7 Dec 2026 over 553 days
+# (Oct 2024 - Nov 2026), revenue / the month's LOW mean:
+#   LOW    n=463  1.000 (baseline)
+#   MEDIUM n=40   1.044 (95% CI 0.975-1.112)
+#   HIGH   n=26   1.108 (0.981-1.234); Jan-Jul 2026 1.15 (17 days), Aug-Nov 1.02 (9)
+#   EXPIRY n=9    0.906 (0.795-1.017); 7 of 9 below their LOW neighbours
+# Point-in-time replay of the live projection since Feb 2026, total-revenue MAE
+# at 10 / 25 / 40 / 55 / 70 / 85% of the session (every HIGH or EXPIRY day with
+# snapshots at that point):
+#   HIGH (22 days): 1.15 -> 1.11 gives 10.8 / 11.5 / 12.0 / 9.7 / 6.0 / 3.3 ->
+#     9.1 / 11.3 / 11.1 / 9.1 / 5.9 / 3.0, median error +8 / +1 / +3 / +2 / +1
+#     / +3% -> +5 / -2 / 0 / 0 / 0 / +2%; better in Aug-Dec at every point, in
+#     Feb-Jul at four of six. Applied to the prior only, 25-55% ran 4-8% low:
+#     an event day's extra volume comes later in the day, so the curve needs it
+#     too. 1.11 applied; re-run by mid-2027, as the effect is fading.
+#   EXPIRY (8 days): median error -7 / -13 / -6% at 25 / 40 / 55% with 1.00,
+#     but single days run from -44% (17 Apr) to +23% (17 Jul) at 25%: day-level
+#     surprises, not a shared shape. 0.906 made MAE worse (+0.3 to +1.5); 0.906
+#     on the prior alone was neutral. Held at 1.00.
+#     An evening-heavier expiry curve (us_holiday_curve's rule, factor > 1) was
+#     tested 8 Dec 2026 and not adopted. On the 6 expiry days with snapshots to
+#     the close, the evening's pace against the morning's (vs each day's fitted
+#     curve, both legs) was 1.02 / 1.20 / 1.73 / 0.73 / 0.98 / 1.01 (Mar, May,
+#     Aug, Sep, Oct, Nov; geometric mean 1.07). Fitted leaving each day out,
+#     it raised MAE at every point (+0.1 to +2.1); fitted on earlier days only,
+#     also worse; fixed 1.1 / 1.2 / 1.3 helped nowhere consistently.
+#   MEDIUM (31 days): 1.02 -> 1.00 gives 12.2 / 13.2 / 13.8 / 13.0 / 5.3 / 3.9
+#     -> 12.4 / 13.1 / 13.6 / 12.8 / 5.2 / 3.8 (each within about 1 se), median
+#     error -2 / 0 / 0 / 0 / +2 / +2% -> -4 / -2 / -1 / -1 / +1 / +1%; 1.044
+#     was worse than both. The type stays for the label and calc_uncertainty.
+#
+# US_HOLIDAY (Dec 2026): a full or evening-only MCX session on a day the NYSE is
+# shut (lib.calendar.us_market_holidays: MLK, Presidents', Memorial, Juneteenth,
+# July 4, Labor Day, Thanksgiving). COMEX / NYMEX are shut or halt early, so the
+# evening is thin. On the 15 such days Oct 2024 - Nov 2026, revenue / the mean
+# of the ten full sessions either side: mean 0.71, median 0.63, range 0.49-1.19,
+# 14 of 15 below 1 (95% CI of the mean 0.60-0.82); 0.70 applied
+# (US_HOLIDAY_REVENUE_WEIGHT, lib.calendar, which also weights the quarter's
+# remaining US holidays in api/quarterly.py). It scales the trailing-mean
+# prior. The intraday curve carries the rest: on the three with full relay
+# snapshots (19 Jun, 3 Jul, 26 Nov 2026), against the day's fitted
+# curve, the evening buckets traded at 0.56 / 0.54 / 0.45x the morning's pace
+# (futures and options alike; 0.42-0.63 a day and leg, mean 0.52), so
+# us_holiday_curve() takes US_HOLIDAY_EVENING_FACTOR (0.55, trimmed toward 1)
+# of each evening bucket and renormalises, and the curve projection is not
+# scaled by the day multiplier as well. Replayed point-in-time over the four
+# with snapshots since March (19 Jun, 3 Jul, 7 Sep from 25% of the session,
+# 26 Nov; 25 May has none), mean error at 25 / 40 / 55 / 70 / 85% of the
+# session went from +30 / +34 / +34 / +15 / +8% to -7 / -4 / -4 / -2 / +2%
+# (MAE 13 / 9 / 4 / 3 / 3%); the other 180 days are unchanged. 7 Sep, the
+# one day not used for the evening factor, now runs low (-19 to -8% up to 70%).
+# US holidays are also left out of what the projection learns from, the
+# adaptive curve and the trailing prior (lib.calendar.is_ordinary_session).
+# Replayed on the 180 other days since March: mean error at 25 / 40 / 55% went
+# from -3.8 / -3.2 / -2.0% to -2.9 / -2.3 / -1.3%, MAE from 13.6 / 12.4 / 10.9%
+# to 13.7 / 12.6 / 11.1% (+0.1 to +0.25 points, ~1-2 se); the curve does
+# nearly all of both, the prior alone is neutral. The late over-projection
+# (median +2% at 85%) came from the shape inside the 17:00-22:00 buckets, not
+# the last bucket; BUCKET_SHAPE fixes most of it.
+DAY_MULTIPLIER = {"HIGH": 1.11, "MEDIUM": 1.00, "EXPIRY": 1.00, "LOW": 1.00,
+                  "US_HOLIDAY": US_HOLIDAY_REVENUE_WEIGHT}   # 0.70, lib.calendar
+US_HOLIDAY_EVENING_FACTOR = 0.55
 DAY_DESCRIPTION = {
-    "HIGH":   "High-event — major macro (RBI/FOMC/Budget/GDP). Observed +21% vs baseline (n=10), held conservatively at +15%.",
-    "MEDIUM": "Medium — CrudeOil T-1 · NatGas expiry · CPI · NFP. Observed +1.6% (n=14, not significant); +2% applied.",
-    "EXPIRY": "CrudeOil expiry day — observed neutral vs baseline (n=4); held at 1.0x.",
+    "HIGH":   "High-event — major macro (RBI/FOMC/Budget/GDP). Observed +11% vs baseline (n=26); 1.11x applied.",
+    "MEDIUM": "Medium — CrudeOil T-1 · NatGas expiry · CPI · NFP. Observed +4% (n=40, not significant); held at 1.0x, as +2% and +4% projected no better.",
+    "EXPIRY": "CrudeOil expiry day — observed ~9% below baseline (n=9, not significant); held at 1.0x, as 0.91x projected worse.",
     "LOW":    "No scheduled catalyst — baseline (n=371).",
+    "US_HOLIDAY": "COMEX / NYMEX shut or closing early for a US market holiday, so the evening session runs thin. Observed -29% vs nearby days (n=15); 0.70x applied, evening buckets at 0.55x.",
 }
 
 # ─── ALGORITHMIC EXPIRY CALENDAR (F-21) ──────────────────────────────────────
@@ -284,6 +343,10 @@ _warn_if_calendar_stale()
 def get_day_type(dt: datetime) -> str:
     """Classify a trading day into HIGH/MEDIUM/EXPIRY/LOW."""
     date_str = dt.strftime("%Y-%m-%d")
+    # A US holiday thins the evening whatever else is scheduled (19 Jun 2026
+    # was also a CrudeOil expiry); a morning-only session has no evening.
+    if is_us_holiday_session(dt):
+        return "US_HOLIDAY"
     if date_str in _HIGH_EVENTS:
         return "HIGH"
     if date_str in _MEDIUM_EVENTS:
@@ -295,28 +358,118 @@ def get_day_type(dt: datetime) -> str:
 
 # ─── SHARED FUNCTIONS ────────────────────────────────────────────────────────
 
-# Shape of the opening bucket (09:00-10:30): the share of its volume traded by
-# fraction x of the bucket is x ** OPEN_BUCKET_ALPHA, not x. The open is a
-# burst: on 54 days (Jun-Nov 2026) with a snapshot by 09:15, the median share
-# of the bucket's volume done at 10 / 25 / 40 / 55 / 70 min was 0.25 / 0.46 /
-# 0.62 / 0.75 / 0.88 for futures and 0.28 / 0.52 / 0.66 / 0.77 / 0.88 for
-# options premium, against 0.11 / 0.28 / 0.44 / 0.61 / 0.78 if it traded
-# evenly; x ** 0.55 fits both. Interpolating linearly put the curve's share at
-# 10 min at less than half the real one, so the first hour's projections ran
-# about 2x high (walk-forward median error +65% under 60 min, Jun-Nov 2026).
-# The other buckets interpolate linearly: from 10% elapsed the error is
-# centred (median within +-3%).
+# Shape of the opening bucket's first minutes (09:00-10:30): the share of its
+# volume traded by fraction x of the bucket is x ** OPEN_BUCKET_ALPHA, not x.
+# The open is a burst: on 54 days (Jun-Nov 2026) with a snapshot by 09:15, the
+# median share of the bucket's volume done at 10 / 25 / 40 / 55 / 70 min was
+# 0.25 / 0.46 / 0.62 / 0.75 / 0.88 for futures and 0.28 / 0.52 / 0.66 / 0.77 /
+# 0.88 for options premium, against 0.11 / 0.28 / 0.44 / 0.61 / 0.78 if it
+# traded evenly; x ** 0.55 fits both. Interpolating linearly put the curve's
+# share at 10 min at less than half the real one, so the first hour's
+# projections ran about 2x high (walk-forward median error +65% under 60 min,
+# Jun-Nov 2026). Since Dec 2026 BUCKET_SHAPE gives the measured shape of every
+# bucket; this exponent still bends the opening bucket's first segment (before
+# its first knot, 18 min), which 15-minute snapshots can't resolve.
 OPEN_BUCKET_ALPHA = 0.55
 
+# Shape inside each bucket: the share of the bucket's volume traded by each
+# fraction BUCKET_SHAPE_KNOTS of its span (linear between knots), per season
+# (the session's close) and leg. Trading is not even inside a bucket: 19:30-
+# 22:00 is front-loaded (the NYMEX open and US data at its start) and 17:00-
+# 19:30 back-loaded (in winter US data lands at 19:00 IST), so interpolating
+# linearly ran the projection +2-3% high through 19:00-22:00 and low through
+# 17:00-19:00. The bucket shares themselves (the adaptive curve) are unbiased,
+# within +-0.3 points of what traded. Measured by
+# research/calibrate_bucket_shape.py (mean over ordinary sessions that ran to
+# their close; knot sd 0.02-0.11 a day): 119 summer (23:30) sessions, Jan-Nov
+# 2026, and only 11 winter (23:55) ones, Nov-Dec 2026 (earlier winter days'
+# snapshots stop at 23:30) - re-run it once ~40 winter sessions exist (Feb
+# 2027). Replayed point-in-time against linear interpolation: at 85% of the
+# session (~21:30) the median error went from +2.1% to +1.5% and the MAE from
+# 4.20% to 3.88% (-0.32 +- 0.08 points, 165 ordinary days, Feb-Dec 2026);
+# fitted on Mar-Jul only and scored on Aug-Oct, +1.6% -> +0.3% and 4.18% ->
+# 3.85%. 10-55% within +-0.04 points; 70% (~19:10, late in the back-loaded
+# 17:00-19:30 bucket) +0.06 +- 0.05, its median +0.6% -> +1.2%. A season
+# without a table falls back to the old rule.
+BUCKET_SHAPE_KNOTS = (0.2, 0.4, 0.6, 0.8)
+BUCKET_SHAPE = {
+    SESSION_END_US_DST: {
+        "fut": [
+            (0.342, 0.553, 0.719, 0.87),
+            (0.18, 0.404, 0.616, 0.815),
+            (0.202, 0.401, 0.617, 0.812),
+            (0.189, 0.389, 0.579, 0.78),
+            (0.153, 0.337, 0.557, 0.771),
+            (0.256, 0.481, 0.673, 0.846),
+            (0.176, 0.342, 0.514, 0.704),
+        ],
+        "opt": [
+            (0.373, 0.59, 0.743, 0.878),
+            (0.169, 0.378, 0.589, 0.795),
+            (0.184, 0.363, 0.579, 0.789),
+            (0.128, 0.346, 0.556, 0.771),
+            (0.159, 0.349, 0.563, 0.779),
+            (0.22, 0.434, 0.633, 0.824),
+            (0.204, 0.398, 0.591, 0.779),
+        ],
+    },
+    SESSION_END_US_STD: {
+        "fut": [
+            (0.334, 0.559, 0.73, 0.866),
+            (0.169, 0.436, 0.637, 0.808),
+            (0.204, 0.387, 0.613, 0.824),
+            (0.198, 0.421, 0.616, 0.793),
+            (0.129, 0.295, 0.473, 0.697),
+            (0.223, 0.454, 0.666, 0.838),
+            (0.21, 0.422, 0.62, 0.794),
+        ],
+        "opt": [
+            (0.372, 0.596, 0.752, 0.878),
+            (0.161, 0.424, 0.639, 0.822),
+            (0.182, 0.356, 0.569, 0.786),
+            (0.137, 0.359, 0.588, 0.784),
+            (0.136, 0.3, 0.481, 0.721),
+            (0.218, 0.441, 0.644, 0.822),
+            (0.251, 0.48, 0.674, 0.843),
+        ],
+    },
+}
 
-def _bucket_progress(i, x):
-    """Share of bucket i's volume traded by fraction x (0-1) of its span."""
-    return x ** OPEN_BUCKET_ALPHA if i == 0 else x
+
+def bucket_shape(trading_date=None, leg=None):
+    """Knots per bucket for trading_date's season: leg "fut" or "opt", or the
+    mean of the two (None), or None when the season has no table."""
+    close = session_end(trading_date)
+    table = BUCKET_SHAPE.get(close) or BUCKET_SHAPE.get(
+        SESSION_END_US_STD if close > SESSION_END_US_DST else SESSION_END_US_DST)
+    if not table:
+        return None
+    if leg in table:
+        return table[leg]
+    return [tuple((a + b) / 2 for a, b in zip(f, o)) for f, o in zip(table["fut"], table["opt"])]
+
+
+def _bucket_progress(i, x, shape=None):
+    """Share of bucket i's volume traded by fraction x (0-1) of its span:
+    through the bucket's knots (shape[i]), with the opening bucket's first
+    segment bent by OPEN_BUCKET_ALPHA; without a shape, the old rule (x **
+    OPEN_BUCKET_ALPHA for the opening bucket, linear for the rest)."""
+    if shape is None:
+        return x ** OPEN_BUCKET_ALPHA if i == 0 else x
+    xs = (0.0,) + tuple(BUCKET_SHAPE_KNOTS) + (1.0,)
+    ys = (0.0,) + tuple(shape[i]) + (1.0,)
+    if i == 0 and x < xs[1]:
+        return ys[1] * (x / xs[1]) ** OPEN_BUCKET_ALPHA
+    for j in range(1, len(xs)):
+        if x <= xs[j]:
+            return ys[j - 1] + (ys[j] - ys[j - 1]) * (x - xs[j - 1]) / (xs[j] - xs[j - 1])
+    return 1.0
 
 
 def get_intraday_weight(elapsed_minutes: int, trading_date=None) -> float:
     """Return cumulative volume fraction completed at elapsed_minutes into session."""
     e = min(elapsed_minutes, session_total(trading_date))
+    shape = bucket_shape(trading_date)
     cumulative = 0.0
     for i, (start, end, share) in enumerate(intraday_buckets(trading_date)):
         s  = start - SESSION_START
@@ -324,20 +477,22 @@ def get_intraday_weight(elapsed_minutes: int, trading_date=None) -> float:
         if e >= en:
             cumulative += share
         elif e > s:
-            cumulative += share * _bucket_progress(i, (e - s) / (en - s))
+            cumulative += share * _bucket_progress(i, (e - s) / (en - s), shape)
         else:
             break
     return min(cumulative, 1.0)
 
 
 def get_intraday_weight_dynamic(elapsed_minutes: int, bucket_weights: list = None,
-                                trading_date=None) -> float:
+                                trading_date=None, leg=None) -> float:
     """Return cumulative volume fraction using custom bucket weights.
     If bucket_weights is None, falls back to the static intraday_buckets().
-    bucket_weights should be a list of 7 floats summing to ~1.0."""
+    bucket_weights should be a list of 7 floats summing to ~1.0; leg ("fut",
+    "opt" or None for both) picks the within-bucket shape (BUCKET_SHAPE)."""
     if bucket_weights is None:
         return get_intraday_weight(elapsed_minutes, trading_date)
     e = min(elapsed_minutes, session_total(trading_date))
+    shape = bucket_shape(trading_date, leg)
     cumulative = 0.0
     for i, (start, end, _) in enumerate(intraday_buckets(trading_date)):
         w = bucket_weights[i] if i < len(bucket_weights) else 0
@@ -346,7 +501,7 @@ def get_intraday_weight_dynamic(elapsed_minutes: int, bucket_weights: list = Non
         if e >= en:
             cumulative += w
         elif e > s:
-            cumulative += w * _bucket_progress(i, (e - s) / (en - s))
+            cumulative += w * _bucket_progress(i, (e - s) / (en - s), shape)
         else:
             break
     return min(cumulative, 1.0)
@@ -444,6 +599,24 @@ def reached_close(last_elapsed, trading_date) -> bool:
 
 ADAPTIVE_LOOKBACK_DAYS = 60   # calendar days of snapshots the adaptive curve is fitted on
 
+# How the options curve averages its days (_compute_adaptive_weights): the
+# EWMA-weighted geometric mean of each day's cumulative share at the end of
+# buckets 1-6, instead of the mean of the bucket shares (still used for the
+# futures and combined curves). A few days trade far more options early, which
+# lifts the mean cumulative share above a typical day's, so a typical day
+# projected low in the daytime. Replay Apr-Dec 2026 (~145 days, the data each
+# day had at the time, HIGH 1.11 / MEDIUM 1.00), median error at 10 / 25 / 40%
+# of the session: options -1.1/-3.4/-4.2% -> +0.3/-1.3/-2.6%, total
+# revenue -1.7/-2.3/-1.8% -> -1.4/-1.2/-0.7%. The cost: MAE does not improve
+# (total -0.11 to +0.12 at 10-55%, within noise; options +0.30 +/- 0.17 at
+# 10%) and is a little worse late, total +0.07 +/- 0.03 at 70% and +0.02 +/-
+# 0.01 at 85%, where the median was already +0.6 / +1.1% (now +0.9 / +1.2%).
+# The share that minimises |projection / actual - 1| is the share-weighted
+# median, at or above the mean, so centring a typical day can't also lower
+# MAE. Chosen on 8 Dec 2026 for a typical-day-accurate Today number over the
+# smallest average miss (tasks/todo.md). "mean" restores the old curve.
+OPTIONS_CURVE_AVERAGE = "geometric"
+
 
 def trim_stale_open(snaps, vol_fn=None):
     """Drop stale opening snapshots: the MCX API can carry the prior day's
@@ -489,11 +662,33 @@ def _adaptive_snapshots(start_date, today_str):
     return rows
 
 
-def _compute_adaptive_weights(vol_fn=None, close_min=None):
-    """Generic adaptive bucket-weight EWMA over recent (full-session) days.
+def _ewma_curve(days, average="mean"):
+    """Average (decay, day_shares) pairs into one 7-bucket curve summing to 1.
+
+    "mean": the weighted mean of each bucket's share. "geometric": the
+    weighted geometric mean of each day's cumulative share at the end of
+    buckets 1-6 (the close is 1), differenced back into shares; it stays
+    increasing because every day's cumulative share does, and by AM-GM it
+    puts each bucket end at or below the mean curve's. Every day's cumulative
+    shares must be > 0 for "geometric"."""
+    total = sum(w for w, _ in days)
+    if average == "geometric":
+        cum = [math.exp(sum(w * math.log(sum(sh[:k + 1])) for w, sh in days) / total)
+               for k in range(6)] + [1.0]
+        return [cum[0]] + [cum[k] - cum[k - 1] for k in range(1, 7)]
+    return [sum(w * sh[b] for w, sh in days) / total for b in range(7)]
+
+
+def _compute_adaptive_weights(vol_fn=None, close_min=None, average="mean"):
+    """Generic adaptive bucket-weight EWMA over recent ordinary sessions
+    (lib.calendar.is_ordinary_session: no part days, special sessions or US
+    market holidays, whose thin evening would flatten the curve).
 
     Returns list of 7 floats (sums to 1.0) or None if insufficient data.
-    Caller can pass a vol_fn to compute Fut-only or Opt-only curves.
+    Caller can pass a vol_fn to compute Fut-only or Opt-only curves, and
+    average="geometric" for the options curve (OPTIONS_CURVE_AVERAGE; a day
+    with no volume by the end of the first bucket is skipped, as log(0) is
+    undefined).
 
     Only days whose session closed at close_min (default: today's close) are
     used. A 23:30 day and a 23:55 day give the late bucket different shares, so
@@ -515,7 +710,7 @@ def _compute_adaptive_weights(vol_fn=None, close_min=None):
         by_date = defaultdict(list)
         for s in snapshots:
             if (s.get("elapsed_min") is not None and session_end(s["trading_date"]) == close_min
-                    and session_shape(s["trading_date"])["type"] == SESSION_FULL):
+                    and is_ordinary_session(s["trading_date"])):
                 by_date[s["trading_date"]].append(s)
 
         if vol_fn is None:
@@ -523,9 +718,7 @@ def _compute_adaptive_weights(vol_fn=None, close_min=None):
                 return (s.get("fut_notl_cr") or 0) + (s.get("opt_prem_cr") or 0)
 
         lam = math.log(2) / ADAPTIVE_HALFLIFE
-        weighted_buckets = [0.0] * 7
-        total_weight = 0.0
-        dates_used = 0
+        days = []   # (decay weight, the day's 7 bucket shares)
 
         sorted_dates = sorted(by_date.keys(), reverse=True)
         for age, dt_str in enumerate(sorted_dates):
@@ -548,17 +741,14 @@ def _compute_adaptive_weights(vol_fn=None, close_min=None):
             day_shares = [v / day_total for v, _ in buckets]
             if max(day_shares) > 0.50:
                 continue
+            if average == "geometric" and min(sum(day_shares[:k + 1]) for k in range(6)) <= 0:
+                continue
 
-            decay = math.exp(-lam * age)
-            for b in range(7):
-                weighted_buckets[b] += decay * day_shares[b]
-            total_weight += decay
-            dates_used += 1
+            days.append((math.exp(-lam * age), day_shares))
 
-        if dates_used < ADAPTIVE_MIN_DAYS or total_weight <= 0:
+        if len(days) < ADAPTIVE_MIN_DAYS:
             return None
-        result = [b / total_weight for b in weighted_buckets]
-        return result
+        return _ewma_curve(days, average)
     except Exception:
         return None
 
@@ -616,19 +806,22 @@ _adaptive_split_cache = {}
 
 
 def get_adaptive_bucket_weights_split(trading_date=None):
-    """Return (fut_weights, opt_weights) — separate EWMA curves for Fut and Opt.
-    Each is a list of 7 floats summing to ~1.0, or None if insufficient data."""
+    """Return (fut_weights, opt_weights) — separate EWMA curves for Fut and Opt
+    (options averaged per OPTIONS_CURVE_AVERAGE). Each is a list of 7 floats
+    summing to ~1.0, or None if insufficient data."""
     close = session_end(trading_date)
     hit = _adaptive_split_cache.get(close)
     if hit and (_time.time() - hit["ts"]) < ADAPTIVE_TTL:
         return hit["weights"]
     fut_w = _compute_adaptive_weights(vol_fn=lambda s: s.get("fut_notl_cr") or 0, close_min=close)
-    opt_w = _compute_adaptive_weights(vol_fn=lambda s: s.get("opt_prem_cr") or 0, close_min=close)
+    opt_w = _compute_adaptive_weights(vol_fn=lambda s: s.get("opt_prem_cr") or 0, close_min=close,
+                                      average=OPTIONS_CURVE_AVERAGE)
     result = (fut_w, opt_w) if (fut_w and opt_w) else None
     other = _other_season_close(close)
     if result is None and other:
         fut_o = _compute_adaptive_weights(vol_fn=lambda s: s.get("fut_notl_cr") or 0, close_min=other)
-        opt_o = _compute_adaptive_weights(vol_fn=lambda s: s.get("opt_prem_cr") or 0, close_min=other)
+        opt_o = _compute_adaptive_weights(vol_fn=lambda s: s.get("opt_prem_cr") or 0, close_min=other,
+                                          average=OPTIONS_CURVE_AVERAGE)
         if fut_o and opt_o:
             fut_t, opt_t = season_transfer(fut_o, other, close), season_transfer(opt_o, other, close)
             result = (fut_t, opt_t) if (fut_t and opt_t) else None
@@ -678,7 +871,9 @@ def _multiplier_from_curve(time_pct, hist_wt, day_type):
     if time_pct <= 0:
         return 1.0
     mult = (1.0 / hist_wt) if hist_wt > 0 else (1.0 / time_pct)
-    raw_day_mult = DAY_MULTIPLIER.get(day_type, 1.0)
+    # A US holiday's effect is in its reshaped curve (us_holiday_curve), so the
+    # curve projection is not scaled again; its multiplier still scales the prior.
+    raw_day_mult = 1.0 if day_type == "US_HOLIDAY" else DAY_MULTIPLIER.get(day_type, 1.0)
     effective_day_mult = 1.0 + (raw_day_mult - 1.0) * (1.0 - time_pct)
     return mult * effective_day_mult
 
@@ -722,8 +917,10 @@ _eod_history_cache = {}
 
 
 def _eod_history():
-    """{trading_date: (fut_notl_cr, opt_prem_cr)} of final full-session rows,
-    one read of mcx_daily_revenue per ADAPTIVE_TTL."""
+    """{trading_date: (fut_notl_cr, opt_prem_cr)} of final rows of ordinary
+    sessions (is_ordinary_session: a US market holiday's ~0.70 day would pull
+    the prior down for the next PRIOR_DAYS sessions), one read of
+    mcx_daily_revenue per ADAPTIVE_TTL."""
     start = (now_ist() - timedelta(days=PRIOR_HISTORY_DAYS)).strftime("%Y-%m-%d")
     hit = _eod_history_cache.get(start)
     if hit and (_time.time() - hit["ts"]) < ADAPTIVE_TTL:
@@ -738,7 +935,7 @@ def _eod_history():
     for r in rows or []:
         f, o = safe_float(r.get("fut_notl_cr")), safe_float(r.get("opt_prem_cr"))
         if (r.get("source") in FINAL_ROW_SOURCES and f and o and f > 0 and o > 0
-                and session_shape(r["trading_date"])["type"] == SESSION_FULL):
+                and is_ordinary_session(r["trading_date"])):
             out[r["trading_date"]] = (f, o)
     _eod_history_cache.clear()
     _eod_history_cache[start] = {"rows": out, "ts": _time.time()}
@@ -746,7 +943,7 @@ def _eod_history():
 
 
 def eod_prior(trading_date=None):
-    """(fut_notl_cr, opt_prem_cr): mean of the last PRIOR_DAYS full sessions
+    """(fut_notl_cr, opt_prem_cr): mean of the last PRIOR_DAYS ordinary sessions
     before trading_date, or None (fewer than PRIOR_MIN_DAYS, or the read failed)."""
     d = (_as_date(trading_date) if trading_date is not None else now_ist().date()).isoformat()
     try:
@@ -773,6 +970,19 @@ def _blend_with_prior(curve_proj, prior, hist_wt, time_pct, day_type):
         k *= 1.0 + PRIOR_HEAVY_GAIN * math.log(curve_proj / target)
     w = k / (max(hist_wt, 0.0) + k)
     return (1.0 - w) * curve_proj + w * target
+
+
+def us_holiday_curve(weights, trading_date=None):
+    """The day's bucket weights for a US holiday: each evening bucket (17:00 to
+    the close) at US_HOLIDAY_EVENING_FACTOR of its usual volume relative to the
+    morning, renormalised to sum to 1. weights None means the static curve."""
+    buckets = intraday_buckets(trading_date)
+    if weights is None:
+        weights = [w for _, _, w in buckets]
+    scaled = [w * (US_HOLIDAY_EVENING_FACTOR if start >= EVENING_SESSION_START else 1.0)
+              for w, (start, _, _) in zip(weights, buckets)]
+    total = sum(scaled)
+    return [w / total for w in scaled] if total > 0 else list(weights)
 
 
 def project_full_day(realized_fut, realized_opt, elapsed_min, day_type="LOW",
@@ -817,9 +1027,12 @@ def project_full_day(realized_fut, realized_opt, elapsed_min, day_type="LOW",
     combined = get_adaptive_bucket_weights(trading_date)
     fut_wts = split[0] if split else combined
     opt_wts = split[1] if split else combined
+    if day_type == "US_HOLIDAY":
+        fut_wts = us_holiday_curve(fut_wts, trading_date)
+        opt_wts = us_holiday_curve(opt_wts, trading_date)
 
-    fut_hist_wt = get_intraday_weight_dynamic(elapsed_min, fut_wts, trading_date)
-    opt_hist_wt = get_intraday_weight_dynamic(elapsed_min, opt_wts, trading_date)
+    fut_hist_wt = get_intraday_weight_dynamic(elapsed_min, fut_wts, trading_date, leg="fut")
+    opt_hist_wt = get_intraday_weight_dynamic(elapsed_min, opt_wts, trading_date, leg="opt")
 
     mult_fut = _multiplier_from_curve(time_pct, fut_hist_wt, day_type)
     mult_opt = _multiplier_from_curve(time_pct, opt_hist_wt, day_type)
@@ -930,7 +1143,8 @@ def calc_uncertainty(time_pct, day_type, dual_call=False):
     """
     base_unc     = 0.04 + 0.16 * (1 - time_pct)        # 20%->4% across session
     intraday_unc = (1 - time_pct) * 0.06               # shape risk fades
-    _day_unc_full = {"HIGH": 0.06, "MEDIUM": 0.05, "EXPIRY": 0.05, "LOW": 0.04}[day_type]
+    _day_unc_full = {"HIGH": 0.06, "MEDIUM": 0.05, "EXPIRY": 0.05, "LOW": 0.04,
+                     "US_HOLIDAY": 0.06}.get(day_type, 0.04)
     day_unc       = _day_unc_full * (1 - time_pct)
     snapshot_unc  = 0.03 if dual_call else 0.04
     return math.sqrt(base_unc**2 + intraday_unc**2 + day_unc**2 + snapshot_unc**2)

@@ -327,3 +327,82 @@ pg_net (neither installed) and no Edge Function logs.
       **legacy service_role JWT**, reading `mcx_commodity_daily` and
       `mcx_daily_revenue`. It only read, but that key can write anything. If
       it is not recognised, find it and rotate the legacy service_role key.
+
+## Within-bucket shape (BUCKET_SHAPE) — 2026-12-07
+
+`lib/mcx_config.BUCKET_SHAPE` gives the share of each intraday bucket's volume
+traded by each fifth of its span, per season and leg, measured by
+`research/calibrate_bucket_shape.py`. The summer table rests on 119 sessions;
+the winter (23:55) one on only 11 (Nov-Dec 2026: earlier winter days'
+snapshots stop at 23:30), so it was checked in-sample only.
+
+- [ ] **Early Feb 2027 (~40 winter sessions):** re-run
+      `research/calibrate_bucket_shape.py --from 2026-11-02` and replace the
+      `SESSION_END_US_STD` table. Before switching, score it out of sample
+      (fit on Nov-Dec, replay Jan) against the current one.
+- [ ] **Each spring / autumn (US clock change):** re-run for the season just
+      ended; US events move an hour in IST, so 17:00-19:30 and 19:30-22:00
+      change shape between seasons.
+- [ ] Not done: the Today page's `doneBy` ("a typical day has done X% by now")
+      still spreads each bucket evenly, as it did before (it never used
+      OPEN_BUCKET_ALPHA either). Display only; the projection uses the shape.
+- [x] Tested, not changed (2026-12-07); changed 2026-12-08, see below:
+      options run low in the daytime. On the
+      curve alone the 10:00-16:00 median is 1.5-6% low; in the full projection
+      (with the prior) it is about 3% low at 25-40% of the session. Replay from
+      Apr 2026 (145 days; Feb-Mar left out because their stored fut/opt split
+      doesn't match the relay's). Two causes:
+      - Skew, about half: a few days do far more early, so the share done by
+        10:30-12:30 has its median 3-5% below its mean. Futures have the same
+        skew (median 9% below the mean at 10:30), so it is not an options quirk.
+      - Drift, the rest: Apr-May (-6 to -16%) and Sep (-8%) ran low, Jun-Aug
+        ran high. The curve lags when options trading moves within the day.
+      What was tried, each against the current options curve (mean, half-life 10):
+      - Geometric mean of each day's cumulative share at the bucket ends:
+        median at 25/40% goes -3.0/-2.9% -> -1.3/-1.1%, but MAE does not
+        improve (-0.07/+0.02). It gets worse at 10% (+0.33 +/- 0.17) and 70%
+        (+0.08 +/- 0.04); on total revenue +0.06 to +0.14.
+      - Weighted median (both legs): +1.1 MAE at 10%.
+      - Half-life 5 or 20: the median does not move; half-life 5 is worse at 70%.
+      Why centring can't help: the error is projection / actual - 1, and the
+      share that minimises its absolute value is the share-weighted median of the
+      days' shares. That sits at or slightly above the mean for both legs at every
+      bucket end (opt 10:30: 0.0547 vs mean 0.0531, median 0.0504). So the
+      mean curve is already near the MAE optimum, and a typical day comes out a
+      few % low because of the skew. Centring the median costs accuracy. Revisit
+      only if the target changes (e.g. median-unbiased rather than lowest MAE),
+      or with an input that predicts a heavy-morning day before it happens.
+      **Changed 2026-12-08: the target changed.** The geometric-mean options
+      curve is on (`OPTIONS_CURVE_AVERAGE = "geometric"`), chosen for a Today
+      number that is right on a typical day over the smallest average miss.
+      Futures and the combined curve keep the mean. Replay with HIGH 1.11 /
+      MEDIUM 1.00 (Apr-Dec 2026, ~145 days), median at 10 / 25 / 40%: options
+      -1.1/-3.4/-4.2% -> +0.3/-1.3/-2.6%, total revenue -1.7/-2.3/-1.8% ->
+      -1.4/-1.2/-0.7%. Total MAE -0.11 to +0.12 at 10-55% (noise), +0.07 +/-
+      0.03 at 70%, +0.02 +/- 0.01 at 85%, where the median was already high
+      (+0.6 / +1.1% -> +0.9 / +1.2%). On 8 Dec's curve the same traded volume
+      projects +1.6% total revenue at 10:30, +1.4% at 15:00, +0.8% at 17:00,
+      ~0 after 20:00.
+- [ ] Check the geometric options curve by end of Feb 2027 (~50 more days):
+      replay Dec-Feb with `OPTIONS_CURVE_AVERAGE` "mean" and "geometric". If the
+      late over-projection grows (total median above ~+1.5% at 70-85%) or
+      options MAE at 10% is clearly worse than the replay's +0.3, set it back
+      to "mean".
+
+## Day-type multipliers (HIGH 1.15 -> 1.11, MEDIUM 1.02 -> 1.00, EXPIRY held) — 2026-12-07
+
+- [ ] Re-run `research/calibrate_day_types.py` by mid-2027. The HIGH effect is
+      fading: Jan-Jul 2026 HIGH days averaged 1.15x their month's LOW mean,
+      Aug-Nov 1.02x (9 days). Replay the projection on HIGH days before
+      changing it: the multiplier also scales the curve, so the day level is not
+      automatically the right value.
+- [x] Tested, not adopted (2026-12-08): an evening-heavier expiry curve
+      (`us_holiday_curve`'s rule with a factor above 1). On the 6 expiry days
+      with snapshots to the close, the evening's pace against the morning's
+      was 1.02 / 1.20 / 1.73 / 0.73 / 0.98 / 1.01 (geometric mean 1.07): two
+      heavy evenings, one light, three flat. Replayed on the 8 expiry days
+      since Feb 2026, fitted leaving each day out, MAE rose at every point
+      (+0.1 to +2.1). Fixed 1.1 / 1.2 / 1.3 helped nowhere consistently. The
+      expiry-day misses (-44% to +23% at 25% of the session) are day-level
+      surprises, not a shared shape. Re-test once ~15 expiry days have full
+      snapshots (mid-2027), using the same leave-one-out replay.

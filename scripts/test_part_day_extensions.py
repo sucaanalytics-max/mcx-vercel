@@ -45,7 +45,9 @@ def test_quarterly_classify():
     done, remaining, missing, status, weight = q._classify_days(
         date(2026, 11, 20), date(2026, 11, 27), datetime(2026, 11, 23, 10, 0), rows)
     check("5 sessions remain (23-27 Nov)", remaining == 5, str(remaining))
-    check("24 Nov counts 0.80", abs(weight - 4.80) < 1e-9, str(weight))
+    # 23, 25, 27 Nov full; 24 Nov morning-closed 0.80; 26 Nov Thanksgiving
+    # (US market holiday) 0.70
+    check("24 Nov counts 0.80, 26 Nov 0.70", abs(weight - 4.50) < 1e-9, str(weight))
     check("today is live", status == "live", status)
     _, _, _, status, _ = q._classify_days(
         date(2026, 11, 24), date(2026, 11, 24), datetime(2026, 11, 24, 12, 0), [])

@@ -12,7 +12,7 @@ from collections import defaultdict
 
 from lib.mcx_config import (
     SESSION_START, intraday_buckets, bucket_labels, session_end, session_total,
-    reached_close, session_shape, SESSION_FULL,
+    reached_close, is_ordinary_session, is_us_market_holiday,
     fmt_ist_minutes, supabase_read_all, now_ist, get_day_type, calc_revenue,
 )
 
@@ -135,10 +135,13 @@ def generate_intraday_curves(days=30, include_today=True):
     for d in other_season:
         del by_date[d]
     # Part-day sessions (morning- or evening-closed) have no volume in the
-    # closed half, so their bucket shares describe a different day; same rule
-    # as the adaptive curve in mcx_config._compute_adaptive_weights.
-    part_days = [d for d in by_date if session_shape(d)["type"] != SESSION_FULL]
-    for d in part_days:
+    # closed half, and a US market holiday a thin evening, so their bucket
+    # shares describe a different day; same rule as the adaptive curve in
+    # mcx_config._compute_adaptive_weights (is_ordinary_session).
+    unusual = [d for d in by_date if not is_ordinary_session(d)]
+    us_holidays = [d for d in unusual if is_us_market_holiday(d)]
+    part_days = [d for d in unusual if d not in us_holidays]
+    for d in unusual:
         del by_date[d]
     hist_dates = sorted(by_date.keys(), reverse=True)[:days]
 
@@ -312,6 +315,7 @@ def generate_intraday_curves(days=30, include_today=True):
             "days_used": n_days,
             "other_season_days_excluded": len(other_season),
             "part_days_excluded": len(part_days),
+            "us_holidays_excluded": len(us_holidays),
             "incomplete_days_excluded": incomplete_days,
             "buckets": [
                 {"label": labels[i], "weight": avg_weights[i], "std": std_weights[i]}

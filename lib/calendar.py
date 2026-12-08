@@ -73,6 +73,74 @@ def fmt_ist_minutes(m: int) -> str:
     return f"{m // 60:02d}:{m % 60:02d}"
 
 
+# ─── US MARKET HOLIDAYS ──────────────────────────────────────────────────────
+# Days the NYSE is shut. CME's metals and energy (COMEX / NYMEX), which MCX's
+# evening session trades against, are shut or halt early with no settlement,
+# so MCX trades a thin evening: on the 15 such days MCX traded from Oct 2024
+# to Nov 2026 its revenue was 0.49-1.19x the ten full sessions either side
+# (mean 0.71, 14 of 15 below 1). get_day_type() tags them US_HOLIDAY.
+# Computed from the NYSE's rules, so nothing to add each year: a holiday on a
+# Saturday is kept on the Friday before and one on a Sunday on the Monday
+# after, except New Year's Day on a Saturday, which is not kept at all (the
+# NYSE trades the year's last day). One-off closures (national days of
+# mourning) are not covered. Christmas and Good Friday shut MCX as well, and
+# MCX closes its evening session on 1 January (MCX_EVENING_CLOSE).
+def _nth_weekday(year, month, weekday, n):
+    """The nth (1-based) given weekday (Mon=0) of the month; n=-1 for the last."""
+    if n > 0:
+        first = date(year, month, 1)
+        return first + timedelta(days=(weekday - first.weekday()) % 7 + 7 * (n - 1))
+    last = date(year + month // 12, month % 12 + 1, 1) - timedelta(days=1)
+    return last - timedelta(days=(last.weekday() - weekday) % 7)
+
+
+def _easter(year):
+    """Gregorian Easter Sunday (anonymous Gregorian algorithm)."""
+    a, b, c = year % 19, year // 100, year % 100
+    d, e = b // 4, b % 4
+    g = (8 * b + 13) // 25
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = c // 4, c % 4
+    l_ = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l_) // 451
+    month = (h + l_ - 7 * m + 114) // 31
+    return date(year, month, (h + l_ - 7 * m + 114) % 31 + 1)
+
+
+def _observed(d):
+    """Saturday -> the Friday before, Sunday -> the Monday after."""
+    return d - timedelta(days=1) if d.weekday() == 5 else d + timedelta(days=1) if d.weekday() == 6 else d
+
+
+_US_HOLIDAY_CACHE = {}
+
+
+def us_market_holidays(year) -> dict:
+    """{'YYYY-MM-DD': name} of the NYSE's full-day holidays in year."""
+    if year not in _US_HOLIDAY_CACHE:
+        new_year = date(year, 1, 1)
+        days = {
+            "New Year's Day": None if new_year.weekday() == 5 else _observed(new_year),
+            "Martin Luther King Jr. Day": _nth_weekday(year, 1, 0, 3),
+            "Washington's Birthday": _nth_weekday(year, 2, 0, 3),
+            "Good Friday": _easter(year) - timedelta(days=2),
+            "Memorial Day": _nth_weekday(year, 5, 0, -1),
+            "Juneteenth": _observed(date(year, 6, 19)) if year >= 2022 else None,
+            "Independence Day": _observed(date(year, 7, 4)),
+            "Labor Day": _nth_weekday(year, 9, 0, 1),
+            "Thanksgiving": _nth_weekday(year, 11, 3, 4),
+            "Christmas": _observed(date(year, 12, 25)),
+        }
+        _US_HOLIDAY_CACHE[year] = {d.isoformat(): name for name, d in days.items() if d}
+    return _US_HOLIDAY_CACHE[year]
+
+
+def is_us_market_holiday(d=None) -> bool:
+    """True if the NYSE is shut all day on date d (see us_market_holidays)."""
+    d = _as_date(d)
+    return d.isoformat() in us_market_holidays(d.year)
+
+
 # ─── MCX HOLIDAYS — Official calendar (2026 verified Feb 25, 2026) ────────────
 # Source: mcxindia.com / 5paisa.com / ICICI Direct
 # 2024 and 2025 added 1 Dec 2026 from chittorgarh.com's MCX holiday tables (session-level),
@@ -260,13 +328,34 @@ def session_shape(d=None) -> dict:
 # 0.14, n=1 (1 Jan 2026). Re-measure as more part days accumulate.
 PART_DAY_REVENUE_WEIGHT = {"evening_only": 0.80, "morning_only": 0.15}
 
+# Revenue of an MCX session on a US market holiday relative to a normal day:
+# mean 0.71 on the 15 such days Oct 2024 - Nov 2026 (median 0.63, range
+# 0.49-1.19, 95% CI 0.60-0.82; see the US MARKET HOLIDAYS note above). Both
+# the live projection's prior (DAY_MULTIPLIER["US_HOLIDAY"]) and the quarter's
+# remaining days use it. A part-day session on a US holiday takes both weights
+# (evening-only: 0.80 x 0.70); MCX has not had one yet.
+US_HOLIDAY_REVENUE_WEIGHT = 0.70
+
+
+def is_us_holiday_session(d) -> bool:
+    """True for an MCX session with an evening (full or evening-only) on a US
+    market holiday: the thin-evening day (day type US_HOLIDAY). A morning-only
+    session such as 1 January has no evening and is not one."""
+    return (is_us_market_holiday(d)
+            and session_shape(d)["type"] in (SESSION_FULL, SESSION_EVENING_ONLY))
+
 
 def session_weight(d) -> float:
-    """Expected revenue on date d as a share of a full session (0 when closed)."""
+    """Expected revenue on date d as a share of a full session (0 when closed):
+    part-day sessions at PART_DAY_REVENUE_WEIGHT, US-holiday sessions at
+    US_HOLIDAY_REVENUE_WEIGHT."""
     shape = session_shape(d)
     if shape["type"] == SESSION_CLOSED:
         return 0.0
-    return PART_DAY_REVENUE_WEIGHT.get(shape["type"], 1.0)
+    w = PART_DAY_REVENUE_WEIGHT.get(shape["type"], 1.0)
+    if is_us_holiday_session(d):
+        w = round(w * US_HOLIDAY_REVENUE_WEIGHT, 4)
+    return w
 
 
 def is_full_session(d) -> bool:
@@ -276,6 +365,15 @@ def is_full_session(d) -> bool:
     d = _as_date(d)
     return (session_shape(d)["type"] == SESSION_FULL
             and d.strftime("%Y-%m-%d") not in MCX_SPECIAL_SESSIONS)
+
+
+def is_ordinary_session(d) -> bool:
+    """A full session whose volume says what a normal day looks like: not a
+    part day, a special session or a US market holiday (~0.70 of a day, with a
+    thin evening). The live projection's adaptive intraday curve and trailing
+    prior, the intraday-curve view and the quarter's run-rate learn from these
+    only; the others still count as revenue."""
+    return is_full_session(d) and not is_us_holiday_session(d)
 
 
 def session_clock(t, d=None):
