@@ -101,6 +101,17 @@ check("today's calendar range", p["today_cal"] == "6-10")
 check("today's offset counts the coming sessions to the next expiry", p["today_expiry"] == "E-5", p["today_expiry"])
 check("next expiry", p["next_expiry"] == "2026-12-16")
 check("expiry axis spans E-5 .. E+3", [r["bucket"] for r in p["expiry"]][0] == "E-5" and [r["bucket"] for r in p["expiry"]][-1] == "E+3")
+# the window the page labels with dates: today's (9 Dec is E-5 of 16 Dec), session by session
+w = p["window"]
+check("window: E-5 .. E+3 of the 16 Dec expiry, dated", [x["bucket"] for x in w][:1] == ["E-5"] and w[0]["date"] == "2026-12-09"
+      and next(x["date"] for x in w if x["bucket"] == "E0") == "2026-12-16" and w[-1]["bucket"] == "E+3", w)
+# 21 Dec is 16 Dec's E+3 (17, 18, 21 = E+1..E+3), so 22 Dec looks to January; rows run to the day before
+late = [{"trading_date": d.isoformat(), "fut_notl_cr": 50000.0, "opt_prem_cr": 9000.0}
+        for d in weekdays(date(2026, 12, 10), date(2026, 12, 21)) if is_trading_day(d)]
+w2 = mp.page_profile(rows_ + late, date(2026, 12, 22), exps)["window"]
+check("after a window closes, the next expiry's window", next(x["date"] for x in w2 if x["bucket"] == "E0") == "2027-01-15", w2)
+w3 = mp.page_profile(rows_ + late[:-1], date(2026, 12, 21), exps)["window"]
+check("on E+3 the window is still the current one", w3[-1] == {"bucket": "E+3", "date": "2026-12-21"}, w3[-2:])
 check("under 6 complete months gives None", mp.page_profile(rows_[-90:], date(2026, 12, 9), exps) is None)
 
 print(f"\n{'ALL PASS' if not failed else f'{failed} FAILED'}")
