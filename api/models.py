@@ -487,14 +487,33 @@ def _bse_band_inputs():
         return None, None, "BSE revenue is not connected yet: needs a read key for the NSE-BSE project (NSEBSE_SUPABASE_KEY)"
     rev = nsebse_read_all("codex_bse_daily", "?select=date,total_rev&order=date.asc")
     rev_rows = [(r["date"], float(r["total_rev"])) for r in rev if _f(r.get("total_rev")) and float(r["total_rev"]) > 0]
+    price_rows = _yf_closes("BSE.NS", rev_rows[0][0] if rev_rows else "2023-01-01")
+    return rev_rows, price_rows, None
+
+
+# BSE's share price is in no Supabase table (MCX's is in mcx_share_price; Angel One's and Motilal's
+# in the NSE-BSE project's sb_share_prices), so it still comes from yfinance, but at most once per
+# PRICE_MEMO_S on a warm instance: the four range chips are four CDN entries, and each used to call
+# yfinance. A memo can lack the latest close for up to PRICE_MEMO_S; the close is then the one before
+# the revenue date, and the page says so ("price <date>", bandDateText in signals.js).
+PRICE_MEMO_S = 1800                  # = CACHE_DAILY's s-maxage
+_price_memo = {}                     # ticker -> (time.monotonic() when fetched, start, price_rows)
+
+
+def _yf_closes(ticker, start):
+    import time
+    hit = _price_memo.get(ticker)
+    if hit and time.monotonic() - hit[0] < PRICE_MEMO_S and hit[1] <= start:
+        return [r for r in hit[2] if r[0] >= start]
     import yfinance as yf
-    d = yf.download("BSE.NS", start=rev_rows[0][0] if rev_rows else "2023-01-01", interval="1d",
-                    auto_adjust=True, progress=False)
+    d = yf.download(ticker, start=start, interval="1d", auto_adjust=True, progress=False, timeout=10)
     closes = d["Close"]
     if hasattr(closes, "columns"):
         closes = closes.iloc[:, 0]
     price_rows = [(i.strftime("%Y-%m-%d"), float(v)) for i, v in closes.dropna().items()]
-    return rev_rows, price_rows, None
+    if price_rows:
+        _price_memo[ticker] = (time.monotonic(), start, price_rows)
+    return price_rows
 
 
 def _angel_band_inputs():
@@ -541,10 +560,18 @@ def _broker_band_inputs(broker_id, ticker, segments, name):
     return rev_rows, price_rows, None
 
 
+# Every stock loads in parallel; one not back within BANDS_DEADLINE_S (yfinance or a slow NSE-BSE
+# read) is shown as not loaded, so the request ends well inside its 30 s maxDuration (vercel.json).
+# Such a partial answer (or one where a load raised) is held at the CDN for a minute only (CACHE_PARTIAL), not CACHE_DAILY.
+BANDS_DEADLINE_S = 20
+CACHE_PARTIAL = "public, max-age=0, s-maxage=60"
+
+
 def generate_bands_response(range_key="1Y"):
     from lib import strategy_bands as sb
-    from concurrent.futures import ThreadPoolExecutor
+    from concurrent.futures import ThreadPoolExecutor, wait
     days = RANGE_DAYS.get(range_key, 252)
+    errored = []                     # stocks whose load raised (a transient failure, like a timeout)
     loaders = {"MCX": lambda: (*_mcx_band_inputs(), None), "BSE": _bse_band_inputs, "Angel One": _angel_band_inputs,
                "Motilal Oswal": _mosl_band_inputs}
 
@@ -570,13 +597,23 @@ def generate_bands_response(range_key="1Y"):
                                  history=rows[-days:] if days else rows)
         except Exception as e:
             entry.update(available=False, reason=f"Could not load: {str(e)[:120]}")
+            errored.append(name)
         return entry
 
-    with ThreadPoolExecutor(max_workers=len(BAND_STOCKS)) as pool:      # the three reads are independent
-        stocks = list(pool.map(one, BAND_STOCKS))
-    return {"success": any(s.get("available") for s in stocks), "as_of": now_ist().strftime("%Y-%m-%d %H:%M IST"),
-            "window": sb.WINDOW, "fast": sb.FAST, "min_obs": sb.MIN_OBS, "verdict": sb.VERDICT, "stocks": stocks,
-            "error": None if any(s.get("available") for s in stocks) else "No stock could be computed"}
+    pool = ThreadPoolExecutor(max_workers=len(BAND_STOCKS))           # the reads are independent
+    futs = [pool.submit(one, spec) for spec in BAND_STOCKS]
+    done, _ = wait(futs, timeout=BANDS_DEADLINE_S)
+    pool.shutdown(wait=False, cancel_futures=True)                      # a late load finishes unwatched
+    stocks = [f.result() if f in done else
+              {"name": name, "ticker": ticker, "source": source, "available": False,
+               "reason": f"Data did not load within {BANDS_DEADLINE_S} s; reload the page to try again"}
+              for f, (name, ticker, source) in zip(futs, BAND_STOCKS)]
+    out = {"success": any(s.get("available") for s in stocks), "as_of": now_ist().strftime("%Y-%m-%d %H:%M IST"),
+           "window": sb.WINDOW, "fast": sb.FAST, "min_obs": sb.MIN_OBS, "verdict": sb.VERDICT, "stocks": stocks,
+           "error": None if any(s.get("available") for s in stocks) else "No stock could be computed"}
+    if len(done) < len(futs) or errored:
+        out["partial"] = True
+    return out
 
 
 def _fit_check(today):
@@ -614,6 +651,9 @@ class handler(JSONHandler):
                 result = generate_options_response()
             elif view == "bands":
                 result = generate_bands_response(qs.get("range", ["1Y"])[0])
+                if result.get("partial"):
+                    self.send_json(result, cache=CACHE_PARTIAL)
+                    return
             else:
                 range_key = qs.get("range", [DEFAULT_RANGE])[0]
                 result = generate_models_response(range_key=range_key)

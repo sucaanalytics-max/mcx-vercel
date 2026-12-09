@@ -185,7 +185,7 @@ check('valid dates unchanged', [MCX.fmt.dayMonth('2026-09-28'), MCX.fmt.day('202
   // The 2-minute refresh drops only the live views; the daily ones live up to 30 minutes.
   clearRangedCache();
   calls = 0;
-  const urls = ['/api/exchange_dashboard?view=home', '/api/exchange_dashboard', '/api/commodity_dashboard?view=margins', '/api/analytics?fields=page'];
+  const urls = ['/api/exchange_dashboard?view=home', '/api/exchange_dashboard?fields=page', '/api/commodity_dashboard?view=margins', '/api/analytics?fields=page'];
   urls.forEach((u, i) => queue.push(res({ success: true, v: i })));
   for (const u of urls) await fetchRanged(u);
   clearRangedCache({ liveOnly: true });

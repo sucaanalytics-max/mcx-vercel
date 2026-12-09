@@ -173,7 +173,9 @@ when that was run). Quarterly actuals are **code**, not a table:
   `CACHE_INTRADAY` / `CACHE_DAILY` by how often the data changes (`s-maxage`
   is the CDN's, `max-age` the browser's). Errors are never cached. A page that reads a
   fraction of a big payload asks for `?fields=page` (OI participants,
-  analytics); the full payload stays the default.
+  analytics, `exchange_dashboard` for Trends and Seasonality); the full payload
+  stays the default. Commodities reads `commodity_dashboard?range=2Y` once and
+  its chips slice it in the browser.
 - **Frontend fetches**: `fetchRanged` caches per URL; the 2-minute refresh
   drops only `exchange_dashboard` views (and anything over 30 min old).
   `view=home` loads on Today (off Today only before the open, for the header);

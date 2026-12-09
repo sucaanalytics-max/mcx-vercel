@@ -134,5 +134,25 @@ check('no commodity pill says buy or sell', ['STRONG_BUY', 'BUY', 'NEUTRAL', 'SE
 check('neutral pill', M.signalPill('NEUTRAL'), '<span class="pill">Usual</span>');
 check('unknown is no data', M.signalPill(undefined), '<span class="pill pill--none">No data</span>');
 
+// ?fields=page: the daily series comes by column; expandDaily gives back the full payload's rows
+const rowsFull = [{ date: '2026-11-06', fut: 2.5112, opt: 9.0034, total: 11.5146 },
+  { date: '2026-11-08', fut: 0.1, opt: 0.25, total: 0.35, special: 'Muhurat trading (Diwali, Sunday)' },
+  { date: '2026-11-09', fut: 2.4, opt: 8.7, total: 11.1 }];
+const colsOf = rs => ({ date: rs.map(r => r.date), fut: rs.map(r => r.fut), opt: rs.map(r => r.opt), total: rs.map(r => r.total),
+  special: Object.fromEntries(rs.filter(r => r.special).map(r => [r.date, r.special])) });
+check('expandDaily rebuilds the rows, special label included', M.expandDaily(colsOf(rowsFull)), rowsFull);
+check('expandDaily of nothing is no rows', M.expandDaily(undefined), []);
+check('lastSessions reads the same from rebuilt rows', M.lastSessions(M.expandDaily(colsOf(rowsFull)), 20), M.lastSessions(rowsFull, 20));
+
+// Commodities: one 2Y read, sliced per chip exactly as the server's ?range= did (its last N sessions)
+const two = Array.from({ length: 540 }, (_, i) => ({ date: `d${i}`, total: i }));
+const serverRange = { '30D': 30, '60D': 60, 'Q': 63, '1Y': 252, '2Y': 504 };
+const server2Y = two.slice(-504);
+check('each chip slices the 2Y payload to the server\'s own range',
+  Object.keys(serverRange).map(k => JSON.stringify(M.cmdTrendRows(server2Y, k)) === JSON.stringify(two.slice(-serverRange[k]))),
+  [true, true, true, true, true]);
+check('an unknown chip falls back to 60 sessions, like the server', M.cmdTrendRows(server2Y, 'Max').length, 60);
+check('fewer sessions than the chip: all of them', M.cmdTrendRows(two.slice(0, 40), '60D').length, 40);
+
 console.log(failed ? `\n${failed} FAILED` : '\nAll Revenue model tests passed.');
 process.exit(failed ? 1 : 0);
