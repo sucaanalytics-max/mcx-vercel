@@ -383,11 +383,12 @@ def upsert_batches(table, rows, on_conflict=None, batch=50, timeout=15, stats=No
     return errors
 
 
-def get_rows(table, params="", timeout=15):
-    """GET /rest/v1/<table><params> with the read key and only the auth
-    headers. Unlike supabase_read, urllib's errors are raised as-is."""
+def get_rows(table, params="", timeout=15, key=None):
+    """GET /rest/v1/<table><params> with the read key (or `key`, e.g. the
+    secret key for a table RLS hides from it) and only the auth headers.
+    Unlike supabase_read, urllib's errors are raised as-is."""
     req = urllib.request.Request(f"{SUPABASE_URL}/rest/v1/{table}{params}",
-                                 headers=supabase_headers(SUPABASE_ANON_KEY))
+                                 headers=supabase_headers(key or SUPABASE_ANON_KEY))
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode())
 

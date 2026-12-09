@@ -103,6 +103,7 @@ interpreter that can import curl_cffi + pandas).
 | 05:30–06:55 | `com.mcx.commodity-eod` → `bhav_refresh.py --commodity-recent 4` | `mcx_commodity_daily` (only complete reports) |
 | 07:00 | `com.mcx.daily-verify` → `daily_verify.py --days 3` | reconciles revenue vs MCX's report (>1% → replace; older relay rows re-checked each morning up to 30 days back until a check settles them, settled dates in `.claude/state/reconcile-state.json`), commodity breakdown, iCOMDEX, commodity prices, margins (MCXCCL), OI participants, futures OI from MCX's Bhavcopy (`backfill_commodity_oi.py --nightly`), per-contract futures EOD CSVs from the same Bhavcopy (`backfill_contract_eod.py --recent 10`; files in `$MCX_CONTRACT_EOD_DIR`, not Supabase), the reported-quarter coverage check (`lib/quarter_check.py`, report only: each quarter's stored F&O revenue must be 80–97% of reported), then valuation → models → momentum → commodity_signals; last, its outcome to `relay_heartbeat` (relay_id `daily_verify`: ok / issues / failed) |
 | 07:30 | `com.mcx.backtest` → `backtest_projection.py --days 30` | nothing in Supabase; a CSV of projection errors (`logs/backtest_<date>.csv` in the checkout) |
+| Mon–Fri hourly 08:20–22:20 | `com.mcx.dhan-token` → `dhan_token_pull.py` | nothing in Supabase; copies the Dhan token from `dhan_token_handoff` (written by OctoTusk on JVB's Mac, the only minter; RLS, secret key only) into `.env.local`, for `lib/dhan_client.py` and tlab |
 | 15:10 Mon–Fri | `com.mcx.options-paper` → `options_paper.py run` (JVB's MacBook, main folder; not the relay Mac) | `mcx_options_paper`, `mcx_options_feed` |
 | 19:30 / 19:45 / 19:50 | Vercel crons: valuation, models, commodity_signals | `mcx_valuation`, `mcx_model_signals`, `mcx_commodity_signals` |
 | 08:00 Tue–Sat | Vercel cron: momentum | `mcx_momentum_signals` |
@@ -201,4 +202,6 @@ when that was run). Quarterly actuals are **code**, not a table:
 
 Dhan (options paper trading only; futures OI comes from MCX's Bhavcopy,
 `lib/mcx_bhavcopy.py`, no login): `~/.dhan/credentials.json`, else
-`DHAN_CLIENT_ID` / `DHAN_ACCESS_TOKEN` in `.env`.
+`DHAN_CLIENT_ID` / `DHAN_ACCESS_TOKEN` in `.env`. On the relay Mac `DHAN_ACCESS_TOKEN` in `.env.local`
+is written by `com.mcx.dhan-token`; never mint there (a second minter revokes
+JVB's token).
