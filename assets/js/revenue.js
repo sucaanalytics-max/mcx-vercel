@@ -162,6 +162,31 @@
     return { head, stats, calNote, method };
   }
 
+  // Seasonality's "Last 20 sessions": the last n sessions, each flagged when it opens a new
+  // week (Monday-based, so a holiday gap inside a week does not split it). The average,
+  // busiest and quietest leave out special sessions (an hour-long Muhurat).
+  function lastSessions(daily, n) {
+    const src = (daily || []).slice(-n);
+    if (!src.length) return null;
+    const monday = iso => {
+      const [y, m, d] = iso.split('-').map(Number), t = Date.UTC(y, m - 1, d);
+      return t - ((new Date(t).getUTCDay() + 6) % 7) * 864e5;
+    };
+    const rows = src.map((r, i) => ({ date: r.date, fut: r.fut, opt: r.opt, total: r.total, special: r.special || null,
+      newWeek: i > 0 && monday(r.date) !== monday(src[i - 1].date) }));
+    const typical = rows.filter(r => !r.special);
+    if (!typical.length) return { rows, avg: null, hi: null, lo: null, head: '' };
+    const avg = typical.reduce((a, r) => a + r.total, 0) / typical.length;
+    const hi = typical.reduce((a, b) => (b.total > a.total ? b : a));
+    const lo = typical.reduce((a, b) => (b.total < a.total ? b : a));
+    const last = typical[typical.length - 1], d = (last.total / avg - 1) * 100;
+    const vs = Math.abs(d) < 0.5 ? 'in line with that average' : `${Math.abs(d).toFixed(0)}% ${d > 0 ? 'above' : 'below'} that average`;
+    const head = `Over the last ${typical.length} sessions revenue averaged ₹${num(avg, 2)} Cr a session. `
+      + `The busiest was ${fmt.day(hi.date)} at ₹${num(hi.total, 2)} Cr, the quietest ${fmt.day(lo.date)} at ₹${num(lo.total, 2)} Cr; `
+      + `the latest, ${fmt.day(last.date)}, was ₹${num(last.total, 2)} Cr, ${vs}.`;
+    return { rows, avg, hi, lo, head };
+  }
+
   const NAMES = { CRUDEOIL: 'Crude oil', NATURALGAS: 'Natural gas', SILVER100: 'Silver 100', OTHERS: 'Others', TOTAL: 'All commodities' };
   const cname = c => esc(NAMES[c] || (String(c).charAt(0) + String(c).slice(1).toLowerCase()));   // escaped: used in HTML
 
@@ -196,7 +221,7 @@
     return `<span class="pill${m[0] ? ' pill--' + m[0] : ''}">${m[1] ? `<span aria-hidden="true">${m[1]}</span>` : ''}${m[2]}</span>`;
   }
 
-  MCX.revenueModel = { trendsLede, rollingSplit, seasonLede, monthModel, cmdLede, signalPill, cname, lastYear };
+  MCX.revenueModel = { trendsLede, rollingSplit, seasonLede, monthModel, lastSessions, cmdLede, signalPill, cname, lastYear };
   if (window.MCX_TEST) return;
 
   // ════════════════════════════════════════════════════════════════════════
@@ -389,6 +414,72 @@
     return s.join('');
   }
 
+  // Last n sessions as bars, futures and options stacked, weeks set apart by a gap, with the
+  // average (special sessions left out) as a dashed line. A special session is a grey bar.
+  const LAST_N = 20;
+  function lastSvg(w, m) {
+    const rows = m.rows, compact = w < 560, h = compact ? 230 : 290;
+    const vmax = Math.max(...rows.map(r => r.total), m.avg || 0) * 1.14;
+    const f = V.frame(w, h, vmax, [compact ? 36 : 44, 8, 20, 44]);
+    const GAP = 0.6, before = [];
+    rows.reduce((g, r, i) => { before[i] = g + (r.newWeek ? 1 : 0); return before[i]; }, 0);
+    const slot = f.iw / (rows.length + GAP * before[rows.length - 1]);
+    const bwid = slot * 0.74, X = i => f.pl + slot * (i + GAP * before[i]) + (slot - bwid) / 2;
+    const xs = rows.map((_, i) => X(i) + bwid / 2);
+    const s = [V.open(w, h, `Revenue in each of the last ${rows.length} sessions, futures and options stacked`
+      + (m.avg ? `, average ₹${num(m.avg, 2)} crore: ` : ': ') + rows.map(r => `${fmt.day(r.date)} ₹${num(r.total, 2)}`).join(', '))];
+    s.push(V.grid(f, V.niceTicks(vmax, compact ? 3 : 4), v => `₹${num(v, 0)}`));
+    const showVal = slot >= 34;
+    rows.forEach((r, i) => {
+      const x = X(i), cx = xs[i];
+      if (r.special) {
+        s.push(`<path d="${V.barPath(x, f.y(r.total), f.y(0), bwid, 2)}" class="c-bar"/>`);
+      } else {
+        const yf = f.y(r.fut);
+        s.push(`<rect x="${x.toFixed(1)}" y="${yf.toFixed(1)}" width="${bwid.toFixed(1)}" height="${(f.y(0) - yf).toFixed(1)}" class="c-fut"/>`
+          + `<path d="${V.barPath(x, f.y(r.total), yf - 1, bwid, 2)}" class="c-opt"/>`);
+      }
+      if (showVal) s.push(V.text(cx, f.y(r.total) - 6, 'c-label2', num(r.total, 1), 'middle', true));
+      const wd = fmt.weekday(r.date);
+      s.push(V.text(cx, f.h - f.pb + 18, 'c-label', compact ? wd.charAt(0) : wd, 'middle'));
+      const dd = +r.date.slice(8), first = i === 0 || r.date.slice(5, 7) !== rows[i - 1].date.slice(5, 7);
+      if (!compact) s.push(V.text(cx, f.h - f.pb + 34, 'c-label3', first ? fmt.dayMonth(r.date) : String(dd), 'middle'));
+      else if (i === 0 || r.newWeek) s.push(V.text(cx, f.h - f.pb + 34, 'c-label3', String(dd), 'middle'));
+    });
+    if (m.avg) {
+      const ya = f.y(m.avg);
+      s.push(`<line x1="${f.pl}" x2="${f.w - f.pr}" y1="${ya.toFixed(1)}" y2="${ya.toFixed(1)}" class="c-typical" style="stroke-width:2px"/>`);
+    }
+    s.push('</svg>');
+    const tip = i => {
+      const r = rows[i];
+      if (r.special) return `<strong>${fmt.day(r.date)}</strong><br>₹${num(r.total, 2)} Cr<br><span class="c-tip-sub">${esc(r.special)}; left out of the average</span>`;
+      const d = m.avg ? (r.total / m.avg - 1) * 100 : null;
+      return `<strong>${fmt.day(r.date)}</strong><br>₹${num(r.total, 2)} Cr`
+        + (d === null ? '' : ` · ${d >= 0 ? '+' : '−'}${Math.abs(d).toFixed(0)}% vs average`)
+        + `<br><span class="c-tip-sub">futures ₹${num(r.fut, 2)} · options ₹${num(r.opt, 2)}</span>`;
+    };
+    return { svg: s.join(''), f, xs, tip };
+  }
+
+  function renderLast() {
+    const box = $('seLastChart');
+    const m = lastSessions(EX.daily_trend, LAST_N);
+    if (!m) { box.innerHTML = '<p class="muted">No sessions yet.</p>'; return; }
+    $('seLastTitle').textContent = `Last ${m.rows.length} sessions`;
+    $('seLastLede').textContent = m.head;
+    const c = lastSvg(Math.round(box.clientWidth) || 800, m);
+    box.innerHTML = c.svg;
+    V.hover(box, c.f, c.xs, c.tip);
+    $('seLastLegend').innerHTML = '<span><i class="sw sw--fut"></i>Futures</span><span><i class="sw sw--opt"></i>Options</span>'
+      + (m.avg ? `<span><i class="sw sw--typical"></i>Average ₹${num(m.avg, 2)} Cr</span>` : '')
+      + (m.rows.some(r => r.special) ? '<span><i class="sw sw--bar"></i>Special session, left out of the average</span>' : '');
+    $('seLastTable').innerHTML = table(['Session', 'Futures', 'Options', 'Total', 'vs average'],
+      m.rows.slice().reverse().map(r => [fmt.day(r.date) + (r.special ? ' <span class="muted">special</span>' : ''),
+        cr(r.fut), cr(r.opt), `<strong>${cr(r.total)}</strong>`,
+        r.special || !m.avg ? '<span class="muted">—</span>' : chg((r.total / m.avg - 1) * 100)]));
+  }
+
   function renderSeason() {
     const ex = EX, q = ex.quarter_dow || [], d = ex.day_of_week || [];
     ledeInto('se', `Revenue by weekday · data to ${fmt.dayMonth(ex.latest_day.date)} ${ex.latest_day.date.slice(0, 4)}`, seasonLede(q, d));
@@ -406,6 +497,7 @@
       $('seQuarter').innerHTML = table(['Weekday', esc(q[0].cur_q), esc(q[0].prev_q), esc(q[0].yoy_q), `vs ${esc(q[0].prev_q)}`, `vs ${esc(q[0].yoy_q)}`],
         q.map(r => [esc(r.day), `<strong>${cr(r.cur_total)}</strong>`, cr(r.prev_total), cr(r.yoy_total), chg(r.qoq_total), chg(r.yoy_total_pct)]));
     }
+    renderLast();
     renderMonth();
   }
 
