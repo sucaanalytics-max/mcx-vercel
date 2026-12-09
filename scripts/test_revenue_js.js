@@ -86,16 +86,27 @@ const MP = {
            row('E-2', 1.1063, 1.0188, 1.1939), row('E-1', 1.1097, 1.0218, 1.1977), row('E0', 1.0428, 0.9691, 1.1164),
            row('E+1', 0.8799, 0.8115, 0.9484), row('E+2', 0.905, 0.8568, 0.9532), row('E+3', 0.9672, 0.8979, 1.0365)],
   today: '2026-12-09', today_cal: '6-10', today_expiry: 'E-5', next_expiry: '2026-12-16',
+  window: [['E-5', '2026-12-09'], ['E-4', '2026-12-10'], ['E-3', '2026-12-11'], ['E-2', '2026-12-14'], ['E-1', '2026-12-15'],
+           ['E0', '2026-12-16'], ['E+1', '2026-12-17'], ['E+2', '2026-12-18'], ['E+3', '2026-12-21']].map(([bucket, date]) => ({ bucket, date })),
 };
-const ml = M.monthLede(MP);
-check('month lede names the peak and the trough around the crude options expiry', ml.head,
-  'Revenue peaks just before crude oil options expire: the session before averages 11% above the month\'s average session, and the session after 12% below.');
-check('month deck: calendar range, sample, next expiry and where today is', ml.deck,
-  'Crude options expire mid-month, so days 11–15 are the busiest days of the month (+8%). Measured over 27 complete months from 3 Sep 2024, each session against the average session of its own month. Next crude options expiry: 16 Dec (today is 5 sessions before it).');
+const mm = M.monthModel(MP, 14.41);
+check('month head: busy before the expiry, quiet after', mm.head,
+  'Revenue runs highest in the sessions just before crude oil options expire, and lowest just after.');
+check('month stats: busy and quiet stretches in % and ₹ Cr, next expiry and where today is', mm.stats, [
+  { label: 'Busiest: the 3 sessions before expiry', value: '+8% to +11%', sub: 'About ₹1.2–1.6 Cr more a session than a ₹14.41 Cr average day', tone: 'up' },
+  { label: 'Quietest: the 2 sessions after expiry', value: '−9% to −12%', sub: 'About ₹1.4–1.7 Cr less a session than a ₹14.41 Cr average day', tone: 'down' },
+  { label: 'Next crude oil options expiry', value: 'Wed 16 Dec', sub: '5 sessions away. The busy stretch starts Fri 11 Dec.' }]);
+check('month: the same pattern by date', mm.calNote,
+  'Crude oil options expire mid-month, so by date days 11–15 are the busiest (+8%) and days 16–20 the quietest (−4%).');
+const inBusy = M.monthModel(Object.assign({}, MP, { today: '2026-12-14', today_expiry: 'E-2' }), 14.41).stats[2];
+check('today inside the busy stretch', inBusy.sub, '2 sessions away. Today is in the busy stretch.');
+const after = M.monthModel(Object.assign({}, MP, { today: '2026-12-17', today_expiry: 'E+1', next_expiry: '2027-01-15' }), 14.41).stats[2];
+check('today just after the expiry', after, { label: 'Next crude oil options expiry', value: 'Fri 15 Jan',
+  sub: 'Today is the session after the 16 Dec expiry, usually one of the quietest sessions of the month.' });
 const flatMP = Object.assign({}, MP, { expiry: MP.expiry.map(r => row(r.bucket, 1.0, 0.95, 1.05)) });
-check('no clear peak: called fairly even', M.monthLede(flatMP).head,
+check('no clear peak: called fairly even', M.monthModel(flatMP, 14.41).head,
   'Revenue is fairly even through the month: no part of it stands clearly apart from the average session.');
-check('too few rows: no lede', M.monthLede({ cal: [], expiry: [] }), null);
+check('too few rows: no model', M.monthModel({ cal: [], expiry: [] }, 14.41), null);
 
 // Signal pills: text label always present, one scale
 check('strong buy pill', M.signalPill('STRONG_BUY'), '<span class="pill pill--strong-up"><span aria-hidden="true">▲▲</span>Strong buy</span>');

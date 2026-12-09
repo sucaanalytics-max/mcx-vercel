@@ -327,6 +327,15 @@ html.dark .c-soft { opacity: 0.72; }
 .kv-row strong { font-weight: 600; }
 .note { margin: 12px 0 0; font-size: 13px; line-height: 1.5; color: var(--mcx-text-2); }
 .sec-lede { margin: 12px 0 0; max-width: 780px; font-size: 15px; line-height: 1.6; color: var(--mcx-text); text-wrap: pretty; }   /* a section's finding: stays on a phone */
+.se-month-stats { margin-top: 24px; }
+.se-month-stats .stat-value.up { color: var(--mcx-up); }
+.se-month-stats .stat-value.down { color: var(--mcx-down); }
+.c-up { fill: var(--mcx-up); }
+.c-down { fill: var(--mcx-down); }
+.c-today { fill: var(--mcx-text); fill-opacity: 0.06; }
+.sw--up { background: var(--mcx-up); }
+.sw--down { background: var(--mcx-down); }
+.sw--today { background: var(--mcx-text); opacity: 0.12; }
 .drv { display: grid; grid-template-columns: 104px minmax(0, 1fr) 72px; gap: 12px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--mcx-border); }
 .drv-name { font-size: 14px; font-weight: 500; }
 .drv-bar { display: flex; gap: 2px; height: 12px; }

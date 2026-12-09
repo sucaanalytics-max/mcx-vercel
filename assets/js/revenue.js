@@ -80,9 +80,10 @@
     return { head, deck: parts.join(' ') };
   }
 
-  // Within the month (p: /api/exchange_dashboard month_profile). The pattern follows the
-  // crude oil options expiry (mid-month), so the lede names the busiest and quietest
-  // session around it, only when their 95% ranges clear the month's average.
+  // Within the month (p: /api/exchange_dashboard month_profile; base: the last 45 days'
+  // average session, ₹ Cr, to put the % in rupees). The pattern follows the crude oil
+  // options expiry (mid-month). A part of the month counts as busy / quiet only when its
+  // 95% range clears the month's average session.
   const expName = b => {
     const n = +b.slice(1);
     if (n === 0) return 'crude oil options expiry day';
@@ -91,23 +92,74 @@
   };
   const expShort = b => expName(b).replace(' crude oil options expire', '').replace('crude oil options expiry day', 'expiry day');
   const calName = b => (b === '26-end' ? 'the 26th to the month end' : `days ${b.replace('-', '–')}`);
-  function monthLede(p) {
+  const pctAbs = v => `${Math.abs(Math.round((v - 1) * 100))}%`;
+  const spctM = v => { const k = Math.round((v - 1) * 100); return k === 0 ? '0%' : `${k > 0 ? '+' : '−'}${Math.abs(k)}%`; };
+  // ["E-3","E-2","E-1"] -> "The 3 sessions before expiry"; anything else: the names joined
+  function stretchName(buckets) {
+    const o = buckets.map(b => +b.slice(1)).sort((x, y) => x - y), k = o.length;
+    const run = o.every((v, i) => i === 0 || v === o[i - 1] + 1);
+    if (run && o[k - 1] === -1) return k === 1 ? 'The session before expiry' : `The ${k} sessions before expiry`;
+    if (run && o[0] === 1) return k === 1 ? 'The session after expiry' : `The ${k} sessions after expiry`;
+    const t = buckets.map(expShort).join(', ');
+    return t.charAt(0).toUpperCase() + t.slice(1);
+  }
+  // "+8% to +11%" (or one value), and the same in ₹ Cr on the base session
+  function stretchValue(rows, base) {
+    const m = rows.map(r => r.mean), lo = Math.min(...m), hi = Math.max(...m);
+    const pct = spctM(lo) === spctM(hi) ? spctM(lo) : (lo > 1 ? `${spctM(lo)} to ${spctM(hi)}` : `${spctM(hi)} to ${spctM(lo)}`);
+    if (!base) return { pct, rs: '' };
+    const a = Math.abs(base * (lo - 1)), b = Math.abs(base * (hi - 1));
+    const x = Math.min(a, b), y = Math.max(a, b);
+    const rs = num(x, 1) === num(y, 1) ? `₹${num(x, 1)}` : `₹${num(x, 1)}–${num(y, 1)}`;
+    return { pct, rs: `About ${rs} Cr ${lo > 1 ? 'more' : 'less'} a session than a ₹${num(base, 2)} Cr average day` };
+  }
+  function monthModel(p, base) {
     const ok = r => r.lo !== null && r.lo !== undefined;
     const ex = ((p && p.expiry) || []).filter(ok), cal = ((p && p.cal) || []).filter(ok);
     if (ex.length < 5 || cal.length < 4) return null;
+    const busy = ex.filter(r => r.lo > 1), quiet = ex.filter(r => r.hi < 1);
+    const clear = busy.length > 0 && quiet.length > 0;
+    const before = busy.every(r => +r.bucket.slice(1) < 0), after = quiet.every(r => +r.bucket.slice(1) > 0);
     const max = rows => rows.reduce((a, b) => (b.mean > a.mean ? b : a));
     const min = rows => rows.reduce((a, b) => (b.mean < a.mean ? b : a));
-    const pc = v => `${Math.abs((v - 1) * 100).toFixed(0)}%`;
-    const hi = max(ex), lo = min(ex), chi = max(cal);
-    const clear = hi.lo > 1 && lo.hi < 1;
-    const head = clear
-      ? `Revenue peaks just before crude oil options expire: ${expShort(hi.bucket)} averages ${pc(hi.mean)} above the month's average session, and ${expShort(lo.bucket)} ${pc(lo.mean)} below.`
-      : 'Revenue is fairly even through the month: no part of it stands clearly apart from the average session.';
-    const parts = [];
-    if (clear && chi.lo > 1) parts.push(`Crude options expire mid-month, so ${calName(chi.bucket)} are the busiest days of the month (+${pc(chi.mean)}).`);
-    parts.push(`Measured over ${p.months} complete months from ${fmt.dayMonth(p.since)} ${p.since.slice(0, 4)}, each session against the average session of its own month.`);
-    if (p.next_expiry) parts.push(`Next crude options expiry: ${fmt.dayMonth(p.next_expiry)}${p.today_expiry && p.today_expiry !== 'E0' && +p.today_expiry.slice(1) < 0 ? ` (today is ${expShort(p.today_expiry)} it)` : p.today_expiry === 'E0' ? ' (today)' : ''}.`);
-    return { head, deck: parts.join(' ') };
+    const hi = max(ex), lo = min(ex);
+    const head = !clear ? 'Revenue is fairly even through the month: no part of it stands clearly apart from the average session.'
+      : before && after ? 'Revenue runs highest in the sessions just before crude oil options expire, and lowest just after.'
+      : `Revenue moves with the crude oil options expiry: highest on ${expShort(hi.bucket)} it (+${pctAbs(hi.mean)}), lowest on ${expShort(lo.bucket)} it (−${pctAbs(lo.mean)}).`;
+    const stats = [];
+    if (clear) {
+      const bv = stretchValue(busy, base), qv = stretchValue(quiet, base);
+      stats.push({ label: `Busiest: ${stretchName(busy.map(r => r.bucket)).replace(/^The/, 'the')}`, value: bv.pct, sub: bv.rs, tone: 'up' });
+      stats.push({ label: `Quietest: ${stretchName(quiet.map(r => r.bucket)).replace(/^The/, 'the')}`, value: qv.pct, sub: qv.rs, tone: 'down' });
+    }
+    // Where today is, against the window the backend dated (today's, else the next one)
+    const win = p.window || [], te = p.today_expiry, off = te ? +te.slice(1) : null;
+    const dateOf = b => (win.find(w => w.bucket === b) || {}).date;
+    const busyStart = busy.map(r => dateOf(r.bucket)).filter(Boolean).sort()[0];
+    const inBusy = te && busy.some(r => r.bucket === te), inQuiet = te && quiet.some(r => r.bucket === te);
+    if (te === 'E0') stats.push({ label: 'Crude oil options expiry', value: 'Today', sub: fmt.day(p.today) });
+    else if (off !== null && off > 0) {
+      const e0 = dateOf('E0');
+      stats.push({ label: 'Next crude oil options expiry', value: p.next_expiry ? fmt.day(p.next_expiry) : '—',
+        sub: `Today is ${expShort(te)}${e0 ? ` the ${fmt.dayMonth(e0)} expiry` : ' expiry'}${inQuiet ? ', usually one of the quietest sessions of the month' : ''}.` });
+    } else if (p.next_expiry) {
+      const away = off !== null ? `${-off} session${off === -1 ? '' : 's'} away` : '';
+      const sub = inBusy ? `${away}. Today is in the busy stretch.`
+        : busyStart && busyStart > p.today ? `${away ? away + '. ' : ''}The busy stretch starts ${fmt.day(busyStart)}.` : away ? `${away}.` : '';
+      stats.push({ label: 'Next crude oil options expiry', value: fmt.day(p.next_expiry), sub: sub.charAt(0).toUpperCase() + sub.slice(1) });
+    }
+    const cb = cal.filter(r => r.lo > 1), cq = cal.filter(r => r.hi < 1);
+    const cparts = [];
+    if (cb.length) { const r = max(cb); cparts.push(`${calName(r.bucket)} the busiest (${spctM(r.mean)})`); }
+    if (cq.length) { const r = min(cq); cparts.push(`${calName(r.bucket)} the quietest (${spctM(r.mean)})`); }
+    if (cparts.length) cparts[0] = cparts[0].replace(' the ', ' are the ');
+    const calNote = clear && cparts.length
+      ? `Crude oil options expire mid-month, so by date ${cparts.join(' and ')}.` : '';
+    const yr = d => d.slice(0, 4);
+    const method = `Revenue at today’s fees over ${p.months} complete months, ${fmt.dayMonth(p.since)} ${yr(p.since)} to ${fmt.dayMonth(p.to)} ${yr(p.to)}, `
+      + 'each session against the average session of its own month.'
+      + (base ? ` Rupee figures apply those percentages to the last 45 days’ average session, ₹${num(base, 2)} Cr.` : '');
+    return { head, stats, calNote, method };
   }
 
   const NAMES = { CRUDEOIL: 'Crude oil', NATURALGAS: 'Natural gas', SILVER100: 'Silver 100', OTHERS: 'Others', TOTAL: 'All commodities' };
@@ -144,7 +196,7 @@
     return `<span class="pill${m[0] ? ' pill--' + m[0] : ''}">${m[1] ? `<span aria-hidden="true">${m[1]}</span>` : ''}${m[2]}</span>`;
   }
 
-  MCX.revenueModel = { trendsLede, rollingSplit, seasonLede, monthLede, cmdLede, signalPill, cname, lastYear };
+  MCX.revenueModel = { trendsLede, rollingSplit, seasonLede, monthModel, cmdLede, signalPill, cname, lastYear };
   if (window.MCX_TEST) return;
 
   // ════════════════════════════════════════════════════════════════════════
@@ -357,55 +409,75 @@
     renderMonth();
   }
 
-  // Within the month: % above / below the month's average session per bucket, 95% interval
-  // whiskers, today's bucket in the options colour
+  // Within the month: % above / below the month's average session per part of the month.
+  // Colour carries the verdict: green / red when the 95% range clears the average, grey
+  // when it does not (the ranges themselves are in the table). Today's column is shaded.
   const pctv = v => (v - 1) * 100;
   // signed whole percent, rounded before the sign so -0.3% reads 0%
   const spct = v => { const k = Math.round(pctv(v)); return k === 0 ? '0%' : `${k > 0 ? '+' : '−'}${Math.abs(k)}%`; };
-  // E-3 -> "−3", E0 -> "Expiry", E+1 -> "+1"; 11-15 -> "11–15"
-  const bucketName = b => (/^E/.test(b) ? (b === 'E0' ? 'Expiry' : b.slice(1).replace('-', '−')) : b === '26-end' ? '26–end' : b.replace('-', '–'));
-  const bucketLong = b => (/^E/.test(b) ? sentenceCase(expName(b)) : `Days ${bucketName(b)}`);
+  // E-3 -> "3 before" (phone "−3"), E0 -> "Expiry", E+1 -> "1 after"; 11-15 -> "11–15"
+  const bucketName = (b, compact) => {
+    if (!/^E/.test(b)) return b === '26-end' ? '26–end' : b.replace('-', '–');
+    const n = +b.slice(1);
+    if (n === 0) return 'Expiry';
+    return compact ? `${n < 0 ? '−' : '+'}${Math.abs(n)}` : `${Math.abs(n)} ${n < 0 ? 'before' : 'after'}`;
+  };
   const sentenceCase = t => t.charAt(0).toUpperCase() + t.slice(1);
-  function monthSvg(w, rows, today) {
-    const compact = w < 520, h = compact ? 220 : 260;
-    const vals = rows.flatMap(r => [pctv(r.mean), pctv(r.lo ?? r.mean), pctv(r.hi ?? r.mean)]);
-    const vmax = Math.max(5, ...vals) * 1.15, vmin = Math.min(-5, ...vals) * 1.15;
-    const f = V.frame(w, h, vmax, [compact ? 40 : 48, 8, 16, 40], vmin);
-    const bw = f.iw / rows.length, bwid = Math.min(bw * 0.5, 64);
-    const s = [V.open(w, h, 'Revenue in each part of the month against the month\'s average session, with 95% ranges: '
-      + rows.map(r => `${bucketName(r.bucket)} ${spct(r.mean)}`).join(', '))];
-    s.push(V.grid(f, V.niceTicks(vmax, compact ? 3 : 4, vmin), v => `${v > 0 ? '+' : ''}${num(v, 0)}%`));
+  const bucketLong = b => (/^E/.test(b) ? sentenceCase(expName(b)) : `Days ${bucketName(b)}`);
+  const tone = r => (r.lo === null || r.lo === undefined ? 'c-bar' : r.lo > 1 ? 'c-up' : r.hi < 1 ? 'c-down' : 'c-bar');
+  // rows: summary rows; today: today's bucket; dates: {bucket: iso} for a second label line
+  function monthSvg(w, rows, today, dates, todayIso, label) {
+    const compact = w < 560, h = compact ? 210 : 240;
+    const vals = rows.map(r => pctv(r.mean));
+    const vmax = Math.max(6, ...vals) * 1.3, vmin = Math.min(-6, ...vals) * 1.3;
+    const f = V.frame(w, h, vmax, [compact ? 36 : 44, 8, 8, dates ? 44 : 28], vmin);
+    const bw = f.iw / rows.length, bwid = Math.min(bw * 0.6, 56);
+    const s = [V.open(w, h, `${label}: ` + rows.map(r => `${bucketName(r.bucket)} ${spct(r.mean)}`).join(', '))];
+    s.push(V.grid(f, V.niceTicks(vmax, 2, vmin), v => `${v > 0 ? '+' : ''}${num(v, 0)}%`));
     const y0 = f.y(0);
+    rows.forEach((r, i) => {
+      if (r.bucket !== today) return;
+      s.push(`<rect x="${(f.pl + bw * i + 2).toFixed(1)}" y="${f.pt}" width="${(bw - 4).toFixed(1)}" height="${(f.h - f.pt - 2).toFixed(1)}" rx="6" class="c-today"/>`);
+    });
     s.push(`<line x1="${f.pl}" x2="${f.w - f.pr}" y1="${y0.toFixed(1)}" y2="${y0.toFixed(1)}" class="c-axis"/>`);
     rows.forEach((r, i) => {
       const x = f.pl + bw * i + (bw - bwid) / 2, cx = x + bwid / 2, v = pctv(r.mean), yv = f.y(v);
-      const cls = r.bucket === today ? 'c-opt' : 'c-bar';
-      const ci = r.lo === null ? '' : `; 95% range ${pctv(r.lo).toFixed(0)}% to ${pctv(r.hi).toFixed(0)}%`;
-      s.push(`<g><title>${esc(bucketName(r.bucket))}: ${v >= 0 ? '+' : ''}${v.toFixed(1)}% against the month\'s average session${ci} (${r.n_days} sessions, ${r.n_months} months)</title>`
-        + `<rect x="${x.toFixed(1)}" y="${Math.min(yv, y0).toFixed(1)}" width="${bwid.toFixed(1)}" height="${Math.max(1, Math.abs(y0 - yv)).toFixed(1)}" rx="2" class="${cls}"/></g>`);
-      if (r.lo !== null) {
-        const a = f.y(pctv(r.hi)), b = f.y(pctv(r.lo));
-        s.push(`<line x1="${cx.toFixed(1)}" x2="${cx.toFixed(1)}" y1="${a.toFixed(1)}" y2="${b.toFixed(1)}" class="c-whisker"/>`
-          + [a, b].map(yy => `<line x1="${(cx - 5).toFixed(1)}" x2="${(cx + 5).toFixed(1)}" y1="${yy.toFixed(1)}" y2="${yy.toFixed(1)}" class="c-whisker"/>`).join(''));
-      }
-      s.push(V.text(cx, f.h - f.pb + 18, 'c-label', esc(bucketName(r.bucket)), 'middle'));
-      if (!compact) s.push(V.text(cx, f.h - f.pb + 34, 'c-label3', `${r.n_months} mo`, 'middle'));
+      const ci = r.lo === null ? '' : `; 95% range ${spct(r.lo)} to ${spct(r.hi)}`;
+      s.push(`<g><title>${esc(bucketLong(r.bucket))}: ${spct(r.mean)} against the month\'s average session${ci} (${r.n_days} sessions over ${r.n_months} months)</title>`
+        + `<rect x="${x.toFixed(1)}" y="${Math.min(yv, y0).toFixed(1)}" width="${bwid.toFixed(1)}" height="${Math.max(1, Math.abs(y0 - yv)).toFixed(1)}" rx="2" class="${tone(r)}"/></g>`);
+      s.push(V.text(cx, v >= 0 ? yv - 6 : yv + 15, 'c-label2', compact ? spct(r.mean).replace('%', '') : spct(r.mean), 'middle'));   // phone: the axis carries the %
+      const isToday = r.bucket === today;
+      s.push(V.text(cx, f.h - f.pb + 18, 'c-label', esc(bucketName(r.bucket, compact)), 'middle'));
+      const d = dates && dates[r.bucket];
+      const sub = isToday ? 'Today' : d ? (compact ? String(+d.slice(8)) : `${fmt.weekday(d)} ${+d.slice(8)}`) : '';
+      if (sub) s.push(V.text(cx, f.h - f.pb + 34, isToday ? 'c-label' : 'c-label3', sub, 'middle'));
     });
     s.push('</svg>');
     return s.join('');
   }
 
   function renderMonth() {
-    const p = EX && EX.month_profile, box = $('seMonthChart');
+    const p = EX && EX.month_profile, box = $('seMonthChart'), eb = $('seExpChart');
     if (!box) return;
-    if (!p) { box.innerHTML = $('seExpChart').innerHTML = '<p class="muted">Not enough complete months yet.</p>'; return; }
-    const l = monthLede(p);
-    $('seMonthLede').textContent = l ? `${l.head} ${l.deck}` : '';
-    box.innerHTML = monthSvg(Math.round(box.clientWidth) || 800, p.cal, p.today_cal);
-    const eb = $('seExpChart');
-    eb.innerHTML = monthSvg(Math.round(eb.clientWidth) || 800, p.expiry, p.today_expiry);
-    $('seMonthLegend').innerHTML = '<span><i class="sw sw--bar"></i>Average session there, against the month\'s average session</span>'
-      + '<span><i class="sw sw--opt"></i>Where today falls</span><span><i class="sw sw--whisker"></i>95% range across months</span>';
+    if (!p) { box.innerHTML = eb.innerHTML = '<p class="muted">Not enough complete months yet.</p>'; return; }
+    const base = EX.avg_45d && EX.avg_45d.avg_total;
+    const m = monthModel(p, base);
+    $('seMonthLede').textContent = m ? m.head : '';
+    $('seMonthStats').innerHTML = m ? m.stats.map(t => `<div class="stat"><div class="stat-label">${esc(t.label)}</div>`
+      + `<div class="stat-value${t.tone ? ' ' + t.tone : ''}">${esc(t.value)}</div><div class="stat-sub">${esc(t.sub || '')}</div></div>`).join('') : '';
+    const dates = {};
+    (p.window || []).forEach(x => { dates[x.bucket] = x.date; });
+    const e0 = dates.E0;
+    $('seExpCap').textContent = e0 ? `Around the ${fmt.dayMonth(e0)} crude oil options expiry` : 'Around the crude oil options expiry';
+    eb.innerHTML = monthSvg(Math.round(eb.clientWidth) || 800, p.expiry, p.today_expiry, dates, p.today,
+      'Revenue in each session around the crude oil options expiry against the month\'s average session');
+    box.innerHTML = monthSvg(Math.round(box.clientWidth) || 800, p.cal, p.today_cal, null, p.today,
+      'Revenue in each part of the month by date against the month\'s average session');
+    $('seExpLegend').innerHTML = '<span><i class="sw sw--up"></i>Clearly above the month\'s average</span>'
+      + '<span><i class="sw sw--down"></i>Clearly below</span><span><i class="sw sw--bar"></i>Within normal variation</span>'
+      + '<span><i class="sw sw--today"></i>Today</span>';
+    $('seMonthNote').textContent = m ? m.calNote : '';
+    $('seMonthMethod').textContent = m ? `${m.method} “Clearly” means the 95% range across months stays on one side of the average.` : '';
     const row = r => [esc(bucketLong(r.bucket)), chg(pctv(r.mean)),
       r.lo === null ? '—' : `${spct(r.lo)} to ${spct(r.hi)}`,
       String(r.n_days), String(r.n_months)];

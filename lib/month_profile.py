@@ -207,12 +207,13 @@ def page_profile(rows, today, expiries=None) -> dict | None:
     # calendar's coming trading days (today included) are added to the stored ones.
     from datetime import timedelta
     from lib.calendar import is_trading_day
-    coming = {today + timedelta(days=k) for k in range(0, 21) if is_trading_day(today + timedelta(days=k))}
+    coming = {today + timedelta(days=k) for k in range(0, 45) if is_trading_day(today + timedelta(days=k))}
     all_sessions = sorted({d for d in sessions if d < today} | coming)
     offs = expiry_offsets(all_sessions, expiries, lo, hi)
     order = [exp_label(o) for o in range(lo, hi + 1)]
     upcoming = [e for e in expiries if e >= today.isoformat()]
     return {
+        **_window(offs, today),
         "since": min(ratios).isoformat(), "to": max(ratios).isoformat(),
         "months": len(months), "sessions": len(ratios),
         "cal": summarise(ratios, cal_bucket, CAL_BUCKETS),
@@ -222,3 +223,19 @@ def page_profile(rows, today, expiries=None) -> dict | None:
         "today_expiry": exp_label(offs[today]) if today in offs else None,
         "next_expiry": upcoming[0] if upcoming else None,
     }
+
+
+def _window(offs: dict, today) -> dict:
+    """The sessions of the expiry window the page labels with dates: the one that
+    holds today, else the next one. {"window": [{"bucket", "date"}, ...]} in
+    session order ([] when none is in reach)."""
+    runs, run = [], []
+    for d in sorted(offs):
+        if run and offs[d] <= offs[run[-1]]:
+            runs.append(run)
+            run = []
+        run.append(d)
+    if run:
+        runs.append(run)
+    pick = next((r for r in runs if r[-1] >= today), None)
+    return {"window": [{"bucket": exp_label(offs[d]), "date": d.isoformat()} for d in (pick or [])]}
