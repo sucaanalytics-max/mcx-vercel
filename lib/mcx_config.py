@@ -201,10 +201,21 @@ def bucket_labels(d=None):
 #     everywhere (better at 85%, -0.29 +- 0.10, worse at 25%); 1.145, the level,
 #     is worse at every point (+0.2 to +0.8). Median error with 1.11: +0.3 /
 #     -1.0 / -0.2 / -0.4 / +0.1 / +2.5%. Held at 1.11.
-#   MEDIUM (30 days): 0.97 is 0.3-0.7 points better at 25-70% (each within
-#     about 1.7 se) and worse at 10%; 1.03 worse everywhere. Held at 1.00.
-#     MEDIUM days ran +4 / +3% at 40 / 55% (Aug-Nov +9%), the shape of the
-#     day rather than its level.
+#   MEDIUM (30 days, then including the session after the options expiry):
+#     ran +4 / +3% at 40 / 55% (Aug-Nov +9%). That came from two kinds of day
+#     with opposite levels, so the session after the options expiry became
+#     its own type, AFTER_OPT_EXPIRY (CrudeOil futures expiry T-1):
+#   AFTER_OPT_EXPIRY: level n=9 0.839 (0.732-0.946); against its month's median
+#     ordinary session 0.85 (log se 0.045, 10 of 11 below 1), as PR #113 found
+#     over 2022-26 (-15%). Replay (6 days with snapshots, 7 in all): 1.00 gave
+#     median +7.5 / +15 / +9 / +9 / +5% at 10-70%; 0.92 cuts MAE by 3.6 +- 2.8 /
+#     3.9 +- 2.8 / 3.1 +- 2.1 / 1.2 +- 2.2 / 0.2 / 0.1 (0.88 about the same, 0.84
+#     worse at 10%). 0.92 applied, shrunk toward 1 for the small sample.
+#   MEDIUM without it (NatGas expiry, CPI, NFP; 23 days): level n=30 1.053
+#     (0.982-1.125). No multiplier helps: 1.05 is +0.9 / +1.2 / +0.8 worse at
+#     25 / 40 / 55% and 0.92 is +3.1 worse at 10%. Median error -4.7 / -0.6 /
+#     +3.4 / +3.1% at 10-55% with mean within about 1 se of 0 and single days
+#     at +-25%: day-level noise, not level. Held at 1.00.
 # Only 2026 and later carry event labels at all (the calendar is built for
 # 2026, this year and next), so 2024-25 count as LOW in the level figures.
 #
@@ -236,12 +247,13 @@ def bucket_labels(d=None):
 # nearly all of both, the prior alone is neutral. The late over-projection
 # (median +2% at 85%) came from the shape inside the 17:00-22:00 buckets, not
 # the last bucket; BUCKET_SHAPE fixes most of it.
-DAY_MULTIPLIER = {"HIGH": 1.11, "MEDIUM": 1.00, "EXPIRY": 0.92, "LOW": 1.00,
+DAY_MULTIPLIER = {"HIGH": 1.11, "MEDIUM": 1.00, "EXPIRY": 0.92, "AFTER_OPT_EXPIRY": 0.92, "LOW": 1.00,
                   "US_HOLIDAY": US_HOLIDAY_REVENUE_WEIGHT}   # 0.70, lib.calendar
 US_HOLIDAY_EVENING_FACTOR = 0.55
 DAY_DESCRIPTION = {
     "HIGH":   "High-event — major macro (RBI/FOMC/Budget/GDP) or CrudeOil options expiry. Observed +14% vs baseline (n=29); 1.11x applied, which projected best.",
-    "MEDIUM": "Medium — CrudeOil T-1 · NatGas expiry · CPI · NFP. Observed +0% (n=39, not significant); 1.0x.",
+    "MEDIUM": "Medium — NatGas expiry · CPI · NFP. Observed +5% (n=30, not significant); held at 1.0x, as 1.05x projected worse after the morning.",
+    "AFTER_OPT_EXPIRY": "First session after the CrudeOil options expiry, usually about 15% below an ordinary day. Observed -16% vs baseline (n=9); 0.92x applied.",
     "EXPIRY": "CrudeOil futures expiry, usually about 10% below an ordinary day. Observed -11% vs baseline (n=11); 0.92x applied.",
     "LOW":    "No scheduled catalyst — baseline (n=465).",
     "US_HOLIDAY": "COMEX / NYMEX shut or closing early for a US market holiday, so the evening session runs thin. Observed -29% vs nearby days (n=15); 0.70x applied, evening buckets at 0.55x.",
@@ -325,20 +337,23 @@ _MACRO_EVENTS_BY_YEAR = {
 
 def _build_event_calendar(year: int) -> tuple:
     """
-    Generate HIGH/MEDIUM/EXPIRY events for a given year. CrudeOil expiry is
-    MCX's listed date (the rule for a month not yet listed); macro events come from
-    _MACRO_EVENTS_BY_YEAR (empty for years not yet catalogued).
-    Returns (high_set, medium_set, expiry_set) of date strings.
+    Generate HIGH/AFTER_OPT_EXPIRY/MEDIUM/EXPIRY events for a given year.
+    CrudeOil futures expiry is MCX's listed date (the rule for a month not yet
+    listed): EXPIRY on it, AFTER_OPT_EXPIRY the session before (the first after
+    the CrudeOil options expiry), HIGH two before (the options expiry). Macro
+    events come from _MACRO_EVENTS_BY_YEAR (empty for years not yet catalogued).
+    Returns (high_set, medium_set, expiry_set, after_opt_set) of date strings.
     """
     high = set()
     medium = set()
     expiry = set()
+    after_opt = set()
 
     for month in range(1, 13):
         # CrudeOil futures expiry cycle
         exp_date = _get_mcx_crude_expiry(year, month)
         expiry.add(exp_date.strftime("%Y-%m-%d"))
-        medium.add(_get_trading_day_before(exp_date, 1).strftime("%Y-%m-%d"))
+        after_opt.add(_get_trading_day_before(exp_date, 1).strftime("%Y-%m-%d"))
         high.add(_get_trading_day_before(exp_date, 2).strftime("%Y-%m-%d"))
 
     macro = _MACRO_EVENTS_BY_YEAR.get(year, {})
@@ -359,11 +374,11 @@ def _build_event_calendar(year: int) -> tuple:
         if d not in high:
             medium.add(d)
 
-    # HIGH wins over MEDIUM; EXPIRY only if not already HIGH/MEDIUM.
-    medium -= high
-    expiry -= high
-    expiry -= medium
-    return high, medium, expiry
+    # Precedence HIGH > AFTER_OPT_EXPIRY > MEDIUM > EXPIRY.
+    after_opt -= high
+    medium -= high | after_opt
+    expiry -= high | after_opt | medium
+    return high, medium, expiry, after_opt
 
 
 def _current_ist_year() -> int:
@@ -386,12 +401,13 @@ def _warn_if_calendar_stale() -> None:
 
 # Build event sets for 2026 (always) plus the current and next year, so the
 # classifier keeps working across a year rollover. 2026 values are unchanged.
-_HIGH_EVENTS, _MEDIUM_EVENTS, _EXPIRY_EVENTS = set(), set(), set()
+_HIGH_EVENTS, _MEDIUM_EVENTS, _EXPIRY_EVENTS, _AFTER_OPT_EVENTS = set(), set(), set(), set()
 for _yr in sorted({2026, _current_ist_year(), _current_ist_year() + 1}):
-    _h, _m, _e = _build_event_calendar(_yr)
+    _h, _m, _e, _a = _build_event_calendar(_yr)
     _HIGH_EVENTS |= _h
     _MEDIUM_EVENTS |= _m
     _EXPIRY_EVENTS |= _e
+    _AFTER_OPT_EVENTS |= _a
 # First session whose live projections all came from the projection model now
 # running. The Today page's likely range (lib.home_view.band_sessions) is measured
 # only on sessions from here on once BAND_MIN_SESSIONS of them have closed; until
@@ -405,14 +421,15 @@ for _yr in sorted({2026, _current_ist_year(), _current_ist_year() + 1}):
 #   9 Dec 2026      CRUDEOIL futures expiry from MCX's dates, not the 19th-or-before
 #                   rule, for the HIGH / MEDIUM / EXPIRY day types (no live session's
 #                   HIGH changes before 16 Jun 2027); EXPIRY multiplier 1.00 -> 0.92
-#                   (first live: 18 Dec 2026)
+#                   (first live: 18 Dec 2026); the session after the CrudeOil options
+#                   expiry split from MEDIUM as AFTER_OPT_EXPIRY at 0.92 (17 Dec 2026)
 PROJECTION_MODEL_SINCE = "2026-12-10"
 
 _warn_if_calendar_stale()
 
 
 def get_day_type(dt: datetime) -> str:
-    """Classify a trading day into HIGH/MEDIUM/EXPIRY/LOW."""
+    """Classify a trading day: US_HOLIDAY, HIGH, AFTER_OPT_EXPIRY, MEDIUM, EXPIRY or LOW."""
     date_str = dt.strftime("%Y-%m-%d")
     # A US holiday thins the evening whatever else is scheduled (19 Jun 2026
     # was also a CrudeOil expiry); a morning-only session has no evening.
@@ -420,6 +437,8 @@ def get_day_type(dt: datetime) -> str:
         return "US_HOLIDAY"
     if date_str in _HIGH_EVENTS:
         return "HIGH"
+    if date_str in _AFTER_OPT_EVENTS:
+        return "AFTER_OPT_EXPIRY"
     if date_str in _MEDIUM_EVENTS:
         return "MEDIUM"
     if date_str in _EXPIRY_EVENTS:
@@ -1214,7 +1233,7 @@ def calc_uncertainty(time_pct, day_type, dual_call=False):
     """
     base_unc     = 0.04 + 0.16 * (1 - time_pct)        # 20%->4% across session
     intraday_unc = (1 - time_pct) * 0.06               # shape risk fades
-    _day_unc_full = {"HIGH": 0.06, "MEDIUM": 0.05, "EXPIRY": 0.05, "LOW": 0.04,
+    _day_unc_full = {"HIGH": 0.06, "MEDIUM": 0.05, "EXPIRY": 0.05, "AFTER_OPT_EXPIRY": 0.05, "LOW": 0.04,
                      "US_HOLIDAY": 0.06}.get(day_type, 0.04)
     day_unc       = _day_unc_full * (1 - time_pct)
     snapshot_unc  = 0.03 if dual_call else 0.04

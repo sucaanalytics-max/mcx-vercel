@@ -35,8 +35,9 @@ check("no linear pull: same share, any time_pct",
       close(m._multiplier_from_curve(0.2, 0.25, "LOW"), m._multiplier_from_curve(0.8, 0.25, "LOW")))
 check("HIGH prior fades with time",
       close(m._multiplier_from_curve(0.5, 0.25, "HIGH"), 4.0 * (1 + 0.11 * 0.5)))
-check("calibrated Dec 2026 on MCX's expiry dates: HIGH 1.11, MEDIUM 1.00, EXPIRY 0.92",
+check("calibrated Dec 2026 on MCX's expiry dates: HIGH 1.11, MEDIUM 1.00, EXPIRY and AFTER_OPT_EXPIRY 0.92",
       m.DAY_MULTIPLIER["HIGH"] == 1.11 and m.DAY_MULTIPLIER["MEDIUM"] == 1.00 and m.DAY_MULTIPLIER["EXPIRY"] == 0.92
+      and m.DAY_MULTIPLIER["AFTER_OPT_EXPIRY"] == 0.92
       and close(m._multiplier_from_curve(0.5, 0.25, "MEDIUM"), m._multiplier_from_curve(0.5, 0.25, "LOW"))
       and close(m._multiplier_from_curve(0.5, 0.25, "EXPIRY"), 4.0 * (1 - 0.08 * 0.5)))
 check("zero share falls back to linear", close(m._multiplier_from_curve(0.5, 0.0, "LOW"), 2.0))

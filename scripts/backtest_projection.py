@@ -222,7 +222,7 @@ def backtest(days=30, recompute=False):
     print()
     print(f"By day_type at 50% elapsed:")
     print(f"  {'Day type':<10} {'N':>3} {'Median%':>10} {'Mean%':>10}")
-    for dt in ("LOW", "MEDIUM", "HIGH", "EXPIRY", "US_HOLIDAY"):
+    for dt in ("LOW", "MEDIUM", "HIGH", "EXPIRY", "AFTER_OPT_EXPIRY", "US_HOLIDAY"):
         errs = errors_by_target_daytype.get(("50%", dt), [])
         if errs:
             print(f"  {dt:<10} {len(errs):>3} {median(errs):>9.2f}% {sum(errs)/len(errs):>9.2f}%")

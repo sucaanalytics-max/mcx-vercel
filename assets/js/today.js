@@ -286,9 +286,10 @@
                   : ` All ran on earlier versions of the projection model, which changed for the ${since} session; ${until} (none yet).`);
   }
 
-  // On a day type the range has no band of its own for (MEDIUM, HIGH, EXPIRY): how past days of
+  // On a day type the range has no band of its own for (MEDIUM, HIGH, EXPIRY, AFTER_OPT_EXPIRY): how past days of
   // that type fared against it. min: minutes after 09:00 when live, for the figure at this time.
-  const TYPE_NAME = { HIGH: 'high-event (major macro)', MEDIUM: 'medium-event', EXPIRY: 'CrudeOil expiry' };
+  const TYPE_NAME = { HIGH: 'high-event (major macro)', MEDIUM: 'medium-event', EXPIRY: 'CrudeOil expiry',
+                      AFTER_OPT_EXPIRY: 'post-CrudeOil-options-expiry' };
   function dayTypeNote(acc, min) {
     const t = acc && acc.today_type;
     if (!t || !TYPE_NAME[t.day_type]) return null;
@@ -856,7 +857,7 @@
       + `<p class="note">₹ crore, from the most active contracts, which cover ${covF.toFixed(0)}% of futures notional and ${covO.toFixed(0)}% of option premium. `
       + `So far: futures notional ${cr(r.fut_notl_cr, 0)} Cr; option premium ${cr(r.opt_prem_cr, 0)} Cr on ${cr(r.opt_notl_cr, 0)} Cr notional; `
       + `${num(r.active_futures)} futures and ${num(r.active_options)} option contracts traded.`
-      + (r.day_type ? ` The projection treats today as a ${r.day_type === 'US_HOLIDAY' ? 'US market holiday' : esc(String(r.day_type).toLowerCase()) + ' day'}${r.day_description ? ` (${esc(r.day_description.split('.')[0].replace(/\s*\(n=\d+\)/, ''))})` : ''}.` : '') + '</p>';
+      + (r.day_type ? ` The projection treats today as a ${r.day_type === 'US_HOLIDAY' ? 'US market holiday' : r.day_type === 'AFTER_OPT_EXPIRY' ? 'post-CrudeOil-options-expiry day' : esc(String(r.day_type).toLowerCase()) + ' day'}${r.day_description ? ` (${esc(r.day_description.split('.')[0].replace(/\s*\(n=\d+\)/, ''))})` : ''}.` : '') + '</p>';
   }
 
   function renderContracts(d) {

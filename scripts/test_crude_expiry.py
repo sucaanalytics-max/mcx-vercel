@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 CRUDEOIL futures expiry (Dec 2026): the day types around it (EXPIRY on the
-date, MEDIUM the session before, HIGH two before) come from MCX's own dates in
+date, AFTER_OPT_EXPIRY the session before, HIGH two before) come from MCX's own dates in
 lib.calendar.CRUDE_FUTURES_EXPIRIES, not "the 19th or the trading day before",
 which missed 24 of 70 months. A month not listed falls back to the rule and is
 reported on stderr once it is within CRUDE_EXPIRY_WARN_DAYS.
@@ -58,12 +58,17 @@ n_wrong = sum(m._crude_expiry_rule(y, mo).strftime("%Y-%m-%d") != d
 check("the rule misses 24 of the 70 months", n_wrong == 24, n_wrong)
 
 print("\n[3] day types follow MCX's date")
-for d, want in [("2026-01-14", "HIGH"), ("2026-01-15", "MEDIUM"), ("2026-01-16", "EXPIRY"),
-                ("2026-07-15", "LOW"), ("2026-07-16", "HIGH"), ("2026-07-17", "MEDIUM"), ("2026-07-20", "EXPIRY"),
-                ("2026-09-17", "HIGH"), ("2026-09-18", "MEDIUM"), ("2026-09-21", "EXPIRY"),
-                ("2026-12-16", "HIGH"), ("2026-12-17", "MEDIUM"), ("2026-12-18", "EXPIRY"),
-                ("2027-06-17", "HIGH"), ("2027-06-18", "US_HOLIDAY"), ("2027-06-21", "EXPIRY")]:
+A = "AFTER_OPT_EXPIRY"
+for d, want in [("2026-01-14", "HIGH"), ("2026-01-15", A), ("2026-01-16", "EXPIRY"),
+                ("2026-07-15", "LOW"), ("2026-07-16", "HIGH"), ("2026-07-17", A), ("2026-07-20", "EXPIRY"),
+                ("2026-09-17", "HIGH"), ("2026-09-18", A), ("2026-09-21", "EXPIRY"),
+                ("2026-12-16", "HIGH"), ("2026-12-17", A), ("2026-12-18", "EXPIRY"),
+                ("2027-06-17", "HIGH"), ("2027-06-18", "US_HOLIDAY"), ("2027-06-21", "EXPIRY"),
+                # precedence: an FOMC day stays HIGH; NatGas / CPI / NFP stay MEDIUM
+                ("2026-03-18", "HIGH"), ("2026-06-17", "HIGH"), ("2026-12-14", "MEDIUM"), ("2026-12-24", "MEDIUM")]:
     check(f"{d} is {want}", m.get_day_type(dt(d)) == want, m.get_day_type(dt(d)))
+check("the session after the options expiry is its own type, at 0.92 like EXPIRY",
+      m.DAY_MULTIPLIER[A] == 0.92 and A in m.DAY_DESCRIPTION and m.calc_uncertainty(0.5, A) == m.calc_uncertainty(0.5, "MEDIUM"))
 check("HIGH is two MCX sessions before the futures expiry = PR #113's options expiry (16 Dec 2026)",
       m._get_trading_day_before(m._get_mcx_crude_expiry(2026, 12), 2).strftime("%Y-%m-%d") == "2026-12-16")
 
