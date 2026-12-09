@@ -1,5 +1,5 @@
 /* MCX Revenue Monitor: the Revenue pages — Trends, Seasonality and Commodities.
-   Data: /api/exchange_dashboard (daily revenue by segment and its period summaries),
+   Data: /api/exchange_dashboard?fields=page (daily revenue by segment and its period summaries),
    /api/commodity_dashboard (revenue by commodity), /api/commodities?view=signals and
    ?view=icomdex. Charts are SVG coloured by CSS variables (v2.css). */
 (function () {
@@ -224,7 +224,7 @@
     return `<span class="pill${m[0] ? ' pill--' + m[0] : ''}">${m[1] ? `<span aria-hidden="true">${m[1]}</span>` : ''}${m[2]}</span>`;
   }
 
-  MCX.revenueModel = { trendsLede, rollingSplit, seasonLede, monthModel, lastSessions, cmdLede, signalPill, cname, lastYear };
+  MCX.revenueModel = { expandDaily, cmdTrendRows, trendsLede, rollingSplit, seasonLede, monthModel, lastSessions, cmdLede, signalPill, cname, lastYear };
   if (window.MCX_TEST) return;
 
   // ════════════════════════════════════════════════════════════════════════
@@ -297,12 +297,21 @@
     return V.text(f.pl, h - 8, 'c-tick', fmt.dayMonth(dates[0])) + V.text(f.w - f.pr, h - 8, 'c-tick', fmt.dayMonth(dates[dates.length - 1]), 'end');
   }
 
+  // ?fields=page (api/exchange_dashboard page_fields) sends the daily series by column;
+  // back to the full payload's rows: {date, fut, opt, total[, special]}
+  function expandDaily(c) {
+    if (!c || !c.date) return [];
+    const sp = c.special || {};
+    return c.date.map((date, i) => Object.assign({ date, fut: c.fut[i], opt: c.opt[i], total: c.total[i] },
+      date in sp ? { special: sp[date] } : {}));
+  }
+
   let EX = null, exLoading = null;
   function loadEx() {
     if (EX) return Promise.resolve(EX);
-    if (!exLoading) exLoading = fetchRanged('/api/exchange_dashboard').then(d => {
+    if (!exLoading) exLoading = fetchRanged('/api/exchange_dashboard?fields=page').then(d => {
       if (!d.success) throw new Error(d.error || 'No data');
-      EX = d; return d;
+      EX = Object.assign({}, d, { daily_trend: d.daily_trend || expandDaily(d.daily_cols) }); return EX;
     }).finally(() => { exLoading = null; });
     return exLoading;
   }
@@ -591,13 +600,16 @@
   const SECTORS = [['bullion_pct', 'BULLION', 'Bullion'], ['energy_pct', 'ENERGY', 'Energy'], ['base_metals_pct', 'BASE', 'Base metals']];
   const INDICES = [['MCXBULLDEX', 'BULLION', 'Bullion'], ['MCXENRGDEX', 'ENERGY', 'Energy'], ['MCXMETLDEX', 'BASE', 'Base metal'], ['MCXCOMPDEX', 'COMPOSITE', 'Composite']];
   const CM = { dash: null, sig: null, mom: null, ico: null, table: MCX.storage.get('mcx.cmd.table', 'quarter') };
-  const dashUrl = () => '/api/commodity_dashboard?range=' + encodeURIComponent(rangeState.cmdTrend || '60D');
+  // One read per visit: the longest chip's sessions (2Y); the chips slice it here, as the
+  // server's ?range= did (the last N sessions of the same series). Tables don't depend on range.
+  const dashUrl = () => '/api/commodity_dashboard?range=2Y';
+  function cmdTrendRows(rows, key) { return (rows || []).slice(-(RANGE_TRADING_DAYS[key] || RANGE_TRADING_DAYS['60D'])); }
   const sigUrl = key => '/api/commodities?view=signals&range=' + encodeURIComponent(rangeState[key] || '60D');
   const icoUrl = () => '/api/commodities?view=icomdex&range=' + encodeURIComponent(rangeState.icomdex || '60D');
   const sw = k => `<i class="sw k-${k}"></i>`;
 
   function cmdSvg(w, data) {
-    const trend = data.daily_trend || [];
+    const trend = cmdTrendRows(data.daily_trend, rangeState.cmdTrend || '60D');
     const keys = STACK.filter(k => (data.commodities || []).includes(k));
     if (trend.length < 2) return { svg: '' };
     const compact = w < 520;
@@ -808,7 +820,7 @@
     MCX.storage.set('mcx.trends.period', TR.period);
     renderPeriod();
   });
-  makeRangeToggle({ key: 'cmdTrend', containerId: 'cmRange', ranges: ['30D', '60D', 'Q', '1Y', '2Y'], defaultRange: '60D', labelIds: ['cmRangeLabel'], onChange: loadDash });
+  makeRangeToggle({ key: 'cmdTrend', containerId: 'cmRange', ranges: ['30D', '60D', 'Q', '1Y', '2Y'], defaultRange: '60D', labelIds: ['cmRangeLabel'], onChange: () => (CM.dash ? renderCmdChart() : loadDash()) });
   makeRangeToggle({ key: 'cmdQtr', containerId: 'cmQtrRange', ranges: ['4Q', '8Q'], defaultRange: '8Q', labelIds: [], onChange: () => CM.dash && renderPeriodByCommodity() });
   makeRangeToggle({ key: 'cmdMonth', containerId: 'cmMonthRange', ranges: ['3M', '6M', '12M', '24M'], defaultRange: '6M', labelIds: [], onChange: () => CM.dash && renderPeriodByCommodity() });
   makeRangeToggle({ key: 'sectorRot', containerId: 'cmRotRange', ranges: ['30D', '60D', 'Q', '1Y', '2Y'], defaultRange: '60D', labelIds: ['cmRotRangeLabel'], onChange: loadSig });
