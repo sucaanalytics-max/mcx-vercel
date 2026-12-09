@@ -42,8 +42,11 @@ lib/            Shared code, imported by api/ and scripts/
                   holidays (rule-based; the US_HOLIDAY day type), session_weight
                   (a remaining day's share of a full day, for the quarter),
                   is_ordinary_session (the days the live curve, prior and the
-                  quarter's run-rate learn from),
-                  calendar_status, now_ist, FY / quarter labels
+                  quarter's run-rate learn from), CRUDE_OPTIONS_EXPIRIES
+                  (from MCX's Bhavcopy), calendar_status, now_ist, FY / quarter labels
+  month_profile.py  volume within the month (each session / its month's median or
+                  mean; by calendar range and sessions to the crude options expiry):
+                  Seasonality's "Within the month"; study in research/month_profile.py
   curl_session.py curl_cffi session with Chrome impersonation (local only)
   api_handler.py  JSONHandler: JSON + CORS + OPTIONS + no-cache-on-error
   share_price.py  yfinance → mcx_share_price rows for both price writers;
@@ -98,11 +101,12 @@ interpreter that can import curl_cffi + pandas).
 |---|---|---|
 | 08:55–close, every 15 min | `com.mcx.relay` → `mcx_relay.py --loop` | `mcx_snapshots`, `relay_heartbeat`; at the close `mcx_daily_revenue` (EOD), `mcx_margin_daily`, `mcx_oi_participants` |
 | 05:30–06:55 | `com.mcx.commodity-eod` → `bhav_refresh.py --commodity-recent 4` | `mcx_commodity_daily` (only complete reports) |
-| 07:00 | `com.mcx.daily-verify` → `daily_verify.py --days 3` | reconciles revenue vs MCX's report (>1% → replace; older relay rows re-checked each morning up to 30 days back until a check settles them, settled dates in `.claude/state/reconcile-state.json`), commodity breakdown, iCOMDEX, commodity prices, margins (MCXCCL), OI participants, futures OI from MCX's Bhavcopy (`backfill_commodity_oi.py --nightly`), per-contract futures EOD CSVs from the same Bhavcopy (`backfill_contract_eod.py --recent 10`; files in `$MCX_CONTRACT_EOD_DIR`, not Supabase), the reported-quarter coverage check (`lib/quarter_check.py`, report only: each quarter's stored F&O revenue must be 80–97% of reported), then valuation → models → momentum → commodity_signals; last, its outcome to `relay_heartbeat` (relay_id `daily_verify`: ok / issues / failed) |
+| 07:00 | `com.mcx.daily-verify` → `daily_verify.py --days 3` | reconciles revenue vs MCX's report (>1% → replace; older relay rows re-checked each morning up to 30 days back until a check settles them, settled dates in `.claude/state/reconcile-state.json`), commodity breakdown, iCOMDEX, margins (MCXCCL), OI participants, futures OI from MCX's Bhavcopy (`backfill_commodity_oi.py --nightly`), per-contract futures EOD CSVs from the same Bhavcopy (`backfill_contract_eod.py --recent 10`; files in `$MCX_CONTRACT_EOD_DIR`, not Supabase), the reported-quarter coverage check (`lib/quarter_check.py`, report only: each quarter's stored F&O revenue must be 80–97% of reported), then valuation → models → momentum → commodity_signals; last, its outcome to `relay_heartbeat` (relay_id `daily_verify`: ok / issues / failed) |
 | 07:30 | `com.mcx.backtest` → `backtest_projection.py --days 30` | nothing in Supabase; a CSV of projection errors (`logs/backtest_<date>.csv` in the checkout) |
+| Mon–Fri hourly 08:20–22:20 | `com.mcx.dhan-token` → `dhan_token_pull.py` | nothing in Supabase; copies the Dhan token from `dhan_token_handoff` (written by OctoTusk on JVB's Mac, the only minter; RLS, secret key only) into `.env.local`, for `lib/dhan_client.py` and tlab |
 | 15:10 Mon–Fri | `com.mcx.options-paper` → `options_paper.py run` (JVB's MacBook, main folder; not the relay Mac) | `mcx_options_paper`, `mcx_options_feed` |
-| 19:30 / 19:45 / 19:50 | Vercel crons: valuation, models, commodity_signals | `mcx_valuation`, `mcx_model_signals`, `mcx_commodity_signals` |
-| 08:00 Tue–Sat | Vercel cron: momentum | `mcx_momentum_signals` |
+| 19:30 / 19:45 Mon–Fri | Vercel crons: valuation (refreshes `mcx_share_price` with the day's NSE close first), models | `mcx_share_price`, `mcx_valuation`, `mcx_model_signals` |
+| 08:00 / 08:10 Tue–Sat (Hobby: any time in that hour) | Vercel crons: momentum, commodity_signals. Fallbacks for the 07:00 recompute: each stands down after one read per table when its table already reaches the latest date its inputs allow (`lib/cron_guard.py`; `&force=1` recomputes) | `mcx_momentum_signals`, `mcx_commodity_signals` (only when 07:00 did not) |
 | 09:00 Mon–Sat | `com.mcx.freshness-alert` → `freshness_alert.py` (read-only scan) | nothing; a macOS notification when any domain is not OK |
 | 09:00 (optional) | `com.mcx.freshness` → headless `/freshness-check` (also repairs data) | `.claude/state/freshness-status.json` |
 | every 30 min Mon–Fri 09:30–00:15; daily 09:15 (`&full=1`) | GitHub Actions `health-monitor` → `scripts/health_monitor.py` → `/api/refresh?health=1` | one GitHub issue labelled `health-alert`, opened on failure (HTTP after one retry, relay, calendar, freshness), closed when every failed check passes again |
@@ -125,8 +129,8 @@ recompute. Never grant anon writes again; delete that Vercel project's crons
 when found (details: `tasks/todo.md`, "20:27 UTC writer").
 
 Other tables: `mcx_share_price` (price_refresh / valuation cron),
-`mcx_icomdex_daily`, `mcx_commodity_prices` (written by daily_verify's
-commodity price step; no endpoint reads it any more), `mcx_options_paper`,
+`mcx_icomdex_daily`, `mcx_commodity_prices` (WTI / natural gas / USD-INR; nothing
+writes or reads it since Dec 2026, the table and its rows are left in place), `mcx_options_paper`,
 `mcx_options_feed` (options_paper), `mcx_daily_revenue_revisions` (a trigger keeps
 the old row on every real change or delete of `mcx_daily_revenue`; the view
 `mcx_daily_revenue_first_print` gives each day's first value: use it, not the
@@ -139,11 +143,23 @@ when that was run). Quarterly actuals are **code**, not a table:
 - **Fee schedule and valuation constants** only in `lib/mcx_config.py`; so are
   the range chips (`RANGE_DAYS`, `BOUNDED_RANGE_DAYS` for endpoints without
   Max, `DEFAULT_RANGE`; keep them in step with `RANGE_TRADING_DAYS` in
-  `assets/js/core.js`), `FINAL_ROW_SOURCES` and `safe_float`.
+  `assets/js/core.js`), `FINAL_ROW_SOURCES` and `safe_float`. `PAT_MARGIN` and
+  `NON_FO_REV_ANNUAL_CR` come from the last four reported quarters: refresh them
+  with every new quarter (`scripts/test_valuation_constants.py` fails until you
+  do). The Scenarios page's starting inputs are `SCENARIO_DEFAULTS`, served by
+  `/api/valuation`; `assets/js/value.js` keeps none of its own.
+- **Projection changes**: a change that alters `proj_total_rev` moves
+  `PROJECTION_MODEL_SINCE` (`lib/mcx_config.py`) to the first full session
+  after it goes live on the relay. The Today page's likely range uses only
+  sessions from that date once 40 have closed, else the last 90 of any
+  model (`band_sessions` in `lib/home_view.py`; study: `research/today_band_by_model.py`).
 - **Calendar** only in `lib/calendar.py`. When MCX publishes a year's holiday
   circular (mid-December), add its full-day, morning-closed and evening-closed
   dates **and** the year to `MCX_CALENDAR_YEARS`; the freshness `calendar`
   domain, `daily_verify` and `/api/refresh?health=1` go red until you do.
+  Extend `CRUDE_OPTIONS_EXPIRIES` at the same time from MCX's Bhavcopy (CRUDEOIL
+  OPTFUT `ExpiryDate`): the crude futures expiry is not "the 19th or the day
+  before" in about a third of months, so never derive it from that rule.
   `options_paper.py` keeps its own NSE calendar (the stock trades on NSE).
 - **Supabase** only through `lib/supabase.py`. PostgREST returns at most 1,000
   rows per request whatever `limit=` says: page with `supabase_read_all` (it
@@ -157,7 +173,9 @@ when that was run). Quarterly actuals are **code**, not a table:
   `CACHE_INTRADAY` / `CACHE_DAILY` by how often the data changes (`s-maxage`
   is the CDN's, `max-age` the browser's). Errors are never cached. A page that reads a
   fraction of a big payload asks for `?fields=page` (OI participants,
-  analytics); the full payload stays the default.
+  analytics, `exchange_dashboard` for Trends and Seasonality); the full payload
+  stays the default. Commodities reads `commodity_dashboard?range=2Y` once and
+  its chips slice it in the browser.
 - **Frontend fetches**: `fetchRanged` caches per URL; the 2-minute refresh
   drops only `exchange_dashboard` views (and anything over 30 min old).
   `view=home` loads on Today (off Today only before the open, for the header);
@@ -186,4 +204,6 @@ when that was run). Quarterly actuals are **code**, not a table:
 
 Dhan (options paper trading only; futures OI comes from MCX's Bhavcopy,
 `lib/mcx_bhavcopy.py`, no login): `~/.dhan/credentials.json`, else
-`DHAN_CLIENT_ID` / `DHAN_ACCESS_TOKEN` in `.env`.
+`DHAN_CLIENT_ID` / `DHAN_ACCESS_TOKEN` in `.env`. On the relay Mac `DHAN_ACCESS_TOKEN` in `.env.local`
+is written by `com.mcx.dhan-token`; never mint there (a second minter revokes
+JVB's token).

@@ -59,6 +59,7 @@ def run(now, rows):
         hi = params.split("trading_date=lte.")[1].split("&")[0]
         return sorted((r for r in rows if lo <= r["trading_date"] <= hi), key=lambda r: r["trading_date"])
     q.supabase_read = fake_read
+    q.supabase_read_all = lambda *a, **k: []          # no history: offline, F&O basis only
     return q.generate_quarterly(now=now)
 
 
@@ -82,7 +83,9 @@ BASE = upto("2026-09-28")
 # ── The reported case and the times of day around the end-of-day row ─────────
 check("29 Sep 09:10 live: today counted as remaining", run(datetime(2026, 9, 29, 9, 10), BASE),
       trading_days_elapsed=64, trading_days_remaining=2, trading_days_total=66, today_status="live",
-      today_in_remaining=True, revenue_projected_cr=747.80, pat_projected_cr=456.7)
+      today_in_remaining=True, revenue_projected_cr=747.80, pat_projected_cr=443.0)
+# PAT 456.7 -> 443.0 and 456.3 -> 442.7 (Dec 2026): PAT is now a least-squares fit on
+# operating profit, c + m x (revenue - expenses), not one median tax-and-depreciation rate.
 # 747.23 (was 746.33): the run-rate is a full-day rate, so the 14 Sep part-day
 # session (morning closed) is no longer in the last-10 average. Dec 2026: nor
 # are the quarter's US market holidays (3 Jul 5.15, 7 Sep 7.87 Cr), so the
@@ -90,7 +93,7 @@ check("29 Sep 09:10 live: today counted as remaining", run(datetime(2026, 9, 29,
 # +0.06 / +0.10 Cr: 747.74 -> 747.80, 747.23 -> 747.33; the 10-day average,
 # 14.52 / 14.60, has neither in it).
 check("28 Sep 14:14 live (rows to 25 Sep)", run(datetime(2026, 9, 28, 14, 14), upto("2026-09-25")),
-      trading_days_elapsed=63, trading_days_remaining=3, revenue_projected_cr=747.33, pat_projected_cr=456.3)
+      trading_days_elapsed=63, trading_days_remaining=3, revenue_projected_cr=747.33, pat_projected_cr=442.7)
 check("before the open", run(datetime(2026, 9, 29, 8, 0), BASE),
       trading_days_elapsed=64, trading_days_remaining=2, today_status="pre_open")
 check("closed, end-of-day row not written yet", run(datetime(2026, 9, 29, 23, 35), BASE),

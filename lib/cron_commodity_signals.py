@@ -4,7 +4,10 @@
 Reads mcx_commodity_daily, aggregates by (date, commodity), computes rolling
 60-day z-scores on turnover, OI, and volume (full sessions only), then upserts to mcx_commodity_signals.
 
-Schedule: 19:50 IST (after cron_models at 19:45).
+daily_verify runs it at 07:00 IST, after mcx_commodity_daily is written (05:30-07:00).
+Vercel Cron 02:40 UTC Tue-Sat (08:10 IST) is the fallback: it stands down when the
+table already reaches the latest traded date (lib/cron_guard.py). Until Dec 2026 it ran
+at 19:50 IST, twelve hours after its inputs last changed, and recomputed every evening.
 """
 from http.server import BaseHTTPRequestHandler
 import json, math
@@ -16,6 +19,7 @@ from lib.mcx_config import (
 )
 
 from lib.supabase import fetch_all, upsert_batches  # one REST client (Phase 3)
+from lib.cron_guard import check_or_none  # stand down when 07:00 already ran
 
 import os
 
@@ -193,7 +197,10 @@ def compute_commodity_signals(mode="recent"):
                   if z is not None]
             composite = round(sum(zs) / len(zs), 3) if zs else None
 
-            # Discrete signal
+            # Discrete signal. The names are historical and stay as stored: this
+            # is an activity level (z against the commodity's own history), not a
+            # price call. The page shows them as "Much busier" … "Much quieter"
+            # (signalPill in assets/js/revenue.js).
             signal = "NO_DATA"
             if composite is not None:
                 if composite > 1.5:
@@ -298,6 +305,13 @@ class handler(BaseHTTPRequestHandler):
             mode = "recent"
 
         try:
+            # A fallback for the 07:00 daily_verify recompute: stand down when
+            # the table is already current (lib/cron_guard.py; ?force=1 overrides).
+            skip = check_or_none("commodity_signals", mode, qs)
+            if skip:
+                skip["as_of"] = now_ist().strftime("%Y-%m-%d %H:%M IST")
+                self.send_json(skip)
+                return
             result = compute_commodity_signals(mode=mode)
             result["as_of"] = now_ist().strftime("%Y-%m-%d %H:%M IST")
             self.send_json(result, 200 if result.get("success") else 500)

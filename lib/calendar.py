@@ -245,6 +245,29 @@ MCX_CALENDAR_YEARS = {2024, 2025, 2026}
 # DUE (MCX normally publishes in mid-December).
 CALENDAR_LEAD_DAYS = 21
 
+# CRUDEOIL options expiry dates, from MCX's own Bhavcopy (ExpiryDate of the
+# CRUDEOIL OPTFUT contracts; research/month_profile.py fetched them on 9 Dec 2026).
+# Each is 2 MCX business days before the CRUDEOIL futures expiry. That futures
+# date is NOT reliably "the 19th or the trading day before": it differed from the
+# rule in 24 of 70 months, 2022-2028 (e.g. 21 Mar 2022, 16 Jun 2023). Options
+# premium, and so revenue, peaks in the three sessions before this date and is
+# lowest in the two after it (the Seasonality page's "Within the month" panel).
+# MCX lists about three months ahead: extend this from the Bhavcopy (or MCX's
+# contract launch calendar) when adding a year's holidays.
+CRUDE_OPTIONS_EXPIRIES = (
+    "2022-01-17", "2022-02-16", "2022-03-17", "2022-04-14", "2022-05-17", "2022-06-15",
+    "2022-07-15", "2022-08-17", "2022-09-15", "2022-10-17", "2022-11-16", "2022-12-15",
+    "2023-01-17", "2023-02-15", "2023-03-16", "2023-04-17", "2023-05-17", "2023-06-14",
+    "2023-07-17", "2023-08-17", "2023-09-15", "2023-10-17", "2023-11-15", "2023-12-14",
+    "2024-01-17", "2024-02-14", "2024-03-15", "2024-04-17", "2024-05-16", "2024-06-14",
+    "2024-07-17", "2024-08-14", "2024-09-17", "2024-10-17", "2024-11-15", "2024-12-16",
+    "2025-01-15", "2025-02-17", "2025-03-17", "2025-04-16", "2025-05-15", "2025-06-16",
+    "2025-07-17", "2025-08-14", "2025-09-17", "2025-10-16", "2025-11-17", "2025-12-16",
+    "2026-01-14", "2026-02-17", "2026-03-17", "2026-04-16", "2026-05-14", "2026-06-16",
+    "2026-07-16", "2026-08-17", "2026-09-17", "2026-10-15", "2026-11-17", "2026-12-16",
+    "2027-01-15", "2027-02-17",
+)
+
 
 def calendar_status(today=None) -> dict:
     """Is the MCX holiday calendar loaded for the year we are trading in?
@@ -283,6 +306,42 @@ def calendar_status(today=None) -> dict:
 MCX_HOLIDAYS_2026 = MCX_HOLIDAYS
 MCX_MORNING_CLOSE_2026 = MCX_MORNING_CLOSE
 MCX_EVENING_CLOSE_2026 = MCX_EVENING_CLOSE
+
+# ─── CRUDEOIL FUTURES EXPIRY ─────────────────────────────────────────────────
+# CRUDEOIL futures expiry dates, from MCX's own Bhavcopy (ExpiryDate of the
+# CRUDEOIL FUTCOM contracts, lib.mcx_bhavcopy.fetch_day; read 9 Dec 2026 for
+# research/month_profile.py, checked against the live report for 14 Jan, 16 Jul
+# and 8 Dec 2026). The old rule, "the 19th or the trading day before", missed
+# 24 of these 70 months (21 Mar 2022, 16 Jun 2023, 16 Jan 2026, 20 Jul 2026...).
+# lib.mcx_config's day types (EXPIRY on this date, MEDIUM the session before,
+# HIGH two before) use it; a month not listed falls back to the rule with a
+# warning. MCX lists monthly contracts about six months ahead plus a few
+# quarterly ones further out, so Jul, Aug, Oct and Nov 2027 are not out yet:
+# extend this from the Bhavcopy when adding a year's holidays.
+CRUDE_FUTURES_EXPIRIES = (
+    "2021-12-17",
+    "2022-01-19", "2022-02-18", "2022-03-21", "2022-04-19", "2022-05-19", "2022-06-17",
+    "2022-07-19", "2022-08-19", "2022-09-19", "2022-10-19", "2022-11-18", "2022-12-19",
+    "2023-01-19", "2023-02-17", "2023-03-20", "2023-04-19", "2023-05-19", "2023-06-16",
+    "2023-07-19", "2023-08-21", "2023-09-19", "2023-10-19", "2023-11-17", "2023-12-18",
+    "2024-01-19", "2024-02-16", "2024-03-19", "2024-04-19", "2024-05-20", "2024-06-18",
+    "2024-07-19", "2024-08-19", "2024-09-19", "2024-10-21", "2024-11-19", "2024-12-18",
+    "2025-01-17", "2025-02-19", "2025-03-19", "2025-04-21", "2025-05-19", "2025-06-18",
+    "2025-07-21", "2025-08-19", "2025-09-19", "2025-10-20", "2025-11-19", "2025-12-18",
+    "2026-01-16", "2026-02-19", "2026-03-19", "2026-04-20", "2026-05-18", "2026-06-18",
+    "2026-07-20", "2026-08-19", "2026-09-21", "2026-10-19", "2026-11-19", "2026-12-18",
+    "2027-01-19", "2027-02-19", "2027-03-19", "2027-04-19", "2027-05-19", "2027-06-21",
+    "2027-09-20", "2027-12-17",
+    "2028-03-20",
+)
+_CRUDE_FUTURES_BY_MONTH = {(int(d[:4]), int(d[5:7])): d for d in CRUDE_FUTURES_EXPIRIES}
+
+
+def crude_futures_expiry(year: int, month: int):
+    """MCX's CRUDEOIL futures expiry for the contract month (year, month) as
+    "YYYY-MM-DD", or None when CRUDE_FUTURES_EXPIRIES does not list it."""
+    return _CRUDE_FUTURES_BY_MONTH.get((year, month))
+
 
 # ─── SESSION SHAPE (part-day sessions) ───────────────────────────────────────
 # On a morning-closed holiday MCX trades only the evening session, 17:00 to the

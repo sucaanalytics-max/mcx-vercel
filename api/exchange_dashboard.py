@@ -17,6 +17,7 @@ from lib.mcx_config import (
 
 # ─── Date helpers ───────────────────────────────────────────────────────────
 # FY / quarter labels come from lib.calendar (one copy for every dashboard).
+from lib.month_profile import page_profile as month_profile  # noqa: E402
 from lib.calendar import (  # noqa: E402
     fy_label as _fy_label, quarter_label, prev_quarter as _prev_quarter,
     yoy_quarter as _yoy_quarter,
@@ -87,7 +88,7 @@ def generate_exchange_dashboard(today=None):
     # Fetch ALL daily revenue rows using paginated reader (no 1000-row limit)
     rows = supabase_read_all(
         "mcx_daily_revenue",
-        "?select=trading_date,fut_rev_cr,opt_rev_cr,total_rev_cr"
+        "?select=trading_date,fut_rev_cr,opt_rev_cr,total_rev_cr,fut_notl_cr,opt_prem_cr"
         "&order=trading_date.asc",
         max_rows=5000,
         newest_first=True,   # a cap drops the oldest days, never the latest
@@ -403,7 +404,48 @@ def generate_exchange_dashboard(today=None):
         "day_of_week": day_of_week,
         "quarter_dow": quarter_dow,
         "daily_trend": daily_trend,
+        # Seasonality's "Within the month": revenue by calendar-day range and by
+        # sessions to the crude oil options expiry (lib/month_profile.py)
+        "month_profile": month_profile(rows, today),
     }
+
+
+# ─── ?fields=page: what Revenue › Trends and Seasonality read ──────────────
+# Both pages share one fetch (revenue.js loadEx), so one projection serves both.
+# Per section, the keys the page reads (revenue.js periodRows, trendsLede,
+# renderTrends, seasonLede, renderSeason, renderMonth); the rest are dropped.
+_BASE = ("trading_days", "avg_fut", "avg_opt", "avg_total")
+PAGE_KEYS = {
+    "fy_summary": ("fy", *_BASE, "yoy_total"),
+    "quarterly": ("quarter", *_BASE, "qoq_total", "yoy_total", "yoy_fut", "yoy_opt"),
+    "monthly": ("label", "year", "month", "is_average", *_BASE, "mom_total", "mo6m_total"),
+    "weekly": ("label", *_BASE, "wow_total", "wo10w_total"),
+    "trailing": ("label", *_BASE, "chg_total"),
+    "day_of_week": ("day", "latest_total", "latest_date", "avg3_total", "var3_total",
+                    "avg10_total", "avg10_opt", "var10_total"),
+    "quarter_dow": ("day", "cur_q", "cur_fut", "cur_opt", "cur_total", "prev_q", "prev_total",
+                    "yoy_q", "yoy_total", "qoq_total", "yoy_total_pct"),
+}
+
+
+def page_fields(payload):
+    """The part of the payload Trends and Seasonality read: about half the full
+    payload's bytes. Served at ?fields=page; the full payload stays the default.
+    Every value is the full payload's, untouched. The one change of shape:
+    daily_trend (two thirds of the bytes, every session since 2022) goes out by
+    column as daily_cols {date, fut, opt, total: [...], special: {date: label}},
+    which revenue.js expandDaily turns back into the same rows."""
+    if not payload.get("success"):
+        return payload
+    out = {k: payload.get(k) for k in ("success", "current_fy", "current_quarter", "month_profile")}
+    out["latest_day"] = {"date": (payload.get("latest_day") or {}).get("date")}
+    out["avg_45d"] = {"avg_total": (payload.get("avg_45d") or {}).get("avg_total")}
+    for sec, keys in PAGE_KEYS.items():
+        out[sec] = [{k: r[k] for k in keys if k in r} for r in payload.get(sec) or []]
+    dt = payload.get("daily_trend") or []
+    out["daily_cols"] = {**{k: [r[k] for r in dt] for k in ("date", "fut", "opt", "total")},
+                         "special": {r["date"]: r["special"] for r in dt if "special" in r}}
+    return out
 
 
 # ─── Vercel handler ────────────────────────────────────────────────────────
@@ -427,6 +469,8 @@ class handler(JSONHandler):
                 cache = "public, max-age=60, s-maxage=600, stale-while-revalidate=1800"
             else:
                 result = generate_exchange_dashboard()
+                if qs.get("fields", [None])[0] == "page":
+                    result = page_fields(result)
 
             self.send_json(result, cache=cache)
         except Exception as e:

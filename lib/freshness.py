@@ -45,8 +45,6 @@ DOMAINS = [
      "gaps": {"days": GAP_DAYS}},
     {"domain": "icomdex", "table": "mcx_icomdex_daily", "date_col": "trading_date", "grace_days": 2,
      "gaps": {"days": GAP_DAYS}},
-    {"domain": "commodity_prices", "table": "mcx_commodity_prices", "date_col": "price_date", "grace_days": 2,
-     "monitor": False},
     {"domain": "margins", "table": "mcx_margin_daily", "date_col": "snapshot_date", "grace_days": 2,
      "gaps": {"days": GAP_DAYS, "min_rows": 100}},
     {"domain": "oi", "table": "mcx_oi_participants", "date_col": "report_date", "grace_days": 1,

@@ -184,7 +184,8 @@ def compute_signals(mode="recent"):
             else:
                 ecm_signal = "STRONG_EXTEND_DOWN"
 
-        # Half-life estimate
+        # "Half-life": not an estimate but a fixed formula of |z|, kept in the
+        # table for history. /api/models no longer serves it (P2-14: no "half-life" on the page).
         half_life = round(60.0 / (1.0 + abs(ecm_z)), 1) if ecm_z is not None else None
 
         # MF composite (Rev + Turnover only — Vol/InvVol kept for display)

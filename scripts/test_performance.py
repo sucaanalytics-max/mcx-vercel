@@ -200,9 +200,9 @@ def test_cache_headers():
     import api.commodity_dashboard as cd, api.exchange_dashboard as ex, api.refresh as rf
     import lib.hourly_analysis as ha, lib.home_view as hv, lib.intraday_curves as ic
     from lib.api_handler import CACHE_DAILY, CACHE_INTRADAY, CACHE_SNAPSHOT
-    ok = lambda **kw: {"success": True}
+    ok = lambda *a, **kw: {"success": True}
 
-    def boom(**kw):
+    def boom(*a, **kw):
         raise RuntimeError("supabase down")
 
     # (module, path, [(module_or_obj, attr)] to stub, expected Cache-Control)
@@ -221,6 +221,8 @@ def test_cache_headers():
         (cd, "/api/commodity_dashboard?view=oi_participants&fields=page",
          [(cd, "generate_oi_participants_dashboard")], CACHE_DAILY),
         (ex, "/api/exchange_dashboard", [(ex, "generate_exchange_dashboard")], CACHE_INTRADAY),
+        (ex, "/api/exchange_dashboard?fields=page", [(ex, "generate_exchange_dashboard")], CACHE_INTRADAY),
+        (mo, "/api/models?view=bands&range=1Y", [(mo, "generate_bands_response")], CACHE_DAILY),
         (ex, "/api/exchange_dashboard?view=intraday_curve&days=30", [(ic, "generate_intraday_curves")], CACHE_INTRADAY),
         (ex, "/api/exchange_dashboard?view=home", [(hv, "generate_home")], None),   # its own, longer
     ]
@@ -234,7 +236,7 @@ def test_cache_headers():
             check(f"{path}: 200 cacheable at the CDN", st == 200 and "s-maxage=" in cc
                   and (want is None or cc == want), cc)
             for o, a in stubs:
-                setattr(o, a, lambda **kw: {"success": False, "error": "no data"})
+                setattr(o, a, lambda *a, **kw: {"success": False, "error": "no data"})
             st, h, _ = call(mod, path)
             check(f"{path}: success:false never cached", "s-maxage" not in h.get("cache-control", ""),
                   h.get("cache-control"))
@@ -247,6 +249,14 @@ def test_cache_headers():
         finally:
             for o, a, f in saved:
                 setattr(o, a, f)
+    real = mo.generate_bands_response
+    try:
+        mo.generate_bands_response = lambda *a, **k: {"success": True, "partial": True, "stocks": []}
+        st, h, _ = call(mo, "/api/models?view=bands&range=1Y")
+        check("bands: a partial answer is held a minute, not CACHE_DAILY",
+              st == 200 and h.get("cache-control") == mo.CACHE_PARTIAL, h.get("cache-control"))
+    finally:
+        mo.generate_bands_response = real
     for c in (CACHE_DAILY, CACHE_INTRADAY):
         check(f"{c!r}: serves stale while revalidating", "stale-while-revalidate=" in c)
     check("refresh snapshot: none in the browser, 30 s at the edge", CACHE_SNAPSHOT == "public, max-age=0, s-maxage=30")
@@ -339,6 +349,112 @@ def test_page_fields():
                                     "net_positioning", "hedger_speculator", "cross_commodity",
                                     "monthly_growth", "ma7", "ma30")))
 
+    # Revenue › Trends and Seasonality: the real generator on fixture rows, then the projection
+    import api.exchange_dashboard as ex
+    from datetime import date as _d, timedelta as _td
+    rows, day = [], _d(2024, 1, 1)
+    while len(rows) < 700:
+        if day.weekday() < 5:
+            k = len(rows)
+            rows.append({"trading_date": day.isoformat(), "fut_rev_cr": 1.5 + (k % 7) * 0.1234567,
+                         "opt_rev_cr": 4 + (k % 11) * 0.3456789, "total_rev_cr": None,
+                         "fut_notl_cr": 1, "opt_prem_cr": 1})
+        day += _td(days=1)
+    rows.append({"trading_date": "2026-11-08", "fut_rev_cr": 0.1, "opt_rev_cr": 0.25})   # Muhurat
+    rows.sort(key=lambda r: r["trading_date"])
+    real = ex.supabase_read_all
+    try:
+        ex.supabase_read_all = lambda *a, **k: list(rows)
+        full = ex.generate_exchange_dashboard(today=_d(2026, 11, 20))
+    finally:
+        ex.supabase_read_all = real
+    slim = ex.page_fields(full)
+    cols = slim.pop("daily_cols")
+    check("exchange: every other key is a sub-tree of the full payload", subtree(slim, full) is None,
+          subtree(slim, full))
+    back = [{"date": d, "fut": f, "opt": o, "total": t, **({"special": cols["special"][d]} if d in cols["special"] else {})}
+            for d, f, o, t in zip(cols["date"], cols["fut"], cols["opt"], cols["total"])]
+    check("exchange: daily_cols rebuilds daily_trend exactly", back == full["daily_trend"])
+    check("exchange: special sessions keep their label", "2026-11-08" in cols["special"] and cols["special"]
+          == {r["date"]: r["special"] for r in full["daily_trend"] if "special" in r}, cols["special"])
+    check("exchange: drops the unread keys", "daily_trend" not in slim and "as_of" not in slim
+          and "of_ratio" not in slim["quarterly"][0] and "mom_fut" not in slim["monthly"][0])
+    import json as _json
+    small, big = len(_json.dumps(ex.page_fields(full))), len(_json.dumps(full))
+    check("exchange: page payload at most 60% of the full one", small <= 0.6 * big, f"{small} / {big}")
+    check("exchange: an error passes through", ex.page_fields({"success": False, "error": "x"}) == {"success": False, "error": "x"})
+    js = open(os.path.join(ROOT, "assets", "js", "revenue.js")).read()
+    check("revenue.js asks for the page fields", "/api/exchange_dashboard?fields=page" in js
+          and "'/api/exchange_dashboard'" not in js)
+    # every key revenue.js reads off a period row is in the projection
+    import re as _re
+    kept = set().union(*ex.PAGE_KEYS.values()) | set(slim) | {"daily_trend"}
+    read = set()
+    for a, b in (("function trendsLede", "// Rolling n-session"), ("function seasonLede", "// Within the month (p:"),
+                 ("function periodRows", "function mountTrends"), ("function renderSeason", "// Within the month: % above")):
+        read |= set(_re.findall(r"\b(?:r|q|prev|ly|hi|lo|top|ex|EX|rows\[0\])\.(\w+)", js[js.index(a):js.index(b)]))
+    read -= {"length", "map", "filter", "reduce", "slice", "find", "indexOf"}
+    check("exchange: projection keeps every period-row key revenue.js reads", read <= kept, sorted(read - kept))
+
+
+# ── 3b. ADR bands: a bounded request, BSE's yfinance prices memoised ────────
+
+def test_bands_bounded():
+    print("\n[3b] ADR bands: bounded loads, memoised BSE prices")
+    import time
+    import types
+    import api.models as mo
+    saved = (mo._mcx_band_inputs, mo._bse_band_inputs, mo._angel_band_inputs, mo._mosl_band_inputs,
+             mo.BANDS_DEADLINE_S)
+    fake = lambda: ([], [], "not connected")
+    try:
+        mo._mcx_band_inputs = lambda: ([], [])
+        mo._angel_band_inputs = mo._mosl_band_inputs = fake
+        mo._bse_band_inputs = lambda: time.sleep(3) or fake()
+        mo.BANDS_DEADLINE_S = 0.5
+        t0 = time.monotonic()
+        out = mo.generate_bands_response("1Y")
+        took = time.monotonic() - t0
+        bse = [s for s in out["stocks"] if s["name"] == "BSE"][0]
+        check("bands: a stock past the deadline doesn't hold the request", took < 1.5, f"{took:.2f}s")
+        check("bands: it is shown as not loaded, and the answer marked partial",
+              bse["available"] is False and "did not load" in bse["reason"] and out.get("partial") is True, bse)
+        check("bands: stocks keep their order", [s["name"] for s in out["stocks"]] == [b[0] for b in mo.BAND_STOCKS])
+        mo._bse_band_inputs = lambda: (_ for _ in ()).throw(RuntimeError("yahoo down"))
+        check("bands: a load that raises is partial too", mo.generate_bands_response("1Y").get("partial") is True)
+        mo._bse_band_inputs = fake
+        check("bands: all back in time, not partial", "partial" not in mo.generate_bands_response("1Y"))
+    finally:
+        (mo._mcx_band_inputs, mo._bse_band_inputs, mo._angel_band_inputs, mo._mosl_band_inputs,
+         mo.BANDS_DEADLINE_S) = saved
+
+    import pandas as pd
+    calls = []
+
+    def download(ticker, start=None, **kw):
+        calls.append((ticker, start, kw.get("timeout")))
+        idx = pd.to_datetime(["2026-12-03", "2026-12-04"])
+        return pd.DataFrame({"Close": [4100.0, 4121.4]}, index=idx)
+    real_yf = sys.modules.get("yfinance")
+    sys.modules["yfinance"] = types.SimpleNamespace(download=download)
+    try:
+        mo._price_memo.clear()
+        a = mo._yf_closes("BSE.NS", "2026-12-01")
+        b = mo._yf_closes("BSE.NS", "2026-12-01")
+        check("BSE price: one yfinance call for repeated requests", len(calls) == 1 and a == b
+              == [("2026-12-03", 4100.0), ("2026-12-04", 4121.4)], calls)
+        check("BSE price: yfinance has a timeout", calls[0][2] == 10, calls)
+        mo._price_memo["BSE.NS"] = (time.monotonic() - mo.PRICE_MEMO_S - 1,) + mo._price_memo["BSE.NS"][1:]
+        mo._yf_closes("BSE.NS", "2026-12-01")
+        check("BSE price: refetched once the memo is older than PRICE_MEMO_S", len(calls) == 2)
+        check("BSE price: memo no older than the CDN's own hold", mo.PRICE_MEMO_S <= 1800)
+    finally:
+        mo._price_memo.clear()
+        if real_yf is None:
+            sys.modules.pop("yfinance", None)
+        else:
+            sys.modules["yfinance"] = real_yf
+
 
 # ── 4. The adaptive curve's snapshot read is shared ────────────────────────
 
@@ -371,6 +487,7 @@ if __name__ == "__main__":
     test_pagination()
     test_cache_headers()
     test_page_fields()
+    test_bands_bounded()
     test_adaptive_snapshots()
     print("\n" + "=" * 72)
     if FAILED:

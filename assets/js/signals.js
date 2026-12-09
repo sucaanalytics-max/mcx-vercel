@@ -187,7 +187,10 @@
     const since = fromStart ? `Since the rules were set on ${MOM_RULES_FIXED_TEXT}` : `Over the loaded history (from ${fmt.dateLong(ev.first)})`;
     const broken = sb.avg <= ev.all.avg;
     const body = `${since}, Strong-buy days have been followed by ${signed(sb.avg)}% over ${h} trading days (${num(sb.up, 0)}% of them up), against ${signed(ev.all.avg)}% for all days.`;
-    return { broken, sb, all: ev.all,
+    const short = fromStart
+      ? `Since ${fmt.dayMonth(MOM_RULES_FIXED)}, out of sample: strong-buy days ${signed(sb.avg)}% over ${h} days, all days ${signed(ev.all.avg)}%`
+      : null;
+    return { broken, sb, all: ev.all, short,
              text: broken ? `${body} The signal has not held up out of sample: read it as a description of revenue activity, not a trade.`
                           : `${body} ${num(sb.n)} Strong-buy days so far; the windows overlap, so this is thin evidence.` };
   }
@@ -234,9 +237,9 @@
     else t += ' Against its last 60 days,';
     const z = e.z_score;
     t += ` so today it is ${num(Math.abs(z), 2)} standard deviations ${z < 0 ? 'below' : 'above'} its norm.`;
-    t += Math.abs(z) <= 0.5 ? ' The model sees no pull either way.'
-      : z < 0 ? ' The model expects the gap to rise back toward its norm, which reads as room for the price to gain on fair value.'
-      : ' The model expects the gap to fall back toward its norm, which reads as a drag on the price relative to fair value.';
+    t += Math.abs(z) <= 0.5 ? ' That is close to its norm, so this part adds little to the score.'
+      : z < 0 ? ' The score counts a gap below its norm in favour of the price. That assumes the gap closes; MCX’s price has not been shown to do so.'
+      : ' The score counts a gap above its norm against the price. That assumes the gap closes; MCX’s price has not been shown to do so.';
     return t;
   }
 
@@ -601,10 +604,18 @@
   // ════════════════════════════════════════════════════════════════════════
   //  Momentum
   // ════════════════════════════════════════════════════════════════════════
-  const MO = { data: null, err: null, logAll: false, width: 0 };
+  const MO = { data: null, err: null, oos: null, logAll: false, width: 0 };
   const moUrl = () => '/api/models?view=momentum&range=' + fetchKey(rangeState.momRegime || '60D');
 
+  // The out-of-sample record needs every signal day since the rules were set, whatever range is on
+  // show, so it comes from the full history (the same cached request as "Load the full history").
+  const MO_ALL = '/api/models?view=momentum&range=Max';
   function loadMomentum() {
+    if (!MO.oos) fetchRanged(MO_ALL).then(d => {
+      if (!d.success) return;
+      MO.oos = momCaveat(d.history || []);
+      if (MO.data) renderMomentum();
+    }).catch(() => {});   // the loaded range's record stands in
     return fetchRanged(moUrl()).then(d => {
       if (!d.success) throw new Error(d.error || 'No data');
       MO.data = d; MO.err = null; renderMomentum();
@@ -623,7 +634,7 @@
     $('moKicker').textContent = `Momentum · end of day, ${fmt.dayMonth(s.date)}`;
     $('moHead').textContent = l.head;
     $('moDeck').textContent = l.deck;
-    const cv = momCaveat(rows);
+    const cv = MO.oos || momCaveat(rows);
     const cvBox = $('moCaveat');
     cvBox.hidden = !cv;
     cvBox.className = 'note mo-caveat' + (cv && cv.broken ? ' mo-caveat--warn' : '');
@@ -633,7 +644,8 @@
       : c.to === 'cool' ? stat('Cushion before it cools', val(`₹${num(c.gap, 2)}<small>Cr/day</small>`), `10-day average must fall below ${crs(c.level)} (${num(c.pct, 0)}%), at today’s 45-day average`)
       : c.to === 'warm' ? stat('Gap before it warms', val(`₹${num(c.gap, 2)}<small>Cr/day</small>`), `10-day average must rise above ${crs(c.level)} (${num(c.pct, 0)}%), at today’s 45-day average`)
       : stat(`Room before it turns ${c.to}`, val(`₹${num(c.gap, 2)}<small>Cr/day</small>`), `turns ${c.to} ${c.to === 'hot' ? 'above' : 'below'} ${crs(c.level)} (${num(c.pct, 0)}%), at today’s 45-day average`);
-    $('moStats').innerHTML = stat('Composite signal', pillRow(pill(COMPOSITE, s.composite_signal)), `${label(REGIME, s.regime)} regime, ${label(OVERLAY, s.adr_signal).toLowerCase()} price overlay`, true)
+    $('moStats').innerHTML = stat('Composite signal', pillRow(pill(COMPOSITE, s.composite_signal)), `${label(REGIME, s.regime)} regime, ${label(OVERLAY, s.adr_signal).toLowerCase()} price overlay`
+        + (cv && cv.short ? `<span class="mo-oos${cv.broken ? ' mo-oos--warn' : ''}">${esc(cv.short)}${cv.broken ? '. Not a trade signal' : ''}</span>` : ''), true)
       + stat('Revenue regime', pillRow(pill(REGIME, s.regime)), `${st ? `${st.capped ? 'over ' : ''}${dayWord(st.n)} · ` : ''}10-day is ${num(s.ratio_10d_45d, 2)}× the 45-day`)
       + cz
       + stat('Price overlay', pillRow(pill(OVERLAY, s.adr_signal)), overlayText(s));

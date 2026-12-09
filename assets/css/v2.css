@@ -117,6 +117,7 @@ html.dark .c-soft { opacity: 0.72; }
 .pill--none { border-style: dashed; color: var(--mcx-text-3); }
 .v2-table .strong { font-weight: 700; }
 .v2-table tr.total td { border-top: 1px solid var(--mcx-border-strong); font-weight: 600; }
+.v2-table tr.row-sep td { border-top: 1px solid var(--mcx-border-strong); }
 .v2-table td small { display: block; font-size: 11.5px; color: var(--mcx-text-3); font-weight: 400; }
 .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .table-scroll:focus-visible { outline: 2px solid var(--mcx-focus); outline-offset: 2px; border-radius: 2px; }
@@ -267,6 +268,8 @@ html.dark .c-soft { opacity: 0.72; }
 .pill--caution { color: var(--mcx-caution); border-color: var(--mcx-caution); background: transparent; }
 .mo-caveat { margin: 10px 0 0; padding: 8px 12px; border-left: 3px solid var(--mcx-text-2); }
 .mo-caveat--warn { border-left-color: var(--mcx-caution); color: var(--mcx-text); }
+.mo-oos { display: block; margin-top: 4px; }
+.mo-oos--warn { color: var(--mcx-caution); }
 .mo-ev-h { margin: 18px 0 6px; font-size: 14px; font-weight: 600; }
 .mo-ev-h:first-child { margin-top: 0; }
 .rg-HOT { fill: var(--mcx-up); } .rg-NEUTRAL { fill: var(--mcx-bar); opacity: 0.45; } .rg-COLD { fill: var(--mcx-down); }
@@ -325,6 +328,16 @@ html.dark .c-soft { opacity: 0.72; }
 .kv-row span { color: var(--mcx-text-2); }
 .kv-row strong { font-weight: 600; }
 .note { margin: 12px 0 0; font-size: 13px; line-height: 1.5; color: var(--mcx-text-2); }
+.sec-lede { margin: 12px 0 0; max-width: 780px; font-size: 15px; line-height: 1.6; color: var(--mcx-text); text-wrap: pretty; }   /* a section's finding: stays on a phone */
+.se-month-stats { margin-top: 24px; }
+.se-month-stats .stat-value.up { color: var(--mcx-up); }
+.se-month-stats .stat-value.down { color: var(--mcx-down); }
+.c-up { fill: var(--mcx-up); }
+.c-down { fill: var(--mcx-down); }
+.c-today { fill: var(--mcx-text); fill-opacity: 0.06; }
+.sw--up { background: var(--mcx-up); }
+.sw--down { background: var(--mcx-down); }
+.sw--today { background: var(--mcx-text); opacity: 0.12; }
 .drv { display: grid; grid-template-columns: 104px minmax(0, 1fr) 72px; gap: 12px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--mcx-border); }
 .drv-name { font-size: 14px; font-weight: 500; }
 .drv-bar { display: flex; gap: 2px; height: 12px; }

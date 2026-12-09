@@ -2,7 +2,7 @@
 /api/commodity_dashboard — Commodity-Level Revenue Breakdown
 
 Computes per-commodity daily revenue from mcx_commodity_daily table,
-aggregates across FY, quarterly, monthly, weekly, and day-of-week dimensions.
+aggregates by FY, quarter and month (the 5- and 45-day averages are in the summary matrix).
 Top 5 commodities + "OTHERS" bucket.
 
 Also serves margin data via ?view=margins (to stay within Vercel 12-function limit).
@@ -263,24 +263,7 @@ def generate_commodity_dashboard(range_key=DEFAULT_RANGE):
             "total": round(_avg([d["total"] for d in m_entries]), 4),
         })
 
-    # ── Step 7: Weekly (last 5d vs previous 5d vs 45d) ──
-    weekly = []
-    for label, slc in [("Last 5 Days", last_5), ("Last 45 Days", last_45)]:
-        commodities = {}
-        total_rev = sum(d["total"] for d in slc)
-        for sym in all_commodities:
-            avg_r = avg_rev(slc, sym)
-            sym_total = sum(d["revs"].get(sym, 0) for d in slc)
-            share = round(sym_total / total_rev * 100, 1) if total_rev > 0 else 0
-            commodities[sym] = {"avg_rev": avg_r, "share_pct": share}
-        weekly.append({
-            "label": label,
-            "trading_days": len(slc),
-            "commodities": commodities,
-            "total": round(_avg([d["total"] for d in slc]), 4),
-        })
-
-    # ── Step 8: Daily trend (ranged) for stacked chart ──
+    # ── Step 7: Daily trend (ranged) for stacked chart ──
     trend_data = daily_data[-RANGE_DAYS[range_key]:]
     daily_trend = []
     for d in trend_data:
@@ -299,7 +282,6 @@ def generate_commodity_dashboard(range_key=DEFAULT_RANGE):
         "summary_matrix": summary_matrix,
         "quarterly": quarterly,
         "monthly": monthly,
-        "weekly": weekly,
         "daily_trend": daily_trend,
     }
 

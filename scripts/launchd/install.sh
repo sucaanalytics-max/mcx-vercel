@@ -7,7 +7,8 @@
 # Production set: relay, daily-verify, commodity-eod, backtest. Optional:
 # freshness-alert (read-only scan + macOS notification, no Claude),
 # freshness (headless Claude agent that also repairs data), options-paper
-# (Dhan paper trading).
+# (Dhan paper trading), dhan-token (copies the day's Dhan token from Supabase
+# into .env.local for lib/dhan_client.py and tlab).
 # Logs go to ~/Library/Logs/mcx/ (survives reboots, outside Dropbox). The
 # plists carry this Mac's absolute paths (/Users/pranayagarwal/...).
 #

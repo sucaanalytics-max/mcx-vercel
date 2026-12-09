@@ -129,6 +129,12 @@ def test_manifest_and_vercel():
     check("every api/*.py is configured in vercel.json", on_disk == fns, f"{on_disk} vs {fns}")
     check("within the Hobby plan's 12 functions", len(on_disk) <= 12, str(len(on_disk)))
     check("dead history / mcxlive gone", not {"api/history.py", "api/mcxlive.py"} & set(on_disk))
+    rw = v.get("rewrites", [])
+    selfmap = [r["source"] for r in rw if r["source"] == r["destination"]]
+    check("no rewrite maps a path to itself (Vercel serves api/*.py at /api/<name> already)",
+          not selfmap, str(selfmap))
+    check("the page catch-all leaves /api/ alone",
+          {"source": "/((?!api/).*)", "destination": "/index.html"} in rw, str(rw))
     ign = open(os.path.join(ROOT, ".vercelignore")).read().split()
     check("scripts/ and research/ never deploy", "scripts/" in ign and "research/" in ign)
 

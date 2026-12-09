@@ -5,6 +5,11 @@ Routes to the correct cron handler based on ?job= query parameter:
   /api/cron?job=valuation   → cron_valuation
   /api/cron?job=models      → cron_models
   /api/cron?job=commodity_signals → cron_commodity_signals
+  /api/cron?job=momentum    → cron_momentum
+
+Schedules are in vercel.json. momentum and commodity_signals are fallbacks for
+the 07:00 IST daily_verify recompute and stand down when their table is already
+current (lib/cron_guard.py); &force=1 recomputes anyway.
 """
 from http.server import BaseHTTPRequestHandler
 import json

@@ -59,8 +59,34 @@ check('MCX close by date',
   ['2025-10-31', '2025-11-03', '2026-03-06', '2026-03-09', '2026-10-30', '2026-11-02', '2027-03-12', '2027-03-15'].map(MCX.market.closeMin),
   [1410, 1435, 1435, 1410, 1410, 1435, 1435, 1410]);
 check('MCX session length and label in winter', [MCX.market.sessionMin('2026-11-02'), MCX.market.closeLabel('2026-11-02')], [895, '23:55']);
+// The live poll runs to 30 minutes after the close: past midnight in winter, on the session's weekday
+const poll = ist => MCX.market.livePoll(at(ist));
+check('live poll window', [
+  poll('2026-12-07T03:24:00Z'),   // Mon 08:54 IST: before the window
+  poll('2026-12-07T03:25:00Z'),   // Mon 08:55
+  poll('2026-12-07T18:20:00Z'),   // Mon 23:50, winter: the session is still open (the old window stopped at 23:35)
+  poll('2026-12-07T18:50:00Z'),   // Tue 00:20, winter: Monday's close + 25 min
+  poll('2026-12-07T19:00:00Z'),   // Tue 00:30, winter: past close + 30
+  poll('2026-12-11T18:50:00Z'),   // Sat 00:20: Friday's winter session
+  poll('2026-12-12T18:50:00Z'),   // Sun 00:20: no Saturday session
+  poll('2026-12-13T05:00:00Z'),   // Sun 10:30
+  poll('2026-09-28T18:06:00Z'),   // Mon 23:36, summer: close 23:30 + 6
+  poll('2026-09-28T18:31:00Z'),   // Tue 00:01, summer: past close + 30
+], [false, true, true, true, false, true, false, false, true, false]);
 check('MCX close label in summer', MCX.market.closeLabel('2026-10-28'), '23:30');
 check('closed Sat 11:00 IST', MCX.market.nseOpen(at('2026-10-03T05:30:00Z')), false);
+
+// Share price label (P2-14): "live" only in an NSE session on the price's own day, else the close and its date
+const pl = (market_time, fetched_at) => MCX.market.priceLabel({ market_time, fetched_at });
+check('price: live in NSE hours, by the price\'s own time', pl('2026-12-09T09:18:09Z', '2026-12-09T09:18:15Z'), 'live, 14:48 IST');
+check('price: evening is the day\'s close, not live', pl('2026-12-09T10:00:00Z', '2026-12-09T15:30:00Z'), 'close 9 Dec');
+check('price: before the open it is the previous session\'s close', pl('2026-12-08T10:00:00Z', '2026-12-09T02:00:00Z'), 'close 8 Dec');
+check('price: Saturday shows Friday\'s close', pl('2026-12-11T10:00:00Z', '2026-12-12T06:00:00Z'), 'close 11 Dec');
+check('price: an NSE holiday in trading hours shows the last session, not live', pl('2026-12-24T10:00:00Z', '2026-12-25T06:00:00Z'), 'close 24 Dec');
+check('price: no market time, weekday evening → today', pl(null, '2026-12-09T15:30:00Z'), 'close 9 Dec');
+check('price: no market time, Monday morning → Friday', pl(null, '2026-12-14T02:00:00Z'), 'close 11 Dec');
+check('price: no market time, in hours → live by the fetch time', pl(null, '2026-12-09T05:00:00Z'), 'live, 10:30 IST');
+check('price: nothing to go on', MCX.market.priceLabel({}), 'latest');
 
 // Poll scheduler: runs only while the condition holds, and not more than once per interval
 let runs = 0, allowed = false;
@@ -159,7 +185,7 @@ check('valid dates unchanged', [MCX.fmt.dayMonth('2026-09-28'), MCX.fmt.day('202
   // The 2-minute refresh drops only the live views; the daily ones live up to 30 minutes.
   clearRangedCache();
   calls = 0;
-  const urls = ['/api/exchange_dashboard?view=home', '/api/exchange_dashboard', '/api/commodity_dashboard?view=margins', '/api/analytics?fields=page'];
+  const urls = ['/api/exchange_dashboard?view=home', '/api/exchange_dashboard?fields=page', '/api/commodity_dashboard?view=margins', '/api/analytics?fields=page'];
   urls.forEach((u, i) => queue.push(res({ success: true, v: i })));
   for (const u of urls) await fetchRanged(u);
   clearRangedCache({ liveOnly: true });

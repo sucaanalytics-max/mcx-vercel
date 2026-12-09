@@ -22,16 +22,17 @@ from lib.mcx_config import (
 MODEL_META = {
     "B": {
         "name": "Error Correction Model (ECM)",
-        "description": "Measures price deviation from Model A fair value. "
-                       "Z-score of the spread identifies statistically extreme "
-                       "divergences likely to mean-revert.",
+        "description": "Measures price deviation from Model A fair value, as a "
+                       "z-score of the spread against its last 60 days. The score "
+                       "assumes the gap closes; MCX's price has not been shown to "
+                       "revert to fair value.",
         "window": 60,
         "signals": {
-            "STRONG_REVERT_UP": "Price far below fair value — strong reversion expected",
-            "MILD_REVERT_UP": "Price moderately below — mild upward reversion likely",
-            "NEUTRAL": "Spread near historical average — no directional pressure",
-            "MILD_EXTEND_DOWN": "Price moderately above — mild downward pressure",
-            "STRONG_EXTEND_DOWN": "Price far above fair value — strong downward reversion expected",
+            "STRONG_REVERT_UP": "Gap well below its 60-day norm (z < -1.5)",
+            "MILD_REVERT_UP": "Gap below its 60-day norm",
+            "NEUTRAL": "Gap near its 60-day norm",
+            "MILD_EXTEND_DOWN": "Gap above its 60-day norm",
+            "STRONG_EXTEND_DOWN": "Gap well above its 60-day norm (z > +1.5)",
         },
     },
     "C": {
@@ -53,15 +54,17 @@ MODEL_META = {
     },
     "ensemble": {
         "name": "Ensemble Signal",
-        "description": "Blended recommendation: ECM reversion (30%) + "
-                       "Multi-Factor momentum (70%). "
+        "description": "Blended score: ECM price gap (30%) + "
+                       "Multi-Factor activity (70%). "
                        "Expands to: Revenue 30% + Turnover 40% + ECM 30%.",
+        "in_sample": "Weights, 5-day smoothing and thresholds were chosen on the "
+                     "same history; no out-of-sample record.",
         "signals": {
-            "STRONG_BUY": "Undervalued + reversion likely + positive momentum",
-            "BUY": "Net positive across models",
-            "NEUTRAL": "Conflicting or balanced signals",
-            "SELL": "Net negative across models",
-            "STRONG_SELL": "Overvalued + extension likely + negative momentum",
+            "STRONG_BUY": "Score above +1.5",
+            "BUY": "Score above +0.5",
+            "NEUTRAL": "Score from -0.5 to +0.5",
+            "SELL": "Score below -0.5",
+            "STRONG_SELL": "Score below -1.5",
         },
     },
 }
@@ -78,7 +81,7 @@ def _fetch_model_signals(limit=120):
     try:
         q = (
             f"?select=trading_date,close_price,fair_value_base,"
-            f"ecm_spread,ecm_spread_pct,ecm_spread_zscore,ecm_half_life_days,ecm_signal,"
+            f"ecm_spread,ecm_spread_pct,ecm_spread_zscore,ecm_signal,"
             f"mf_revenue_z,mf_turnover_z,mf_volume_z,mf_volatility_z,mf_composite_z,mf_signal,"
             f"ensemble_score,ensemble_signal,"
             f"position_score,conviction,signal_momentum,position_velocity,conviction_2d_ma"
@@ -119,7 +122,6 @@ def generate_models_response(range_key=DEFAULT_RANGE):
             "spread": _f(latest.get("ecm_spread")),
             "spread_pct": _f(latest.get("ecm_spread_pct")),
             "z_score": _f(latest.get("ecm_spread_zscore")),
-            "half_life_days": _f(latest.get("ecm_half_life_days")),
             "signal": latest.get("ecm_signal"),
         },
         "multi_factor": {
@@ -211,23 +213,33 @@ MOMENTUM_META = {
         "description": "Compares trailing 10-day avg F&O revenue against 45-day baseline. "
                        "Ratio > 1.05 = HOT (elevated activity), < 0.95 = COLD (declining).",
         "thresholds": {"HOT": "> 1.05", "NEUTRAL": "0.95 – 1.05", "COLD": "< 0.95"},
-        "backtested": {"HOT_avg_10d_return": "+5.44%", "HOT_win_rate": "82.5%",
-                       "COLD_avg_10d_return": "-1.07%", "COLD_win_rate": "35.3%"},
+        # In-sample figures as reported by the source study; the page tests the
+        # out-of-sample record itself (assets/js/signals.js, momCaveat).
+        "study_reported": {
+            "source": "Vanshika Gupta for Tusk, 'MCX Momentum Strategy: Entry and "
+                      "Exit Framework' (13 Mar 2026), data Sep 2024 - 11 Mar 2026",
+            "in_sample": True,
+            "HOT_avg_10d_return": "+5.4%", "HOT_share_up": "82%",
+            "COLD_avg_10d_return": "-1.1%", "COLD_share_up": "35%",
+        },
+        "out_of_sample": "As of Dec 2026: since 11 Mar 2026, Strong-buy days have done worse than "
+                         "all days over the next 10 trading days: read the composite "
+                         "as a description of revenue activity, not a trade.",
     },
     "adr_divergence": {
         "name": "ADR Divergence Overlay",
-        "description": "Detects divergence between short-term price momentum and volatility. "
-                       "Sharpens entry/exit timing within the regime signal.",
+        "description": "Short-term price move against its volatility, meant to "
+                       "time entries within the regime (no out-of-sample support).",
         "signals": {
-            "BREAKOUT": "PriceMom5D > +1.5% AND ADR Ratio > 1.50 — genuine breakout",
+            "BREAKOUT": "PriceMom5D > +1.5% AND ADR Ratio > 1.50 — breakout",
             "BULL_CONT": "PriceMom5D > +1.0% AND ADR Ratio < 0.80 — quiet momentum",
-            "OVERSOLD": "PriceMom5D < -1.0% AND ADR Ratio > 1.30 — capitulation bounce",
+            "OVERSOLD": "PriceMom5D < -1.0% AND ADR Ratio > 1.30 — sharp fall (the study expected a bounce)",
             "NEUTRAL": "None of the above — follow regime only",
         },
     },
     "composite": {
         "name": "Composite Signal",
-        "description": "Combines regime + ADR divergence into actionable output.",
+        "description": "Combines regime + ADR overlay into one label.",
         "signals": {
             "STRONG_BUY": "HOT + (BULL_CONT / BREAKOUT / NEUTRAL)",
             "BUY": "HOT + OVERSOLD  OR  NEUTRAL + (BULL_CONT / BREAKOUT)",
@@ -475,14 +487,33 @@ def _bse_band_inputs():
         return None, None, "BSE revenue is not connected yet: needs a read key for the NSE-BSE project (NSEBSE_SUPABASE_KEY)"
     rev = nsebse_read_all("codex_bse_daily", "?select=date,total_rev&order=date.asc")
     rev_rows = [(r["date"], float(r["total_rev"])) for r in rev if _f(r.get("total_rev")) and float(r["total_rev"]) > 0]
+    price_rows = _yf_closes("BSE.NS", rev_rows[0][0] if rev_rows else "2023-01-01")
+    return rev_rows, price_rows, None
+
+
+# BSE's share price is in no Supabase table (MCX's is in mcx_share_price; Angel One's and Motilal's
+# in the NSE-BSE project's sb_share_prices), so it still comes from yfinance, but at most once per
+# PRICE_MEMO_S on a warm instance: the four range chips are four CDN entries, and each used to call
+# yfinance. A memo can lack the latest close for up to PRICE_MEMO_S; the close is then the one before
+# the revenue date, and the page says so ("price <date>", bandDateText in signals.js).
+PRICE_MEMO_S = 1800                  # = CACHE_DAILY's s-maxage
+_price_memo = {}                     # ticker -> (time.monotonic() when fetched, start, price_rows)
+
+
+def _yf_closes(ticker, start):
+    import time
+    hit = _price_memo.get(ticker)
+    if hit and time.monotonic() - hit[0] < PRICE_MEMO_S and hit[1] <= start:
+        return [r for r in hit[2] if r[0] >= start]
     import yfinance as yf
-    d = yf.download("BSE.NS", start=rev_rows[0][0] if rev_rows else "2023-01-01", interval="1d",
-                    auto_adjust=True, progress=False)
+    d = yf.download(ticker, start=start, interval="1d", auto_adjust=True, progress=False, timeout=10)
     closes = d["Close"]
     if hasattr(closes, "columns"):
         closes = closes.iloc[:, 0]
     price_rows = [(i.strftime("%Y-%m-%d"), float(v)) for i, v in closes.dropna().items()]
-    return rev_rows, price_rows, None
+    if price_rows:
+        _price_memo[ticker] = (time.monotonic(), start, price_rows)
+    return price_rows
 
 
 def _angel_band_inputs():
@@ -529,10 +560,18 @@ def _broker_band_inputs(broker_id, ticker, segments, name):
     return rev_rows, price_rows, None
 
 
+# Every stock loads in parallel; one not back within BANDS_DEADLINE_S (yfinance or a slow NSE-BSE
+# read) is shown as not loaded, so the request ends well inside its 30 s maxDuration (vercel.json).
+# Such a partial answer (or one where a load raised) is held at the CDN for a minute only (CACHE_PARTIAL), not CACHE_DAILY.
+BANDS_DEADLINE_S = 20
+CACHE_PARTIAL = "public, max-age=0, s-maxage=60"
+
+
 def generate_bands_response(range_key="1Y"):
     from lib import strategy_bands as sb
-    from concurrent.futures import ThreadPoolExecutor
+    from concurrent.futures import ThreadPoolExecutor, wait
     days = RANGE_DAYS.get(range_key, 252)
+    errored = []                     # stocks whose load raised (a transient failure, like a timeout)
     loaders = {"MCX": lambda: (*_mcx_band_inputs(), None), "BSE": _bse_band_inputs, "Angel One": _angel_band_inputs,
                "Motilal Oswal": _mosl_band_inputs}
 
@@ -558,13 +597,23 @@ def generate_bands_response(range_key="1Y"):
                                  history=rows[-days:] if days else rows)
         except Exception as e:
             entry.update(available=False, reason=f"Could not load: {str(e)[:120]}")
+            errored.append(name)
         return entry
 
-    with ThreadPoolExecutor(max_workers=len(BAND_STOCKS)) as pool:      # the three reads are independent
-        stocks = list(pool.map(one, BAND_STOCKS))
-    return {"success": any(s.get("available") for s in stocks), "as_of": now_ist().strftime("%Y-%m-%d %H:%M IST"),
-            "window": sb.WINDOW, "fast": sb.FAST, "min_obs": sb.MIN_OBS, "verdict": sb.VERDICT, "stocks": stocks,
-            "error": None if any(s.get("available") for s in stocks) else "No stock could be computed"}
+    pool = ThreadPoolExecutor(max_workers=len(BAND_STOCKS))           # the reads are independent
+    futs = [pool.submit(one, spec) for spec in BAND_STOCKS]
+    done, _ = wait(futs, timeout=BANDS_DEADLINE_S)
+    pool.shutdown(wait=False, cancel_futures=True)                      # a late load finishes unwatched
+    stocks = [f.result() if f in done else
+              {"name": name, "ticker": ticker, "source": source, "available": False,
+               "reason": f"Data did not load within {BANDS_DEADLINE_S} s; reload the page to try again"}
+              for f, (name, ticker, source) in zip(futs, BAND_STOCKS)]
+    out = {"success": any(s.get("available") for s in stocks), "as_of": now_ist().strftime("%Y-%m-%d %H:%M IST"),
+           "window": sb.WINDOW, "fast": sb.FAST, "min_obs": sb.MIN_OBS, "verdict": sb.VERDICT, "stocks": stocks,
+           "error": None if any(s.get("available") for s in stocks) else "No stock could be computed"}
+    if len(done) < len(futs) or errored:
+        out["partial"] = True
+    return out
 
 
 def _fit_check(today):
@@ -602,6 +651,9 @@ class handler(JSONHandler):
                 result = generate_options_response()
             elif view == "bands":
                 result = generate_bands_response(qs.get("range", ["1Y"])[0])
+                if result.get("partial"):
+                    self.send_json(result, cache=CACHE_PARTIAL)
+                    return
             else:
                 range_key = qs.get("range", [DEFAULT_RANGE])[0]
                 result = generate_models_response(range_key=range_key)

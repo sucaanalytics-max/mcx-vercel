@@ -101,7 +101,7 @@ from lib.calendar import (  # noqa: E402,F401
     MCX_HOLIDAYS_2026, MCX_MORNING_CLOSE_2026, MCX_EVENING_CLOSE_2026,
     EVENING_SESSION_START, SESSION_FULL, SESSION_EVENING_ONLY, SESSION_MORNING_ONLY,
     SESSION_CLOSED, session_shape, PART_DAY_REVENUE_WEIGHT, session_weight, is_full_session,
-    is_ordinary_session,
+    is_ordinary_session, CRUDE_FUTURES_EXPIRIES, crude_futures_expiry,
     session_clock,
     traded_minutes, now_ist, is_trading_day, has_session, is_market_open,
     fy_label, fy_start, quarter_label, quarter_start, prev_quarter, yoy_quarter,
@@ -180,6 +180,44 @@ def bucket_labels(d=None):
 #     -> 12.4 / 13.1 / 13.6 / 12.8 / 5.2 / 3.8 (each within about 1 se), median
 #     error -2 / 0 / 0 / 0 / +2 / +2% -> -4 / -2 / -1 / -1 / +1 / +1%; 1.044
 #     was worse than both. The type stays for the label and calc_uncertainty.
+# Those figures used the 19th-or-before rule for the CrudeOil expiry, which put
+# the HIGH / MEDIUM / EXPIRY days a session or two off in 6 of the 12 months of
+# 2026. Re-fitted 9 Dec 2026 on MCX's dates (lib.calendar.CRUDE_FUTURES_EXPIRIES;
+# HIGH's CrudeOil day is then the options expiry). Level, same window:
+#   LOW    n=465  1.000
+#   MEDIUM n=39   1.004 (0.938-1.070)
+#   HIGH   n=29   1.145 (1.036-1.253)
+#   EXPIRY n=11   0.894 (0.812-0.976)
+# Point-in-time replay (each day sees only the snapshots and finals before it),
+# Feb-Dec 2026, total-revenue MAE / median error at 10 / 25 / 40 / 55 / 70 / 85%:
+#   EXPIRY (9 days): 1.00 gives 19.2 / 12.7 / 9.4 / 9.6 / 5.7 / 2.7, median
+#     +13 / +9 / +3 / +3 / +4 / +2.5%; 0.92 gives 13.8 / 10.1 / 8.8 / 8.8 / 4.4
+#     / 2.0, median +4.5 / +1.6 / -2.4 / -0.8 / +1.5 / +1.2% (MAE -5.4 +- 2.3,
+#     -2.6 +- 2.1, then -0.6 to -1.3). 0.894 has the lowest MAE at 10 and 25%
+#     and runs -4% at 40%; best on Feb-Jul (5 days) was 0.85-0.89, and 0.92
+#     scored on Aug-Nov (4 days) gave -5.0 / -1.0 / +0.6 / -0.5 / +0.2 / 0.0
+#     against 1.00. 0.92 applied, shrunk toward 1 for the small sample.
+#   HIGH (23 days): 1.11 still best or tied. 1.08 is within 0.3 points
+#     everywhere (better at 85%, -0.29 +- 0.10, worse at 25%); 1.145, the level,
+#     is worse at every point (+0.2 to +0.8). Median error with 1.11: +0.3 /
+#     -1.0 / -0.2 / -0.4 / +0.1 / +2.5%. Held at 1.11.
+#   MEDIUM (30 days, then including the session after the options expiry):
+#     ran +4 / +3% at 40 / 55% (Aug-Nov +9%). That came from two kinds of day
+#     with opposite levels, so the session after the options expiry became
+#     its own type, AFTER_OPT_EXPIRY (CrudeOil futures expiry T-1):
+#   AFTER_OPT_EXPIRY: level n=9 0.839 (0.732-0.946); against its month's median
+#     ordinary session 0.85 (log se 0.045, 10 of 11 below 1), as PR #113 found
+#     over 2022-26 (-15%). Replay (6 days with snapshots, 7 in all): 1.00 gave
+#     median +7.5 / +15 / +9 / +9 / +5% at 10-70%; 0.92 cuts MAE by 3.6 +- 2.8 /
+#     3.9 +- 2.8 / 3.1 +- 2.1 / 1.2 +- 2.2 / 0.2 / 0.1 (0.88 about the same, 0.84
+#     worse at 10%). 0.92 applied, shrunk toward 1 for the small sample.
+#   MEDIUM without it (NatGas expiry, CPI, NFP; 23 days): level n=30 1.053
+#     (0.982-1.125). No multiplier helps: 1.05 is +0.9 / +1.2 / +0.8 worse at
+#     25 / 40 / 55% and 0.92 is +3.1 worse at 10%. Median error -4.7 / -0.6 /
+#     +3.4 / +3.1% at 10-55% with mean within about 1 se of 0 and single days
+#     at +-25%: day-level noise, not level. Held at 1.00.
+# Only 2026 and later carry event labels at all (the calendar is built for
+# 2026, this year and next), so 2024-25 count as LOW in the level figures.
 #
 # US_HOLIDAY (Dec 2026): a full or evening-only MCX session on a day the NYSE is
 # shut (lib.calendar.us_market_holidays: MLK, Presidents', Memorial, Juneteenth,
@@ -209,25 +247,54 @@ def bucket_labels(d=None):
 # nearly all of both, the prior alone is neutral. The late over-projection
 # (median +2% at 85%) came from the shape inside the 17:00-22:00 buckets, not
 # the last bucket; BUCKET_SHAPE fixes most of it.
-DAY_MULTIPLIER = {"HIGH": 1.11, "MEDIUM": 1.00, "EXPIRY": 1.00, "LOW": 1.00,
+DAY_MULTIPLIER = {"HIGH": 1.11, "MEDIUM": 1.00, "EXPIRY": 0.92, "AFTER_OPT_EXPIRY": 0.92, "LOW": 1.00,
                   "US_HOLIDAY": US_HOLIDAY_REVENUE_WEIGHT}   # 0.70, lib.calendar
 US_HOLIDAY_EVENING_FACTOR = 0.55
 DAY_DESCRIPTION = {
-    "HIGH":   "High-event — major macro (RBI/FOMC/Budget/GDP). Observed +11% vs baseline (n=26); 1.11x applied.",
-    "MEDIUM": "Medium — CrudeOil T-1 · NatGas expiry · CPI · NFP. Observed +4% (n=40, not significant); held at 1.0x, as +2% and +4% projected no better.",
-    "EXPIRY": "CrudeOil expiry day — observed ~9% below baseline (n=9, not significant); held at 1.0x, as 0.91x projected worse.",
-    "LOW":    "No scheduled catalyst — baseline (n=371).",
+    "HIGH":   "High-event — major macro (RBI/FOMC/Budget/GDP) or CrudeOil options expiry. Observed +14% vs baseline (n=29); 1.11x applied, which projected best.",
+    "MEDIUM": "Medium — NatGas expiry · CPI · NFP. Observed +5% (n=30, not significant); held at 1.0x, as 1.05x projected worse after the morning.",
+    "AFTER_OPT_EXPIRY": "First session after the CrudeOil options expiry, usually about 15% below an ordinary day. Observed -16% vs baseline (n=9); 0.92x applied.",
+    "EXPIRY": "CrudeOil futures expiry, usually about 10% below an ordinary day. Observed -11% vs baseline (n=11); 0.92x applied.",
+    "LOW":    "No scheduled catalyst — baseline (n=465).",
     "US_HOLIDAY": "COMEX / NYMEX shut or closing early for a US market holiday, so the evening session runs thin. Observed -29% vs nearby days (n=15); 0.70x applied, evening buckets at 0.55x.",
 }
 
-# ─── ALGORITHMIC EXPIRY CALENDAR (F-21) ──────────────────────────────────────
-def _get_mcx_crude_expiry(year: int, month: int) -> datetime:
-    """MCX CrudeOil expiry: 19th of each month, or previous trading day if holiday/weekend."""
+# ─── EXPIRY CALENDAR (F-21) ──────────────────────────────────────────────────
+# A month missing from lib.calendar.CRUDE_FUTURES_EXPIRIES falls back to the
+# old rule; the fallback is reported on stderr once the rule's date is within
+# this many days (MCX lists monthly contracts ~6 months ahead, so a month this
+# close that is still missing means the list was not extended).
+CRUDE_EXPIRY_WARN_DAYS = 90
+CRUDE_EXPIRY_FALLBACKS = set()   # (year, month) that used the rule in this process
+
+
+def _crude_expiry_rule(year: int, month: int) -> datetime:
+    """The old approximation: the 19th, or the trading day before. Wrong in 24
+    of 70 months, 2022-2028; used only for months MCX has not listed yet."""
     d = datetime(year, month, 19)
     ds = d.strftime("%Y-%m-%d")
     while d.weekday() >= 5 or ds in MCX_HOLIDAYS_2026:
         d -= timedelta(days=1)
         ds = d.strftime("%Y-%m-%d")
+    return d
+
+
+def _get_mcx_crude_expiry(year: int, month: int, today=None) -> datetime:
+    """MCX CrudeOil futures expiry for the contract month: MCX's own date from
+    CRUDE_FUTURES_EXPIRIES, else the rule (with a warning when it is near)."""
+    listed = crude_futures_expiry(year, month)
+    if listed:
+        return datetime.strptime(listed, "%Y-%m-%d")
+    d = _crude_expiry_rule(year, month)
+    if (year, month) not in CRUDE_EXPIRY_FALLBACKS:
+        CRUDE_EXPIRY_FALLBACKS.add((year, month))
+        today = today or now_ist().date()
+        if (d.date() - today).days <= CRUDE_EXPIRY_WARN_DAYS:
+            import sys as _sys
+            print(f"⚠ CRUDEOIL futures expiry for {year}-{month:02d} is not in "
+                  f"lib.calendar.CRUDE_FUTURES_EXPIRIES: using the 19th-or-before rule "
+                  f"({d:%Y-%m-%d}), which missed 24 of 70 months. Add MCX's date from the "
+                  f"Bhavcopy (CRUDEOIL FUTCOM ExpiryDate).", file=_sys.stderr)
     return d
 
 def _get_trading_day_before(d: datetime, n: int = 1) -> datetime:
@@ -246,7 +313,7 @@ def _get_trading_day_before(d: datetime, n: int = 1) -> datetime:
 # Macro / scheduled-event dates that can't be derived algorithmically (central-bank
 # decisions, data releases, NatGas expiry). Listed per year — add a new year's entry
 # when its schedule is published. Years absent here get no macro HIGH/MEDIUM tags
-# (those days fall back to LOW), but algorithmic CrudeOil expiry still applies.
+# (those days fall back to LOW), but the CrudeOil expiry cycle still applies.
 _MACRO_EVENTS_BY_YEAR = {
     2026: {
         # NatGas expiry (~20th-26th, approximate: 4th Friday or nearby)
@@ -270,20 +337,23 @@ _MACRO_EVENTS_BY_YEAR = {
 
 def _build_event_calendar(year: int) -> tuple:
     """
-    Algorithmically generate HIGH/MEDIUM/EXPIRY events for a given year.
-    CrudeOil expiry is computed for any year; macro events come from
-    _MACRO_EVENTS_BY_YEAR (empty for years not yet catalogued).
-    Returns (high_set, medium_set, expiry_set) of date strings.
+    Generate HIGH/AFTER_OPT_EXPIRY/MEDIUM/EXPIRY events for a given year.
+    CrudeOil futures expiry is MCX's listed date (the rule for a month not yet
+    listed): EXPIRY on it, AFTER_OPT_EXPIRY the session before (the first after
+    the CrudeOil options expiry), HIGH two before (the options expiry). Macro
+    events come from _MACRO_EVENTS_BY_YEAR (empty for years not yet catalogued).
+    Returns (high_set, medium_set, expiry_set, after_opt_set) of date strings.
     """
     high = set()
     medium = set()
     expiry = set()
+    after_opt = set()
 
     for month in range(1, 13):
-        # CrudeOil expiry cycle (algorithmic — valid for any year)
+        # CrudeOil futures expiry cycle
         exp_date = _get_mcx_crude_expiry(year, month)
         expiry.add(exp_date.strftime("%Y-%m-%d"))
-        medium.add(_get_trading_day_before(exp_date, 1).strftime("%Y-%m-%d"))
+        after_opt.add(_get_trading_day_before(exp_date, 1).strftime("%Y-%m-%d"))
         high.add(_get_trading_day_before(exp_date, 2).strftime("%Y-%m-%d"))
 
     macro = _MACRO_EVENTS_BY_YEAR.get(year, {})
@@ -304,11 +374,11 @@ def _build_event_calendar(year: int) -> tuple:
         if d not in high:
             medium.add(d)
 
-    # HIGH wins over MEDIUM; EXPIRY only if not already HIGH/MEDIUM.
-    medium -= high
-    expiry -= high
-    expiry -= medium
-    return high, medium, expiry
+    # Precedence HIGH > AFTER_OPT_EXPIRY > MEDIUM > EXPIRY.
+    after_opt -= high
+    medium -= high | after_opt
+    expiry -= high | after_opt | medium
+    return high, medium, expiry, after_opt
 
 
 def _current_ist_year() -> int:
@@ -331,17 +401,35 @@ def _warn_if_calendar_stale() -> None:
 
 # Build event sets for 2026 (always) plus the current and next year, so the
 # classifier keeps working across a year rollover. 2026 values are unchanged.
-_HIGH_EVENTS, _MEDIUM_EVENTS, _EXPIRY_EVENTS = set(), set(), set()
+_HIGH_EVENTS, _MEDIUM_EVENTS, _EXPIRY_EVENTS, _AFTER_OPT_EVENTS = set(), set(), set(), set()
 for _yr in sorted({2026, _current_ist_year(), _current_ist_year() + 1}):
-    _h, _m, _e = _build_event_calendar(_yr)
+    _h, _m, _e, _a = _build_event_calendar(_yr)
     _HIGH_EVENTS |= _h
     _MEDIUM_EVENTS |= _m
     _EXPIRY_EVENTS |= _e
+    _AFTER_OPT_EVENTS |= _a
+# First session whose live projections all came from the projection model now
+# running. The Today page's likely range (lib.home_view.band_sessions) is measured
+# only on sessions from here on once BAND_MIN_SESSIONS of them have closed; until
+# then on the last 90 sessions of any model, and the page says which. mcx_snapshots
+# carries no model version, so this is a date: move it to the first full session
+# after any change that alters proj_total_rev (the relay starts at 08:55 and runs
+# that day on the code it started with). Changes so far:
+#   18-20 Nov 2026  curve only, no drift; front-loaded opening; heavy-morning shrink (#42, #44, #46)
+#   8 Dec 2026      US holidays, within-bucket shape, day multipliers, geometric
+#                   options curve (#97, merged 09:37 IST, so 9 Dec is the first full session)
+#   9 Dec 2026      CRUDEOIL futures expiry from MCX's dates, not the 19th-or-before
+#                   rule, for the HIGH / MEDIUM / EXPIRY day types (no live session's
+#                   HIGH changes before 16 Jun 2027); EXPIRY multiplier 1.00 -> 0.92
+#                   (first live: 18 Dec 2026); the session after the CrudeOil options
+#                   expiry split from MEDIUM as AFTER_OPT_EXPIRY at 0.92 (17 Dec 2026)
+PROJECTION_MODEL_SINCE = "2026-12-10"
+
 _warn_if_calendar_stale()
 
 
 def get_day_type(dt: datetime) -> str:
-    """Classify a trading day into HIGH/MEDIUM/EXPIRY/LOW."""
+    """Classify a trading day: US_HOLIDAY, HIGH, AFTER_OPT_EXPIRY, MEDIUM, EXPIRY or LOW."""
     date_str = dt.strftime("%Y-%m-%d")
     # A US holiday thins the evening whatever else is scheduled (19 Jun 2026
     # was also a CrudeOil expiry); a morning-only session has no evening.
@@ -349,6 +437,8 @@ def get_day_type(dt: datetime) -> str:
         return "US_HOLIDAY"
     if date_str in _HIGH_EVENTS:
         return "HIGH"
+    if date_str in _AFTER_OPT_EVENTS:
+        return "AFTER_OPT_EXPIRY"
     if date_str in _MEDIUM_EVENTS:
         return "MEDIUM"
     if date_str in _EXPIRY_EVENTS:
@@ -1143,7 +1233,7 @@ def calc_uncertainty(time_pct, day_type, dual_call=False):
     """
     base_unc     = 0.04 + 0.16 * (1 - time_pct)        # 20%->4% across session
     intraday_unc = (1 - time_pct) * 0.06               # shape risk fades
-    _day_unc_full = {"HIGH": 0.06, "MEDIUM": 0.05, "EXPIRY": 0.05, "LOW": 0.04,
+    _day_unc_full = {"HIGH": 0.06, "MEDIUM": 0.05, "EXPIRY": 0.05, "AFTER_OPT_EXPIRY": 0.05, "LOW": 0.04,
                      "US_HOLIDAY": 0.06}.get(day_type, 0.04)
     day_unc       = _day_unc_full * (1 - time_pct)
     snapshot_unc  = 0.03 if dual_call else 0.04
@@ -1194,10 +1284,71 @@ def cache_header(result, ok_value: str) -> str:
 
 # ─── EPS-PATH VALUATION MODEL (Model A) ────────────────────────────────────
 # Economic chain: 45DMA F&O Rev → Annualized → (+Non-F&O) → PAT → EPS → Fair Value
-PAT_MARGIN           = float(os.environ.get("MCX_PAT_MARGIN", "0.55"))        # PAT ÷ total income: FY26 54.8%, Q1 FY27 55.0%
-NON_FO_REV_ANNUAL_CR = float(os.environ.get("MCX_NON_FO_REV", "374.5"))      # ₹ Cr/yr outside F&O fees, last four reported quarters (Q2 FY26–Q1 FY27):
-                                                                              # non-F&O operating revenue 230.3 (reported revenue − daily F&O sums) + other income 144.2.
-                                                                              # Refresh each quarter. Replaces an undocumented 527.
+#
+# Trailing four reported quarters (QUARTERLY_ACTUALS in api/quarterly.py, Screener consolidated).
+# Refresh everything in this block each time a quarter is added (quarterly-updater checklist);
+# scripts/test_valuation_constants.py recomputes it from QUARTERLY_ACTUALS and fails until the
+# window names the latest quarter and the figures match. Set 8 Dec 2026 from Q3 FY26–Q2 FY27
+# (was Q2 FY26–Q1 FY27: 374.5 and 0.55, set 29 Sep 2026).
+VALUATION_TTM_QUARTERS = ("Q3 FY26", "Q4 FY26", "Q1 FY27", "Q2 FY27")
+TTM_REVENUE_CR       = 3057.0   # revenue from operations: 666 + 889 + 702 + 800
+TTM_OTHER_INCOME_CR  = 169.0    # other income: 31 + 36 + 50 + 52
+TTM_EXPENSES_CR      = 793.0    # operating expenses excl. depreciation: 172 + 224 + 208 + 189
+TTM_DEPRECIATION_CR  = 85.0     # 22 + 19 + 21 + 23
+TTM_PAT_CR           = 1799.0   # consolidated PAT: 401 + 530 + 413 + 455
+# Non-F&O operating revenue: reported revenue 3,057 − the daily F&O sums in mcx_daily_revenue
+# (607.15 + 811.10 + 645.66 + 741.13 = 2,805.04 Cr on 8 Dec 2026): 58.85 + 77.90 + 56.34 + 58.87 = 251.96.
+# The one input not in QUARTERLY_ACTUALS (it needs the daily table); /api/quarterly's
+# actuals carry fo_revenue_cr per quarter for the refresh.
+TTM_NON_FO_OPERATING_CR = 252.0
+# PAT ÷ total income (revenue + other income): 1,799 ÷ 3,226 = 0.558. P2-11's quarterly PAT fit
+# (PAT = 13.21 + 0.7688 × (revenue − expenses), api/quarterly.py) gives 1,793 on the same four
+# quarters, 0.556 of total income, so the two agree on the window. The fit's margin rises with
+# revenue (expenses are partly fixed): 0.57 at the Q3 FY27 projection (617.0 ÷ (1,033.8 + ~52
+# other income)), so at today's run rate this flat margin is the more conservative of the two.
+PAT_MARGIN           = float(os.environ.get("MCX_PAT_MARGIN", "0.558"))
+# ₹ Cr/yr outside F&O fees: non-F&O operating revenue 252.0 + other income 169.0 = 421.0.
+NON_FO_REV_ANNUAL_CR = float(os.environ.get("MCX_NON_FO_REV", str(TTM_NON_FO_OPERATING_CR + TTM_OTHER_INCOME_CR)))
 DILUTED_SHARES_CR    = float(os.environ.get("MCX_DILUTED_SHARES", "25.451"))  # 254.51M diluted shares
 PE_MEAN_DEFAULT      = float(os.environ.get("MCX_PE_MEAN", "34.79"))          # Dynamic PE median (trailing 252 obs)
 PE_SD_DEFAULT        = float(os.environ.get("MCX_PE_SD", "3.49"))             # Scaled MAD (robust PE dispersion)
+
+# ─── Scenarios page defaults (served by /api/valuation as `scenario_defaults`) ───────────
+# The page's editable inputs start here; assets/js/value.js keeps no numbers of its own
+# (scripts/test_value_js.js fails if they come back). Each value is one of:
+#   measured  the trailing four quarters above (refresh with them);
+#   actual    FY26 as reported (fixed);
+#   house     the Tusk house model, lib/house_model.py (scripts/test_valuation_constants.py
+#             checks they match it): FY28 ₹15 Cr/day × 260, non-F&O and other income
+#             338.11 (FY26) +20% to FY27 = 405.7 and +15% to FY28 = 466.6, PAT 57%, base 48×;
+#   page      a page input with no source in the house model, kept from before 8 Dec 2026.
+# Shares, sessions (FY27 / FY28: house_model.HOUSE_DAYS) and the price come from the API's
+# live figures; revenue per day starts at today's projection (the 45-day ADR until it loads).
+_TTM_PBT_CR = TTM_REVENUE_CR - TTM_EXPENSES_CR - TTM_DEPRECIATION_CR + TTM_OTHER_INCOME_CR   # 2,348
+SCENARIO_DEFAULTS = {
+    # One year at a revenue per day: revenue − costs + other income = PBT, − tax = PAT
+    "year": {
+        "pe": 42,                                                          # page
+        "opex": TTM_EXPENSES_CR + TTM_DEPRECIATION_CR,                     # measured: 793 + 85 = 878
+        "other": TTM_OTHER_INCOME_CR,                                      # measured: 169
+        "tax": round((1 - TTM_PAT_CR / _TTM_PBT_CR) * 100, 1),             # measured: 1 − 1,799 ÷ 2,348 = 23.4%
+    },
+    "adj": {"bearRev": -15, "bearPe": -10, "bullRev": 15, "bullPe": 10},  # page
+    # The FY table ("Based on the latest trend": the Tusk sheet's layout)
+    "trend": {
+        # actual: F&O daily sum 2,090.95 over 257 sessions (8.136 a day); non-F&O 211.06 + other income 127.05;
+        # PAT 1,332 ÷ total 2,429.05 = 54.8%. P/E: page.
+        "26": {"adr": 8.136, "days": 257, "other": 338.1, "margin": 54.8, "pe": 55},
+        # FY27: other and margin house; revenue per day and P/E page
+        "27": {"adr": 11.2, "days": 256, "other": 405.7, "margin": 57, "pe": 42},
+        # FY28: all house (base case P/E)
+        "28": {"adr": 15.0, "days": 260, "other": 466.6, "margin": 57, "pe": 48},
+    },
+    # FY27 bear / base / bull: other and margin house (FY27), P/Es page, discount = the house hurdle
+    "cases": {
+        "bear": {"growth": 0, "adr": 11.2, "other": 405.7, "margin": 57, "pe": 36},
+        "base": {"growth": 0, "adr": 11.2, "other": 405.7, "margin": 57, "pe": 42},
+        "bull": {"growth": 0, "adr": 11.2, "other": 405.7, "margin": 57, "pe": 48},
+    },
+    "disc": 18,
+}
