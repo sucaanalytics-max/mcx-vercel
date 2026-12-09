@@ -101,7 +101,7 @@ from lib.calendar import (  # noqa: E402,F401
     MCX_HOLIDAYS_2026, MCX_MORNING_CLOSE_2026, MCX_EVENING_CLOSE_2026,
     EVENING_SESSION_START, SESSION_FULL, SESSION_EVENING_ONLY, SESSION_MORNING_ONLY,
     SESSION_CLOSED, session_shape, PART_DAY_REVENUE_WEIGHT, session_weight, is_full_session,
-    is_ordinary_session,
+    is_ordinary_session, CRUDE_FUTURES_EXPIRIES, crude_futures_expiry,
     session_clock,
     traded_minutes, now_ist, is_trading_day, has_session, is_market_open,
     fy_label, fy_start, quarter_label, quarter_start, prev_quarter, yoy_quarter,
@@ -180,6 +180,13 @@ def bucket_labels(d=None):
 #     -> 12.4 / 13.1 / 13.6 / 12.8 / 5.2 / 3.8 (each within about 1 se), median
 #     error -2 / 0 / 0 / 0 / +2 / +2% -> -4 / -2 / -1 / -1 / +1 / +1%; 1.044
 #     was worse than both. The type stays for the label and calc_uncertainty.
+# The figures above used the 19th-or-before rule for the CrudeOil expiry, which
+# put the HIGH / MEDIUM / EXPIRY days a session or two off in 6 of the 12 months of
+# 2026. On MCX's dates (lib.calendar.CRUDE_FUTURES_EXPIRIES; 9 Dec 2026, same
+# window): LOW n=465; MEDIUM n=39 1.004 (0.938-1.070); HIGH n=29 1.145
+# (1.036-1.253); EXPIRY n=11 0.894 (0.812-0.976). The multipliers are not yet
+# re-fitted on these labels. Only 2026 and later carry event labels at all
+# (the calendar is built for 2026, this year and next), so 2024-25 count as LOW.
 #
 # US_HOLIDAY (Dec 2026): a full or evening-only MCX session on a day the NYSE is
 # shut (lib.calendar.us_market_holidays: MLK, Presidents', Memorial, Juneteenth,
@@ -220,14 +227,42 @@ DAY_DESCRIPTION = {
     "US_HOLIDAY": "COMEX / NYMEX shut or closing early for a US market holiday, so the evening session runs thin. Observed -29% vs nearby days (n=15); 0.70x applied, evening buckets at 0.55x.",
 }
 
-# ─── ALGORITHMIC EXPIRY CALENDAR (F-21) ──────────────────────────────────────
-def _get_mcx_crude_expiry(year: int, month: int) -> datetime:
-    """MCX CrudeOil expiry: 19th of each month, or previous trading day if holiday/weekend."""
+# ─── EXPIRY CALENDAR (F-21) ──────────────────────────────────────────────────
+# A month missing from lib.calendar.CRUDE_FUTURES_EXPIRIES falls back to the
+# old rule; the fallback is reported on stderr once the rule's date is within
+# this many days (MCX lists monthly contracts ~6 months ahead, so a month this
+# close that is still missing means the list was not extended).
+CRUDE_EXPIRY_WARN_DAYS = 90
+CRUDE_EXPIRY_FALLBACKS = set()   # (year, month) that used the rule in this process
+
+
+def _crude_expiry_rule(year: int, month: int) -> datetime:
+    """The old approximation: the 19th, or the trading day before. Wrong in 24
+    of 70 months, 2022-2028; used only for months MCX has not listed yet."""
     d = datetime(year, month, 19)
     ds = d.strftime("%Y-%m-%d")
     while d.weekday() >= 5 or ds in MCX_HOLIDAYS_2026:
         d -= timedelta(days=1)
         ds = d.strftime("%Y-%m-%d")
+    return d
+
+
+def _get_mcx_crude_expiry(year: int, month: int, today=None) -> datetime:
+    """MCX CrudeOil futures expiry for the contract month: MCX's own date from
+    CRUDE_FUTURES_EXPIRIES, else the rule (with a warning when it is near)."""
+    listed = crude_futures_expiry(year, month)
+    if listed:
+        return datetime.strptime(listed, "%Y-%m-%d")
+    d = _crude_expiry_rule(year, month)
+    if (year, month) not in CRUDE_EXPIRY_FALLBACKS:
+        CRUDE_EXPIRY_FALLBACKS.add((year, month))
+        today = today or now_ist().date()
+        if (d.date() - today).days <= CRUDE_EXPIRY_WARN_DAYS:
+            import sys as _sys
+            print(f"⚠ CRUDEOIL futures expiry for {year}-{month:02d} is not in "
+                  f"lib.calendar.CRUDE_FUTURES_EXPIRIES: using the 19th-or-before rule "
+                  f"({d:%Y-%m-%d}), which missed 24 of 70 months. Add MCX's date from the "
+                  f"Bhavcopy (CRUDEOIL FUTCOM ExpiryDate).", file=_sys.stderr)
     return d
 
 def _get_trading_day_before(d: datetime, n: int = 1) -> datetime:
@@ -246,7 +281,7 @@ def _get_trading_day_before(d: datetime, n: int = 1) -> datetime:
 # Macro / scheduled-event dates that can't be derived algorithmically (central-bank
 # decisions, data releases, NatGas expiry). Listed per year — add a new year's entry
 # when its schedule is published. Years absent here get no macro HIGH/MEDIUM tags
-# (those days fall back to LOW), but algorithmic CrudeOil expiry still applies.
+# (those days fall back to LOW), but the CrudeOil expiry cycle still applies.
 _MACRO_EVENTS_BY_YEAR = {
     2026: {
         # NatGas expiry (~20th-26th, approximate: 4th Friday or nearby)
@@ -270,8 +305,8 @@ _MACRO_EVENTS_BY_YEAR = {
 
 def _build_event_calendar(year: int) -> tuple:
     """
-    Algorithmically generate HIGH/MEDIUM/EXPIRY events for a given year.
-    CrudeOil expiry is computed for any year; macro events come from
+    Generate HIGH/MEDIUM/EXPIRY events for a given year. CrudeOil expiry is
+    MCX's listed date (the rule for a month not yet listed); macro events come from
     _MACRO_EVENTS_BY_YEAR (empty for years not yet catalogued).
     Returns (high_set, medium_set, expiry_set) of date strings.
     """
@@ -280,7 +315,7 @@ def _build_event_calendar(year: int) -> tuple:
     expiry = set()
 
     for month in range(1, 13):
-        # CrudeOil expiry cycle (algorithmic — valid for any year)
+        # CrudeOil futures expiry cycle
         exp_date = _get_mcx_crude_expiry(year, month)
         expiry.add(exp_date.strftime("%Y-%m-%d"))
         medium.add(_get_trading_day_before(exp_date, 1).strftime("%Y-%m-%d"))
@@ -347,7 +382,10 @@ for _yr in sorted({2026, _current_ist_year(), _current_ist_year() + 1}):
 #   18-20 Nov 2026  curve only, no drift; front-loaded opening; heavy-morning shrink (#42, #44, #46)
 #   8 Dec 2026      US holidays, within-bucket shape, day multipliers, geometric
 #                   options curve (#97, merged 09:37 IST, so 9 Dec is the first full session)
-PROJECTION_MODEL_SINCE = "2026-12-09"
+#   9 Dec 2026      CRUDEOIL futures expiry from MCX's dates, not the 19th-or-before
+#                   rule, for the HIGH / MEDIUM / EXPIRY day types; no live session's
+#                   HIGH changes before 16 Jun 2027, moved anyway as the rule asks
+PROJECTION_MODEL_SINCE = "2026-12-10"
 
 _warn_if_calendar_stale()
 
