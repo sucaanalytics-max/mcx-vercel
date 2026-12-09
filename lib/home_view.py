@@ -54,7 +54,7 @@ ACCURACY_GRID = list(range(30, 841, 30))    # minutes after 09:00: 09:30 to 23:0
 ACCURACY_WINDOW = 20        # use the last snapshot in the 20 minutes up to each grid time
 ACCURACY_MIN_N = 20         # fewer days than this at a time: no figure
 BAND_MIN_SESSIONS = 40      # sessions since the model change before the band uses only them
-FLAG_DAY_TYPES = ("MEDIUM", "HIGH", "EXPIRY")   # the page says how past days of the type fared
+FLAG_DAY_TYPES = ("MEDIUM", "HIGH", "EXPIRY", "AFTER_OPT_EXPIRY")   # the page says how past days of the type fared
 
 
 # ─── Calendar helpers ──────────────────────────────────────────────────────
@@ -271,7 +271,8 @@ def projection_accuracy(snaps, days, today):
     One band for every day type, measured on band_sessions(). A band per day type was
     tested (research/today_band_by_model.py, 8 Dec 2026): only LOW had the sessions for one,
     and walked forward it held no more often than the pooled band at the same width, while
-    HIGH (9 days), EXPIRY (4) and MEDIUM (14) are far too few. So on a FLAG_DAY_TYPES day,
+    HIGH (9 days), EXPIRY (4) and MEDIUM (14) are far too few (AFTER_OPT_EXPIRY, split from
+    MEDIUM 9 Dec 2026, fewer still). So on a FLAG_DAY_TYPES day,
     `today_type` reports how often past days of that type landed outside the pooled band.
     """
     finals = {r["date"].isoformat(): r["total"] for r in days}

@@ -42,6 +42,9 @@ check('day type: expiry note with the share outside', M.dayTypeNote(accExp, null
   'Today is a CrudeOil expiry day. The likely range is measured on every kind of day, as only 4 past CrudeOil expiry days could be measured; '
   + 'on those, the final landed outside the range 7% of the time, against 20% if it holds on 8 days in 10.');
 check('day type: live adds the figure at the latest time measured', M.dayTypeNote(accExp, 700).endsWith('(at 19:00, 0 of 4).'), true);
+check('day type: the session after the CrudeOil options expiry has a note of its own',
+  M.dayTypeNote({ today_type: { day_type: 'AFTER_OPT_EXPIRY', sessions: 2, share_pct: null, by_min: [] } }, 600),
+  'Today is a post-CrudeOil-options-expiry day. The likely range is measured on every kind of day, as only 2 past post-CrudeOil-options-expiry days could be measured.');
 check('day type: LOW days and older payloads get no note', [M.dayTypeNote({ today_type: null }, 600), M.dayTypeNote({}, 600), M.dayTypeNote(null, 600)], [null, null, null]);
 check('day type: no past days of the type', M.dayTypeNote({ today_type: { day_type: 'HIGH', sessions: 0, share_pct: null, by_min: [] } }, 600),
   'Today is a high-event (major macro) day. The likely range is measured on every kind of day, as no past high-event (major macro) days could be measured.');

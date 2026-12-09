@@ -39,7 +39,7 @@ from lib.mcx_config import (  # noqa: E402
 
 TIMES = [60, 180, 360, 480, 600, 720, 840]      # minutes after 09:00: 10:00 ... 23:00
 NOV_REWORK = "2026-11-20"                        # first full session after #42 / #44 / #46
-TYPES = ["LOW", "MEDIUM", "HIGH", "EXPIRY"]
+TYPES = ["LOW", "MEDIUM", "HIGH", "EXPIRY", "AFTER_OPT_EXPIRY"]
 
 
 def fetch(today):
