@@ -76,6 +76,27 @@ check('fastest grower ignores tiny commodities; biggest recent shift', c.deck,
   'Gold is growing fastest this year, 3.5 times its level a year ago. Over the last five days natural gas ran 63% above its 45-day average.');
 check('names', ['CRUDEOIL', 'NATURALGAS', 'ZINC', 'SILVER100'].map(M.cname), ['Crude oil', 'Natural gas', 'Zinc', 'Silver 100']);
 
+// Within the month: fixture from /api/exchange_dashboard month_profile, 9 Dec 2026
+const row = (bucket, mean, lo, hi) => ({ bucket, n_days: 25, n_months: 25, mean, lo, hi, median: mean });
+const MP = {
+  since: '2024-09-03', to: '2026-11-30', months: 27, sessions: 535,
+  cal: [row('1-5', 0.9585, 0.8807, 1.0363), row('6-10', 1.0062, 0.9338, 1.0785), row('11-15', 1.0819, 1.0285, 1.1353),
+        row('16-20', 0.957, 0.9167, 0.9972), row('21-25', 1.0077, 0.9446, 1.0707), row('26-end', 0.9658, 0.9002, 1.0315)],
+  expiry: [row('E-5', 1.0261, 0.9349, 1.1173), row('E-4', 0.987, 0.9225, 1.0514), row('E-3', 1.0823, 1.0108, 1.1537),
+           row('E-2', 1.1063, 1.0188, 1.1939), row('E-1', 1.1097, 1.0218, 1.1977), row('E0', 1.0428, 0.9691, 1.1164),
+           row('E+1', 0.8799, 0.8115, 0.9484), row('E+2', 0.905, 0.8568, 0.9532), row('E+3', 0.9672, 0.8979, 1.0365)],
+  today: '2026-12-09', today_cal: '6-10', today_expiry: 'E-5', next_expiry: '2026-12-16',
+};
+const ml = M.monthLede(MP);
+check('month lede names the peak and the trough around the crude options expiry', ml.head,
+  'Revenue peaks just before crude oil options expire: the session before averages 11% above the month\'s average session, and the session after 12% below.');
+check('month deck: calendar range, sample, next expiry and where today is', ml.deck,
+  'Crude options expire mid-month, so days 11–15 are the busiest days of the month (+8%). Measured over 27 complete months from 3 Sep 2024, each session against the average session of its own month. Next crude options expiry: 16 Dec (today is 5 sessions before it).');
+const flatMP = Object.assign({}, MP, { expiry: MP.expiry.map(r => row(r.bucket, 1.0, 0.95, 1.05)) });
+check('no clear peak: called fairly even', M.monthLede(flatMP).head,
+  'Revenue is fairly even through the month: no part of it stands clearly apart from the average session.');
+check('too few rows: no lede', M.monthLede({ cal: [], expiry: [] }), null);
+
 // Signal pills: text label always present, one scale
 check('strong buy pill', M.signalPill('STRONG_BUY'), '<span class="pill pill--strong-up"><span aria-hidden="true">▲▲</span>Strong buy</span>');
 check('neutral pill', M.signalPill('NEUTRAL'), '<span class="pill">Neutral</span>');

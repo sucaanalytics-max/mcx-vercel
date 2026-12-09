@@ -245,6 +245,29 @@ MCX_CALENDAR_YEARS = {2024, 2025, 2026}
 # DUE (MCX normally publishes in mid-December).
 CALENDAR_LEAD_DAYS = 21
 
+# CRUDEOIL options expiry dates, from MCX's own Bhavcopy (ExpiryDate of the
+# CRUDEOIL OPTFUT contracts; research/month_profile.py fetched them on 9 Dec 2026).
+# Each is 2 MCX business days before the CRUDEOIL futures expiry. That futures
+# date is NOT reliably "the 19th or the trading day before": it differed from the
+# rule in 24 of 70 months, 2022-2028 (e.g. 21 Mar 2022, 16 Jun 2023). Options
+# premium, and so revenue, peaks in the three sessions before this date and is
+# lowest in the two after it (the Seasonality page's "Within the month" panel).
+# MCX lists about three months ahead: extend this from the Bhavcopy (or MCX's
+# contract launch calendar) when adding a year's holidays.
+CRUDE_OPTIONS_EXPIRIES = (
+    "2022-01-17", "2022-02-16", "2022-03-17", "2022-04-14", "2022-05-17", "2022-06-15",
+    "2022-07-15", "2022-08-17", "2022-09-15", "2022-10-17", "2022-11-16", "2022-12-15",
+    "2023-01-17", "2023-02-15", "2023-03-16", "2023-04-17", "2023-05-17", "2023-06-14",
+    "2023-07-17", "2023-08-17", "2023-09-15", "2023-10-17", "2023-11-15", "2023-12-14",
+    "2024-01-17", "2024-02-14", "2024-03-15", "2024-04-17", "2024-05-16", "2024-06-14",
+    "2024-07-17", "2024-08-14", "2024-09-17", "2024-10-17", "2024-11-15", "2024-12-16",
+    "2025-01-15", "2025-02-17", "2025-03-17", "2025-04-16", "2025-05-15", "2025-06-16",
+    "2025-07-17", "2025-08-14", "2025-09-17", "2025-10-16", "2025-11-17", "2025-12-16",
+    "2026-01-14", "2026-02-17", "2026-03-17", "2026-04-16", "2026-05-14", "2026-06-16",
+    "2026-07-16", "2026-08-17", "2026-09-17", "2026-10-15", "2026-11-17", "2026-12-16",
+    "2027-01-15", "2027-02-17",
+)
+
 
 def calendar_status(today=None) -> dict:
     """Is the MCX holiday calendar loaded for the year we are trading in?

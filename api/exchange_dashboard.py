@@ -17,6 +17,7 @@ from lib.mcx_config import (
 
 # ─── Date helpers ───────────────────────────────────────────────────────────
 # FY / quarter labels come from lib.calendar (one copy for every dashboard).
+from lib.month_profile import page_profile as month_profile  # noqa: E402
 from lib.calendar import (  # noqa: E402
     fy_label as _fy_label, quarter_label, prev_quarter as _prev_quarter,
     yoy_quarter as _yoy_quarter,
@@ -87,7 +88,7 @@ def generate_exchange_dashboard(today=None):
     # Fetch ALL daily revenue rows using paginated reader (no 1000-row limit)
     rows = supabase_read_all(
         "mcx_daily_revenue",
-        "?select=trading_date,fut_rev_cr,opt_rev_cr,total_rev_cr"
+        "?select=trading_date,fut_rev_cr,opt_rev_cr,total_rev_cr,fut_notl_cr,opt_prem_cr"
         "&order=trading_date.asc",
         max_rows=5000,
         newest_first=True,   # a cap drops the oldest days, never the latest
@@ -403,6 +404,9 @@ def generate_exchange_dashboard(today=None):
         "day_of_week": day_of_week,
         "quarter_dow": quarter_dow,
         "daily_trend": daily_trend,
+        # Seasonality's "Within the month": revenue by calendar-day range and by
+        # sessions to the crude oil options expiry (lib/month_profile.py)
+        "month_profile": month_profile(rows, today),
     }
 
 
