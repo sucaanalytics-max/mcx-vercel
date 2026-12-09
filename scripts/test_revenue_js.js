@@ -126,8 +126,12 @@ check('keeps only the last n', M.lastSessions(LS, 2).rows.map(r => r.date), ['20
 check('no sessions: no model', M.lastSessions([], 20), null);
 
 // Signal pills: text label always present, one scale
-check('strong buy pill', M.signalPill('STRONG_BUY'), '<span class="pill pill--strong-up"><span aria-hidden="true">▲▲</span>Strong buy</span>');
-check('neutral pill', M.signalPill('NEUTRAL'), '<span class="pill">Neutral</span>');
+check('STRONG_BUY reads as activity, not a trade', M.signalPill('STRONG_BUY'), '<span class="pill pill--strong-up"><span aria-hidden="true">▲▲</span>Much busier</span>');
+check('BUY / SELL / STRONG_SELL read as activity', ['BUY', 'SELL', 'STRONG_SELL'].map(M.signalPill),
+  ['<span class="pill pill--up"><span aria-hidden="true">▲</span>Busier</span>', '<span class="pill pill--down"><span aria-hidden="true">▼</span>Quieter</span>',
+   '<span class="pill pill--strong-down"><span aria-hidden="true">▼▼</span>Much quieter</span>']);
+check('no commodity pill says buy or sell', ['STRONG_BUY', 'BUY', 'NEUTRAL', 'SELL', 'STRONG_SELL'].some(k => /buy|sell/i.test(M.signalPill(k))), false);
+check('neutral pill', M.signalPill('NEUTRAL'), '<span class="pill">Usual</span>');
 check('unknown is no data', M.signalPill(undefined), '<span class="pill pill--none">No data</span>');
 
 console.log(failed ? `\n${failed} FAILED` : '\nAll Revenue model tests passed.');
