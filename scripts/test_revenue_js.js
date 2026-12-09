@@ -154,5 +154,21 @@ check('each chip slices the 2Y payload to the server\'s own range',
 check('an unknown chip falls back to 60 sessions, like the server', M.cmdTrendRows(server2Y, 'Max').length, 60);
 check('fewer sessions than the chip: all of them', M.cmdTrendRows(two.slice(0, 40), '60D').length, 40);
 
+// Trends › Month: the API's last monthly row is the 6-month average (is_average, no year / month)
+const MON = [
+  { year: 2026, month: 12, trading_days: 6, avg_total: 14.1 },
+  { year: 2026, month: 11, trading_days: 20, avg_total: 13.2 },
+  ...Array.from({ length: 12 }, (_, i) => ({ year: 2025 - Math.floor(i / 12), month: 12 - (i % 12), trading_days: 21, avg_total: 10 })),
+  { label: 'Avg Of Last 6 Months', is_average: true, trading_days: 118, avg_total: 12.5 },
+];
+const mr = M.monthlyRows(MON);
+check('average row is labelled, not "undefined undefined"', M.monthLabel(MON[MON.length - 1]), 'Average of the last 6 months');
+check('month rows keep their month label', M.monthLabel(MON[0]), 'Dec 2026');
+check('average split off the months', [mr.months.length, mr.avg.trading_days], [14, 118]);
+check('months stay newest first: row 0 is the "to date" month', mr.months[0].month, 12);
+check('no month row is the average (12-row cap counts months only)', mr.months.some(r => r.is_average || r.year === undefined), false);
+check('no average row: none shown', M.monthlyRows(MON.slice(0, 3)).avg, null);
+check('no monthly data', M.monthlyRows(undefined), { months: [], avg: null });
+
 console.log(failed ? `\n${failed} FAILED` : '\nAll Revenue model tests passed.');
 process.exit(failed ? 1 : 0);
