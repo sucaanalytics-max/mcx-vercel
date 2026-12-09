@@ -58,7 +58,10 @@ def _fetch_yfinance():
     ticker = yf.Ticker("MCX.NS")
     info = ticker.fast_info
     price = float(info["last_price"])
-    prev = float(info["previous_close"])
+    # The official previous close, from the daily series. fast_info's
+    # previous_close is the prior day's last hourly bar (pre/post included),
+    # e.g. 4100.30 on 8 Dec 2026 against NSE's close of 4116.00.
+    prev = float(info["regular_market_previous_close"])
     if price <= 0:
         raise ValueError("yfinance fast_info returned invalid price")
     change_pct = round(((price - prev) / prev * 100), 2) if prev > 0 else 0
