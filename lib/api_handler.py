@@ -22,9 +22,9 @@ from lib.mcx_config import make_cors_headers, cache_header
 #   SNAPSHOT  the relay's latest snapshot, every 15 min in trading hours; 30 s
 #             at the edge keeps the refresh button honest, none in the browser
 #   INTRADAY  rows that change at the close (daily revenue, past days' snapshots)
-#   DAILY     written once or twice a day: the 07:00 verify, the 19:30-19:50
-#             crons, the 05:30 commodity report, 08:00 momentum, 15:10 options
-#             paper. At most 1 h 30 min behind after a write (s-maxage + SWR).
+#   DAILY     written once or twice a day: the 07:00 verify, the 19:30-19:45
+#             crons, the 05:30 commodity report, the 08:00 fallback crons,
+#             15:10 options paper. At most 1 h 30 min behind after a write (s-maxage + SWR).
 CACHE_SNAPSHOT = "public, max-age=0, s-maxage=30"
 CACHE_INTRADAY = "public, max-age=120, s-maxage=120, stale-while-revalidate=600"
 CACHE_DAILY = "public, max-age=300, s-maxage=1800, stale-while-revalidate=3600"

@@ -28,8 +28,6 @@ DOMAINS = [
     {"domain": "commodity", "table": "mcx_commodity_daily", "date_col": "trading_date", "grace_days": 1},
     {"domain": "commodity_signals", "table": "mcx_commodity_signals", "date_col": "trading_date", "grace_days": 1},
     {"domain": "icomdex", "table": "mcx_icomdex_daily", "date_col": "trading_date", "grace_days": 2},
-    {"domain": "commodity_prices", "table": "mcx_commodity_prices", "date_col": "price_date", "grace_days": 2,
-     "monitor": False},
     {"domain": "margins", "table": "mcx_margin_daily", "date_col": "snapshot_date", "grace_days": 2},
     {"domain": "oi", "table": "mcx_oi_participants", "date_col": "report_date", "grace_days": 1},
     {"domain": "quarterly", "cadence": "quarterly", "report_lag_days": 45},

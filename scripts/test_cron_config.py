@@ -50,4 +50,56 @@ if mom:
     utc_min = hour * 60 + minute
     check("momentum cron runs after the evening revenue (00:00-09:00 IST)",
           utc_min >= 18 * 60 + 30 or utc_min < 3 * 60 + 30, True)
+
+# The two fallback crons run after daily_verify (07:00 IST = 01:30 UTC) and before the
+# 09:00 IST freshness check: 01:30-03:30 UTC. (Hobby plan crons fire within their hour.)
+def utc_hours(job):
+    return [int(c["schedule"].split()[1]) for c, j in zip(crons, jobs) if j == job]
+for job in ("momentum", "commodity_signals"):
+    hrs = utc_hours(job)    # fires anywhere in [hour:00, hour:59] UTC
+    check(f"{job} fallback runs after 07:00 IST, before 09:00 IST",
+          len(hrs) == 1 and hrs[0] * 60 >= 90 and hrs[0] * 60 + 59 < 210, True)
+
+# lib/cron_guard: a fallback stands down only when its table reaches the latest date
+# every input has; a failed or empty read means run.
+sys.path.insert(0, ROOT)
+from lib import cron_guard as cg
+
+
+def fake(dates):
+    def read(table, params=""):
+        d = dates[table]
+        if isinstance(d, Exception):
+            raise d
+        return [{"trading_date": d}] if d else []
+    return read
+
+
+M = {"mcx_momentum_signals": "2026-12-08", "mcx_daily_revenue": "2026-12-08", "mcx_share_price": "2026-12-08"}
+check("momentum current: stand down", cg.stand_down("momentum", read=fake(M))[0], True)
+check("momentum: new revenue + close: run",
+      cg.stand_down("momentum", read=fake({**M, "mcx_daily_revenue": "2026-12-09",
+                                           "mcx_share_price": "2026-12-09"}))[0], False)
+check("momentum: new revenue, close not yet in: stand down (nothing to pair it with)",
+      cg.stand_down("momentum", read=fake({**M, "mcx_daily_revenue": "2026-12-09"}))[0], True)
+check("momentum: empty table: run", cg.stand_down("momentum", read=fake({**M, "mcx_momentum_signals": None}))[0], False)
+check("momentum: read fails: run",
+      cg.stand_down("momentum", read=fake({**M, "mcx_share_price": OSError("timeout")}))[0], False)
+C = {"mcx_commodity_signals": "2026-12-05", "mcx_commodity_daily": "2026-12-08"}
+check("commodity_signals behind: run", cg.stand_down("commodity_signals", read=fake(C))[0], False)
+check("commodity_signals current: stand down",
+      cg.stand_down("commodity_signals", read=fake({**C, "mcx_commodity_signals": "2026-12-08"}))[0], True)
+real = cg.stand_down
+cg.stand_down = lambda job, read=None: (True, {})
+try:
+    check("backfill never stands down", cg.check_or_none("momentum", "backfill", {}), None)
+    check("force=1 never stands down", cg.check_or_none("momentum", "recent", {"force": ["1"]}), None)
+    check("recent stands down when current", (cg.check_or_none("momentum", "recent", {}) or {}).get("skipped"), True)
+finally:
+    cg.stand_down = real
+src = {j: open(os.path.join(ROOT, "lib", f"cron_{j}.py")).read() for j in ("momentum", "commodity_signals")}
+for j, text in src.items():
+    check(f"cron_{j} handler checks the stand-down before computing",
+          text.find(f'check_or_none("{j}"') != -1
+          and text.find(f'check_or_none("{j}"') < text.rfind(f"compute_{j}(mode=mode)"), True)
 sys.exit(1 if failed else 0)

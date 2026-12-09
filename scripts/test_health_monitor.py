@@ -110,7 +110,7 @@ SCAN = {"as_of": "x", "expected_trading_day": "2026-12-07", "overall": "DEGRADED
              "expected": "2026-12-07", "min_acceptable": "2026-12-07", "status": "OK", "fixer": "r"},
             {"domain": "margins", "table": "mcx_margin_daily", "latest": "2026-12-01",
              "expected": "2026-12-07", "min_acceptable": "2026-12-03", "status": "STALE"},
-            {"domain": "commodity_prices", "latest": "2026-11-01", "min_acceptable": "2026-12-03",
+            {"domain": "watchlist", "latest": "2026-11-01", "min_acceptable": "2026-12-03",
              "status": "INFO_STALE"},
             {"domain": "quarterly", "kind": "code", "latest_present": "Q2 FY27",
              "last_reportable": "Q2 FY27", "status": "OK"},

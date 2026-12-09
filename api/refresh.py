@@ -15,11 +15,23 @@ the snapshot, was removed: MCX's Akamai blocks cloud IPs, so it only added
 """
 from lib.api_handler import JSONHandler, CACHE_SNAPSHOT
 from lib.mcx_config import (
-    TRADING_DAYS, session_shape, traded_minutes,
-    DAY_MULTIPLIER, DAY_DESCRIPTION,
-    get_day_type, project_full_day,
-    calc_revenue, calc_uncertainty, now_ist, is_market_open,
+    session_shape, traded_minutes, DAY_DESCRIPTION,
+    get_day_type, project_full_day, calc_revenue, now_ist,
     SUPABASE_ANON_KEY, supabase_read, calendar_status,
+)
+
+# What GET serves: the fields the frontend reads (shell.js: timestamp, proj_rev_cr,
+# session_closed; today.js: the rest; value.js: proj_rev_cr). The snapshot row's
+# other columns (stored revenue / projection in ₹ Cr, confidence, uncertainty,
+# data_source, ...) and the old band (rev_low / rev_high) were sent and never read.
+# Today's likely range comes from view=home (lib/home_view.py), not from here.
+SERVED_KEYS = (
+    "success", "timestamp", "trading_date", "session_closed", "elapsed_min",
+    "elapsed_pct", "range_min", "day_type", "day_description",
+    "fut_notl_cr", "opt_notl_cr", "opt_prem_cr", "active_futures", "active_options",
+    "top_futures", "top_options",
+    "booked_fut_rev_cr", "booked_opt_rev_cr", "booked_rev_cr",
+    "proj_fut_rev_cr", "proj_opt_rev_cr", "proj_rev_cr", "opening_artifact",
 )
 
 
@@ -149,57 +161,36 @@ class handler(JSONHandler):
                     pass  # Never let the clamp crash the serve path.
                 result = {
                     "success": True,
-                    "source": "supabase_cache",
                     "timestamp": row.get("captured_at", ""),
                     **{k: row[k] for k in row if k not in ("id", "captured_at")},
                 }
                 # Enrich with computed fields the frontend expects
                 elapsed = result.get("elapsed_min") or 0
-                shape = session_shape(today)
-                total_min = shape["total"]
+                total_min = session_shape(today)["total"]
                 traded = traded_minutes(elapsed, today)
-                elapsed_pct = round(traded / total_min * 100, 1) if total_min > 0 else 0
-                result["elapsed_pct"] = elapsed_pct
-                result["session_total_min"] = total_min
-                result["session_type"] = shape["type"]
+                result["elapsed_pct"] = round(traded / total_min * 100, 1) if total_min > 0 else 0
                 result["range_min"] = traded   # see process_market_data
 
                 fut_n = result.get("fut_notl_cr") or 0
-                opt_n = result.get("opt_notl_cr") or 0
                 opt_p = result.get("opt_prem_cr") or 0
-                result["total_notl_cr"] = round(fut_n + opt_n, 2)
 
-                # Project full-day if session not closed
                 day_type = result.get("day_type") or get_day_type(now_ist())
                 result["day_type"] = day_type
                 result["day_description"] = DAY_DESCRIPTION.get(day_type, "")
-                result["day_multiplier"] = result.get("day_multiplier") or DAY_MULTIPLIER.get(day_type, 1.0)
 
-                if result.get("proj_fut_cr") is None or result.get("proj_opt_cr") is None:
-                    pf, po, conf = project_full_day(fut_n, opt_p, elapsed, day_type,
-                                                    trading_date=today)
-                    result["proj_fut_cr"] = round(pf, 2)
-                    result["proj_opt_cr"] = round(po, 2)
-                    _, _, _, total_rev = calc_revenue(pf, po)
-                    result["proj_total_rev"] = round(total_rev, 4)
-                    result["confidence"] = conf
-
-                time_pct = traded / total_min if total_min > 0 else 0
-                dual = result.get("dual_call", False)
-                unc = calc_uncertainty(time_pct, day_type, dual)
-                result["uncertainty_pct"] = round(unc * 100, 1)
-                proj_total = result.get("proj_total_rev") or result.get("total_rev_cr") or 0
-                result["rev_low"] = round(proj_total * (1 - unc), 2)
-                result["rev_high"] = round(proj_total * (1 + unc), 2)
-                result["trading_days"] = TRADING_DAYS
-                result.update(_revenue_fields(fut_n, opt_p, result["proj_fut_cr"], result["proj_opt_cr"]))
+                # The relay stores the projection; project here only if a row lacks it
+                proj_fut, proj_opt = result.get("proj_fut_cr"), result.get("proj_opt_cr")
+                if proj_fut is None or proj_opt is None:
+                    pf, po, _ = project_full_day(fut_n, opt_p, elapsed, day_type, trading_date=today)
+                    proj_fut, proj_opt = round(pf, 2), round(po, 2)   # as stored by the relay
+                result.update(_revenue_fields(fut_n, opt_p, proj_fut, proj_opt))
 
                 # Surface the opening-artifact flag so the frontend doesn't
                 # trust the projection derived from a stale opening cumulative.
                 if opening_artifact:
                     result["opening_artifact"] = True
-                    result["confidence"] = "untrusted"
 
+                result = {k: result[k] for k in SERVED_KEYS if k in result}
                 self.send_json(result, cache=CACHE_SNAPSHOT)
             else:
                 self.send_json({"success": False, "error": "No data for today yet. Run the local relay script."})

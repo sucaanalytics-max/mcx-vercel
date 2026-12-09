@@ -33,46 +33,6 @@
   },
   "rewrites": [
     {
-      "source": "/api/refresh",
-      "destination": "/api/refresh"
-    },
-    {
-      "source": "/api/commodities",
-      "destination": "/api/commodities"
-    },
-    {
-      "source": "/api/mcxprice",
-      "destination": "/api/mcxprice"
-    },
-    {
-      "source": "/api/valuation",
-      "destination": "/api/valuation"
-    },
-    {
-      "source": "/api/models",
-      "destination": "/api/models"
-    },
-    {
-      "source": "/api/analytics",
-      "destination": "/api/analytics"
-    },
-    {
-      "source": "/api/cron",
-      "destination": "/api/cron"
-    },
-    {
-      "source": "/api/quarterly",
-      "destination": "/api/quarterly"
-    },
-    {
-      "source": "/api/exchange_dashboard",
-      "destination": "/api/exchange_dashboard"
-    },
-    {
-      "source": "/api/commodity_dashboard",
-      "destination": "/api/commodity_dashboard"
-    },
-    {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }
@@ -88,7 +48,7 @@
     },
     {
       "path": "/api/cron?job=commodity_signals&mode=recent",
-      "schedule": "20 14 * * 1-5"
+      "schedule": "40 2 * * 2-6"
     },
     {
       "path": "/api/cron?job=momentum&mode=recent",

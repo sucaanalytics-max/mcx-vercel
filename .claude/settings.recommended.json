@@ -9,7 +9,6 @@
       "Bash(/opt/homebrew/bin/python3 scripts/run_cron.py:*)",
       "Bash(/opt/homebrew/bin/python3 scripts/daily_verify.py:*)",
       "Bash(/opt/homebrew/bin/python3 scripts/bhav_refresh.py:*)",
-      "Bash(/opt/homebrew/bin/python3 scripts/commodity_price_refresh.py:*)",
       "Bash(/opt/homebrew/bin/python3 scripts/backfill_oi_participants.py:*)",
       "Bash(/opt/homebrew/bin/python3 scripts/price_refresh.py:*)",
       "Bash(/opt/homebrew/bin/python3 scripts/margin_refresh.py:*)",

@@ -18,7 +18,6 @@ Sonnet except `quarterly-updater`=Opus). Dispatch in DEPENDENCY ORDER using each
 domain's `depends_on`: fix upstream domains (revenue, share_price, commodity)
 before the signal domains that read them. Pass each fixer the
 `expected_trading_day` from the scan. Collect each fixer's JSON result.
-- `commodity_prices` blocked on the SQL grant → record it, do not retry.
 - `margins` result `source_stale` → not a failure; record and move on.
 - `relay_coverage` STALE has no fixer either: the expected day's snapshots stop
   before its close (or are missing), and a past session's snapshots cannot be
