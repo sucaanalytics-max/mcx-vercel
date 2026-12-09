@@ -344,7 +344,7 @@
 
   function bandHead(stocks) {
     const ok = okStocks(stocks);
-    if (!ok.length) return { kicker: 'ADR bands', head: 'No stock could be computed.', deck: '' };
+    if (!ok.length) return { kicker: 'ADR bands', head: 'No stock could be computed.', deck: '', dataTo: null };
     const counted = ok.filter(bandCounted), context = ok.filter(s => !bandCounted(s) && fitOk(s)).map(s => s.name);
     const noFit = ok.filter(s => !fitOk(s)).map(s => s.name);
     const flagged = counted.filter(s => isBuy(s.today.state)), exits = counted.filter(s => isExit(s.today.state));
@@ -359,7 +359,9 @@
     const how = ratio.length ? `${ratio.join(' and ')} bands on actual ÷ line` : 'bands in ₹';
     const ctx = context.length ? `${context.join(' and ')}: shown for context, not counted as flags` : '';
     const nf = noFit.length ? `${noFit.join(' and ')}: revenue line doesn't fit, no bands` : '';
-    return { kicker: 'ADR bands', head, deck: [bandThrough(stocks), how, ctx, nf].filter(Boolean).join(' · ') };
+    // "data to" in the kicker: the latest date any stock shows
+    const dataTo = ok.map(s => s.today.date).filter(Boolean).sort().slice(-1)[0] || null;
+    return { kicker: 'ADR bands', head, deck: [bandThrough(stocks), how, ctx, nf].filter(Boolean).join(' · '), dataTo };
   }
 
   // What it would take to turn up: price below line − 1 SD, with the 10-day above the 45-day
@@ -419,14 +421,15 @@
   // Rows a view can draw (the ratio view needs MIN_OBS days of its own history)
   const viewRows = (rows, view) => rows.filter(r => r[BAND_VIEWS[view].line] !== undefined && r[BAND_VIEWS[view].line] !== null);
 
-  // "data through …" for the kicker. The stocks' latest rows can differ (Angel One's MTF revenue
-  // lands a day after its other segments; NSE holidays), so name each stock's date when they do.
+  // "data through …" for the deck, only when the stocks' latest rows differ (Angel One's MTF revenue
+  // lands a day after its other segments; NSE holidays): then it names each stock's date. When they
+  // agree, the kicker's "data to" says it.
   const nbsp = s => s.replace(/ /g, ' ');     // keep "24 Nov" on one line on a phone
   function bandThrough(stocks) {
     const ok = okStocks(stocks);
     if (!ok.length) return '';
     const dates = ok.map(s => s.today.date);
-    if (dates.every(d => d === dates[0])) return `data through ${nbsp(fmt.day(dates[0]))}`;
+    if (dates.every(d => d === dates[0])) return '';
     return 'data through ' + ok.map(s => nbsp(`${s.name} ${fmt.dayMonth(s.today.date)}`)).join(', ');
   }
 
@@ -625,13 +628,13 @@
   function renderMomentum() {
     const d = MO.data;
     if (!d) {
-      if (MO.err) { $('moHead').textContent = 'Momentum could not be loaded.'; MCX.ui.error($('moChart'), 'Could not load momentum: ' + MO.err, loadMomentum); }
+      if (MO.err) MCX.ui.failPage('mo', { title: 'Momentum', box: $('moChart'), what: 'momentum', err: MO.err, retry: loadMomentum });
       return;
     }
     const s = d.snapshot, rows = d.history || [];
     const st = streak(rows, 'regime');
     const l = momLede(s, st, rows);
-    $('moKicker').textContent = `Momentum · end of day, ${fmt.dayMonth(s.date)}`;
+    MCX.fresh.kicker($('moKicker'), 'Momentum · end of day', 'momentum', s.date);
     $('moHead').textContent = l.head;
     $('moDeck').textContent = l.deck;
     const cv = MO.oos || momCaveat(rows);
@@ -773,7 +776,7 @@
       + `<h3 class="mo-ev-h">Before the rules were set (signal days to ${MOM_RULES_FIXED_TEXT}; the study itself used September 2024 on)</h3>`
       + evidenceHtml(study, COMPOSITE, 10)
       + tradeHtml(tradeBacktest(h, 1, inStudy));
-  }).catch(e => MCX.ui.error($('moEvidence'), 'Could not load the full history: ' + (e.message || e))));
+  }).catch(e => MCX.ui.fail($('moEvidence'), 'the full history', e)));
 
   // ════════════════════════════════════════════════════════════════════════
   //  Model ensemble
@@ -791,12 +794,12 @@
   function renderEnsemble() {
     const d = EN.data;
     if (!d) {
-      if (EN.err) { $('enHead').textContent = 'The model ensemble could not be loaded.'; MCX.ui.error($('enBuild'), 'Could not load the models: ' + EN.err, loadModels); }
+      if (EN.err) MCX.ui.failPage('en', { title: 'Model ensemble', box: $('enBuild'), what: 'the models', err: EN.err, retry: loadModels });
       return;
     }
     const s = d.snapshot, rows = d.history || [], last = rows[rows.length - 1] || {};
     const l = ensLede(s);
-    $('enKicker').textContent = `Model ensemble · end of day, ${fmt.dayMonth(s.date)}`;
+    MCX.fresh.kicker($('enKicker'), 'Model ensemble · end of day', 'models', s.date);
     $('enHead').textContent = l.head;
     $('enDeck').textContent = l.deck;
     const e = s.ensemble || {}, pos = s.position || {}, ecm = s.ecm || {}, mf = s.multi_factor || {};
@@ -926,7 +929,7 @@
     if (!d.success) throw new Error(d.error || 'No data');
     const ev = forward(d.history || [], 'ensemble_signal', ['STRONG_BUY', 'BUY', 'NEUTRAL', 'SELL', 'STRONG_SELL'], 10, 'price');
     $('enEvidence').innerHTML = evidenceHtml(ev, COMPOSITE, 10);
-  }).catch(e => MCX.ui.error($('enEvidence'), 'Could not load the full history: ' + (e.message || e))));
+  }).catch(e => MCX.ui.fail($('enEvidence'), 'the full history', e)));
 
   // ── Resizing ─────────────────────────────────────────────────────────────
   if (window.ResizeObserver) {
@@ -958,8 +961,7 @@
   function renderOptions() {
     const d = OP.data;
     if (OP.err || !d) {
-      $('opHead').textContent = 'The options feed could not be loaded.';
-      MCX.ui.error($('opRec'), 'Could not load the options feed: ' + (OP.err || 'no data'), loadOptions);
+      MCX.ui.failPage('op', { title: 'Options', head: 'The options feed could not be loaded.', box: $('opRec'), what: 'the options feed', err: OP.err || 'No data', retry: loadOptions });
       return;
     }
     const later = ['opPos', 'opEvent', 'opTrack', 'opNote'].map(id => $(id).closest('.sec'));
@@ -969,13 +971,13 @@
       $('opHead').textContent = 'The options feed is not running yet';
       $('opDeck').textContent = '';
       $('opStats').innerHTML = '';
-      $('opRec').innerHTML = '<p class="note">The paper trader publishes here after its 15:10 run, once the feed tables exist in Supabase and the Mac running it has the service key.</p>'
-        + `<p class="note">${esc(d.error || 'No data yet.')}</p>`;
+      if (d.error) console.warn('Options feed:', d.error);
+      $('opRec').innerHTML = '<p class="note">The paper trader publishes here after its 15:10 run on NSE trading days. Nothing has been published yet.</p>';
       return;
     }
     const f = d.latest, sig = f.signals || {}, l = optLede(f);
     const runAt = (f.run_ts || '').slice(11, 16);
-    $('opKicker').textContent = `Options · paper trades · ${fmt.day(f.trading_date)}${runAt ? `, ${runAt} IST` : ''}`;
+    MCX.fresh.kicker($('opKicker'), 'Options · paper trades', 'options', f.trading_date, { suffix: runAt ? `, ${runAt} IST` : '' });
     $('opHead').textContent = l.head;
     $('opDeck').textContent = l.deck;
 
@@ -1109,13 +1111,11 @@
   function renderBands() {
     const d = BD.data;
     if (BD.err || !d) {
-      $('bdHead').textContent = 'The ADR bands could not be loaded.';
-      $('bdDeck').textContent = '';
-      MCX.ui.error($('bdSnap'), 'Could not load the ADR bands: ' + (BD.err || 'no data'), loadBands);
+      MCX.ui.failPage('bd', { title: 'ADR bands', box: $('bdSnap'), what: 'the ADR bands', err: BD.err || 'No data', retry: loadBands });
       return;
     }
     const h = bandHead(d.stocks);
-    $('bdKicker').textContent = h.kicker;
+    MCX.fresh.kicker($('bdKicker'), h.kicker, 'share_price', h.dataTo);
     $('bdHead').textContent = h.head;
     $('bdDeck').textContent = h.deck;
     renderBandSnap(d);

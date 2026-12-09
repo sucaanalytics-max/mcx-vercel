@@ -206,8 +206,8 @@ const sk = (name, t, method) => ({ name, available: true, method, today: { ...t,
 const bh = M.bandHead([sk('MCX', mcxT, 'ratio'), sk('BSE', bseT, 'rupee')]);
 check('bands headline with no flag', bh.head, 'No buy or exit flag today: both stocks are in band.');
 check('bands kicker drops "under validation"', bh.kicker, 'ADR bands');
-check('bands deck: date and the band method', bh.deck, 'data through Thu\u00a019\u00a0Nov · MCX bands on actual ÷ line');
-check('bands deck: every stock in ₹', M.bandHead([sk('BSE', bseT, 'rupee')]).deck, 'data through Thu\u00a019\u00a0Nov · bands in ₹');
+check('bands deck: the band method; the date is the kicker\'s "data to"', [bh.deck, bh.dataTo], ['MCX bands on actual ÷ line', mcxT.date]);
+check('bands deck: every stock in ₹', M.bandHead([sk('BSE', bseT, 'rupee')]).deck, 'bands in ₹');
 check('bands headline, three in band', M.bandHead([sk('MCX', mcxT), sk('BSE', bseT), sk('X', mcxT)]).head, 'No buy or exit flag today: all three stocks are in band.');
 check('bands headline names a flagged stock', M.bandHead([{ name: 'BSE', available: true, today: { ...bseT, z: -1.2, ratio: 1.02, state: 'TURNING UP' } },
   { name: 'MCX', available: false }]).head, 'BSE is flagged: turning up.');
@@ -235,7 +235,7 @@ check('no fit: the deck says so, and it is not called context', M.bandHead([sk('
 check('no fit: a bad-fit stock that is not context-only is not counted either',
   M.bandHead([sk('MCX', mcxT, 'ratio'), { ...sk('BSE', { ...bseT, state: 'TURNING UP', z: -1.2, ratio: 1.02 }, 'rupee'), fit_ok: false }]).head,
   'No buy or exit flag today: MCX is in band.');
-check('bands headline when nothing loaded', M.bandHead([{ name: 'BSE', available: false }]), { kicker: 'ADR bands', head: 'No stock could be computed.', deck: '' });
+check('bands headline when nothing loaded', M.bandHead([{ name: 'BSE', available: false }]), { kicker: 'ADR bands', head: 'No stock could be computed.', deck: '', dataTo: null });
 check('turn-up needs price only', M.turnUpText(mcxT), 'Needs the price below ₹2,986 (18.1% lower).');
 check('turn-up needs price and trend', M.turnUpText(bseT), 'Needs the price below ₹3,733 and the 10-day revenue average back above the 45-day.');
 check('turn-up needs trend only', M.turnUpText({ ...bseT, close: 3700 }), 'Needs the 10-day revenue average back above the 45-day.');
@@ -265,8 +265,8 @@ check('views: line uses the state fields, ratio the rv_ fields and no states',
 check('views: ratio view keeps only rows that have it', M.viewRows([{ line: 1 }, { line: 2, rv_line: 3 }, { line: 4, rv_line: null }], 'ratio').length, 1);
 // ── ADR bands dates: the stocks can stop on different days (/api/models?view=bands on 25 Nov 2026) ─
 const at = (t, date, close_date) => ({ available: true, today: { ...t, date, close_date } });
-check('kicker: one date when every stock agrees', M.bandThrough([{ name: 'MCX', ...at(mcxT, '2026-11-23') }, { name: 'BSE', ...at(bseT, '2026-11-23') }]),
-  'data through Mon\u00a023\u00a0Nov');
+check('deck: no date of its own when every stock agrees (the kicker has it)', M.bandThrough([{ name: 'MCX', ...at(mcxT, '2026-11-23') }, { name: 'BSE', ...at(bseT, '2026-11-23') }]), '');
+check('kicker "data to": the latest date any stock shows', M.bandHead([{ name: 'MCX', ...at(mcxT, '2026-11-24') }, { name: 'BSE', ...at(bseT, '2026-11-23') }]).dataTo, '2026-11-24');
 check('kicker: each stock’s date when they differ', M.bandThrough([{ name: 'MCX', ...at(mcxT, '2026-11-24') }, { name: 'BSE', ...at(bseT, '2026-11-23') },
   { name: 'Angel One', ...at(angT, '2026-11-20') }, { name: 'X', available: false }]), 'data through MCX\u00a024\u00a0Nov, BSE\u00a023\u00a0Nov, Angel\u00a0One\u00a020\u00a0Nov');
 check('kicker: nothing loaded', M.bandThrough([{ name: 'BSE', available: false }]), '');

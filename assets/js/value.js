@@ -276,7 +276,8 @@
     $('qpBasis').querySelector('[data-basis="all"]').disabled = !nf;
 
     const l = quarterLede(d, all ? 'all' : 'fo');
-    $('qpKicker').textContent = `${cq.quarter} · ${all ? 'F&O plus estimated non-F&O revenue' : 'F&O transaction revenue only'} · data to ${cq.rows_through ? fmt.dayMonth(cq.rows_through) : '—'}, ${cq.trading_days_elapsed} of ${cq.trading_days_total} sessions`;
+    MCX.fresh.kicker($('qpKicker'), `${cq.quarter} · ${all ? 'F&O plus estimated non-F&O revenue' : 'F&O transaction revenue only'} · ${cq.trading_days_elapsed} of ${cq.trading_days_total} sessions`,
+      'revenue', cq.rows_through);
     $('qpHead').textContent = l.head;
     $('qpDeck').textContent = l.deck;
 
@@ -353,8 +354,12 @@
     MCX.getJSON('/api/quarterly').then(d => {
       if (!d.success) throw new Error(d.error || 'No data');
       QS.data = d; QS.at = Date.now(); renderQuarter();
-    }).catch(e => MCX.ui.error($('qpChart'), 'Could not load the quarter: ' + e.message, mountQuarter));
+    }).catch(e => MCX.ui.failPage('qp', { title: 'Quarter P&L', box: $('qpChart'), what: 'the quarter', err: e, retry: mountQuarter }));
   }
+  // After a refresh: the button re-reads the quarter; the 2-minute poll only once this copy is older
+  // than the daily views' 30 minutes (the quarter's figures move once a day, at the close).
+  const quarterDue = info => !!QS.data && (info.manual || Date.now() - QS.at >= MCX.range.DAILY_TTL);
+  function refreshQuarter(info) { if (quarterDue(info)) { QS.at = 0; mountQuarter(); } }
 
   $('qpBasis').addEventListener('click', e => {
     const b = e.target.closest('button[data-basis]');
@@ -542,7 +547,11 @@
     const c0 = v.snapshot && v.snapshot.eps_chain, md = $('mdRunRate');      // the method note, from the live constants
     if (c0 && md) md.textContent = `run-rate EPS = (45-day revenue per day × ${c0.trading_days} + ₹${num(c0.non_fo_rev_cr, 1)} Cr) × ${num(c0.pat_margin * 100, 1)}% ÷ shares\nfair value   = run-rate EPS × median P/E of the last 252 days`;
     const h = v.house;
-    if (!h) { MCX.ui.error($('fvStats'), v.house_error ? 'House model unavailable: ' + v.house_error : 'No house model.', mountFairValue); return; }
+    if (!h) {
+      if (v.house_error) console.warn('House model:', v.house_error);
+      MCX.ui.error($('fvStats'), 'The house model is not available right now. Try again in a minute.', mountFairValue);
+      return;
+    }
     if (!FV.inp) { FV.inp = houseInputs(h); FV.calc = houseCalc(FV.inp, h.shares_cr, MCX.market.ist().iso); renderInputs(h); }
     renderHouse();
     renderBand();
@@ -574,12 +583,12 @@
   function renderHouse() {
     const v = FV.data, h = v.house, snap = v.snapshot, c = snap.eps_chain, pb = v.pe_bands, fv = snap.fair_value;
     const cp = currentPrice();
-    if (!cp) { MCX.ui.error($('fvStats'), 'No share price yet.', mountFairValue); return; }
+    if (!cp) { MCX.ui.error($('fvStats'), 'The share price has not loaded yet. Try again in a minute.', mountFairValue); return; }
     const inp = FV.inp, price = cp.price, pe = pb.mean;
     const hc = FV.calc = houseCalc(inp, h.shares_cr, MCX.market.ist().iso), t = hc.today;
     syncInputs(h);
     const l = fvLede(price, t, inp, v);
-    $('fvKicker').textContent = `Fair value · two views · ADR to ${fmt.dayMonth(v.data_quality.latest_valuation_date)}, price ${cp.label}`;
+    MCX.fresh.kicker($('fvKicker'), `Fair value · two views · price ${cp.label}`, 'valuation', (v.data_quality || {}).latest_valuation_date);
     $('fvHead').textContent = l.head;
     $('fvDeck').textContent = l.deck;
     const implied = revenuePricedIn(price, pe, c);
@@ -687,7 +696,7 @@
     fetchRanged(valUrl()).then(d => {
       if (!d.success) throw new Error(d.error || 'No data');
       FV.data = d; renderFairValue();
-    }).catch(e => MCX.ui.error($('fvStats'), 'Could not load fair value: ' + e.message, mountFairValue));
+    }).catch(e => MCX.ui.failPage('fv', { title: 'Fair value', box: $('fvStats'), what: 'fair value', err: e, retry: mountFairValue }));
     MCX.poll.kick('cmp');
   }
   MCX.store.on('price', () => { if (FV.data && MCX.router.current() === 'val-fv') renderFairValue(); });
@@ -751,7 +760,7 @@
     if (!SC.built || !SC.rev || !SC.shares || !SC.days || !SC.cmp) return;   // waiting for the backend figures
     const a = scA(), base = yearModel(SC.rev, SC.pe, a), cmp = SC.cmp, gap = (base.price / cmp - 1) * 100;
     const cp = currentPrice(), t = MCX.store.get('ttmEps');
-    $('scKicker').textContent = `Scenarios · price ₹${num(cmp, 0)}${cp ? `, ${cp.label}` : ''} · revenue per day starts at today’s projection`;
+    MCX.fresh.kicker($('scKicker'), `Scenarios · price ₹${num(cmp, 0)}${cp ? `, ${cp.label}` : ''} · revenue per day starts at today’s projection`, 'valuation', SC.dataTo);
     $('scHead').textContent = `At ₹${num(SC.rev, 2)} Cr a day and ${num(SC.pe, 1)}×, a year of earnings supports ₹${num(base.price, 0)} a share, `
       + (Math.abs(gap) < 0.5 ? 'level with the price.' : `${Math.abs(gap).toFixed(0)}% ${gap > 0 ? 'above' : 'below'} the price.`);
     $('scDeck').textContent = `That is EPS of ₹${num(base.eps, 2)} on ${num(SC.shares, 3)} Cr shares and ${Math.round(SC.days)} sessions, after ₹${num(SC.opex, 0)} Cr of costs and ${num(SC.tax, 1)}% tax. `
@@ -839,11 +848,18 @@
     Promise.all([fetchRanged(valUrl()), q]).then(([v, qd]) => {
       if (!v.success) throw new Error(v.error || 'No valuation data');
       if (!FV.data) FV.data = v;
+      SC.dataTo = (v.data_quality || {}).latest_valuation_date;
       fillScenarioInputs(v, qd);
       renderScenarios();
       renderEarningsTables();
-    }).catch(e => MCX.ui.error($('scDeck'), 'Could not load the backend figures: ' + e.message, mountScenarios));
+    }).catch(e => MCX.ui.failPage('sc', { title: 'Scenarios', box: $('scDeck'), what: 'the starting figures', err: e, retry: mountScenarios }));
     MCX.poll.kick('cmp');
+  }
+  // After a refresh: read the quarter again on the same terms as Quarter P&L, and the valuation when it was dropped
+  function refreshScenarios(info) {
+    const q = quarterDue(info);
+    if (q) QS.data = null;
+    if (q || MCX.range.readsAny('val-scen', info.dropped)) mountScenarios();
   }
 
   const num0 = el => { const v = parseFloat(el.value); return isFinite(v) ? v : null; };
@@ -872,5 +888,6 @@
     if (MCX.router.current() === 'val-scen') renderScenarios();
   });
 
-  MCX.value = { quarter: { mount: mountQuarter }, fairValue: { mount: mountFairValue }, scenarios: { mount: mountScenarios } };
+  MCX.value = { quarter: { mount: mountQuarter, refresh: refreshQuarter }, fairValue: { mount: mountFairValue },
+                scenarios: { mount: mountScenarios, refresh: refreshScenarios } };
 })();

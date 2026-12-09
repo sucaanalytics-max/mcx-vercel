@@ -8,7 +8,7 @@
   // pages: the .page elements shown for the route. legacy: the old tab id that links here.
   const ROUTES = [
     { id: 'today', path: '/today', section: 'today', title: 'Today', pages: ['tabPredictor'], legacy: 'tabPredictor',
-      mount: () => MCX.today.mount() },
+      mount: () => MCX.today.mount(), onRefresh: () => {} },     // Today redraws itself from the 'refresh' store
     { id: 'rev-trends', path: '/revenue/trends', section: 'revenue', title: 'Trends', pages: ['tabExchange'], legacy: 'tabExchange',
       mount: () => MCX.revenue.trends.mount() },
     { id: 'rev-season', path: '/revenue/seasonality', section: 'revenue', title: 'Seasonality', pages: ['pageRevSeason'],
@@ -16,11 +16,11 @@
     { id: 'rev-cmd', path: '/revenue/commodities', section: 'revenue', title: 'Commodities', pages: ['tabCommodity'], legacy: 'tabCommodity',
       mount: () => MCX.revenue.cmd.mount() },
     { id: 'val-q', path: '/value/quarter', section: 'value', title: 'Quarter P&L', pages: ['tabQuarterly'], legacy: 'tabQuarterly',
-      mount: () => MCX.value.quarter.mount() },
+      mount: () => MCX.value.quarter.mount(), onRefresh: info => MCX.value.quarter.refresh(info) },
     { id: 'val-fv', path: '/value/fair-value', section: 'value', title: 'Fair value', pages: ['tabValuation'], legacy: 'tabValuation',
       mount: () => MCX.value.fairValue.mount() },
     { id: 'val-scen', path: '/value/scenarios', section: 'value', title: 'Scenarios', pages: ['tabForecast'], legacy: 'tabForecast',
-      mount: () => MCX.value.scenarios.mount() },
+      mount: () => MCX.value.scenarios.mount(), onRefresh: info => MCX.value.scenarios.refresh(info) },
     { id: 'sig-mom', path: '/signals/momentum', section: 'signals', title: 'Momentum', pages: ['tabMomentum'], legacy: 'tabMomentum',
       mount: () => MCX.signals.momentum.mount() },
     { id: 'sig-ens', path: '/signals/ensemble', section: 'signals', title: 'Model ensemble', pages: ['pageSigEnsemble'],
@@ -49,6 +49,8 @@
   MCX.router.onChange(r => {
     lastInSection[r.section] = r.path;
     $('presentBtn').hidden = r.id !== 'today';
+    // "as of HH:MM IST" is the live snapshot's time: Today's. Other pages say "data to <date>" in their kicker.
+    $('refreshMeta').hidden = r.id !== 'today';
     document.querySelectorAll('[data-route]').forEach(a => {
       if (a.dataset.route === r.id) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
@@ -167,22 +169,27 @@
       // The relay pushes a snapshot every 15 minutes; a manual refresh re-reads it.
       // (The old POST path asked Vercel to fetch MCX itself, which Akamai blocks.)
       const data = await MCX.getJSON('/api/refresh');
+      if (data && data.mcx_holidays) MCX.fresh.setHolidays(data.mcx_holidays);
       MCX.store.set('refresh', data);
+      let dropped = null;
       if (data.success) {
-        clearRangedCache(manual ? undefined : { liveOnly: true });   // the button refetches everything
+        dropped = clearRangedCache(manual ? undefined : { liveOnly: true });   // the button refetches everything
         MCX.store.set('liveRevenue', { value: data.proj_rev_cr, live: !data.session_closed });
         showSnapshotTime(data);
         if (manual) MCX.ui.toast('Data refreshed');
       } else if (manual) {
         // No snapshot today (weekend, holiday, before the open): the daily figures can still have
-        // moved (the 07:00 check), so drop them all; the next page opened reads them again.
-        clearRangedCache();
-        if (/^No data for today/.test(data.error || '')) MCX.ui.toast('No live snapshot yet today. Daily figures reloaded.');
-        else MCX.ui.toast('Refresh failed' + (data.error ? ': ' + data.error : ''), 'error');
+        // moved (the 07:00 check), so drop them all and read the open page's again.
+        dropped = clearRangedCache();
+        if (/^No (data|live snapshot) for today/.test(data.error || '')) MCX.ui.toast(MCX.market.noLiveText() + ' Daily figures reloaded.');
+        else { console.warn('Refresh:', data.error); MCX.ui.toast('Refresh failed. ' + MCX.ui.plain(data.error), 'error'); }
       }
+      // Redraw the page on screen from what the refresh dropped (the others re-read when shown)
+      if (dropped) MCX.router.refreshed({ manual: !!manual, dropped });
     } catch (e) {
+      console.warn('Refresh:', e);
       MCX.store.set('refresh', { success: false, error: e && e.message ? e.message : 'Network error' });
-      if (manual) MCX.ui.toast(e && e.message ? e.message : 'Network error', 'error');
+      if (manual) MCX.ui.toast('Refresh failed. ' + MCX.ui.plain(e), 'error');
     } finally {
       refreshing = false;
       btn.classList.remove('loading'); btn.disabled = false; btn.removeAttribute('aria-busy');

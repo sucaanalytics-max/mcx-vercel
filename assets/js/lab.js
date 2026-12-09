@@ -164,24 +164,38 @@
   const DG = { home: null, an: null, width: 0, hourly: null };
   const TM = MCX.todayModel;
 
+  // Two sources: the projection check (view=home's accuracy) and the signal diagnostics (analytics).
+  // Either can fail on its own; each failure shows where its sections would be, with Retry, and a
+  // page with neither says so in its headline instead of staying on "Loading…".
   function loadDiagnostics() {
-    const a = fetchRanged('/api/exchange_dashboard?view=home').then(d => { if (d.success) DG.home = d; });
-    const b = fetchRanged('/api/analytics?fields=page').then(d => { if (!d.success) throw new Error(d.error || 'No data'); DG.an = d; });
+    const need = (url, key) => fetchRanged(url).then(d => { if (!d.success) throw new Error(d.error || 'No data'); DG[key] = d; });
+    const a = need('/api/exchange_dashboard?view=home', 'home'), b = need('/api/analytics?fields=page', 'an');
     return Promise.allSettled([a, b]).then(rs => {
-      DG.err = rs.map(r => r.status === 'rejected' ? (r.reason && r.reason.message) || String(r.reason) : null).filter(Boolean).join('; ');
+      DG.homeErr = rs[0].status === 'rejected' ? rs[0].reason : null;
+      DG.anErr = rs[1].status === 'rejected' ? rs[1].reason : null;
       renderDiagnostics();
     });
   }
 
   function renderDiagnostics() {
     const acc = DG.home && DG.home.accuracy, an = DG.an;
-    if (!acc && !an) { if (DG.err) MCX.ui.error($('dgTrust'), 'Could not load diagnostics: ' + DG.err, loadDiagnostics); return; }
+    if (!acc && !an) {
+      if (DG.homeErr || DG.anErr) MCX.ui.failPage('dg', { title: 'Diagnostics', box: $('dgTrust'), what: 'the diagnostics', err: DG.anErr || DG.homeErr, retry: loadDiagnostics });
+      return;
+    }
     const l = diagLede(acc, an);
-    $('dgKicker').textContent = acc ? `Diagnostics · measured on ${acc.sessions} normal trading days, ${fmt.span(acc.first, acc.last)}` : 'Diagnostics';
+    const dates = an && an.factor_series && an.factor_series.dates;
+    MCX.fresh.kicker($('dgKicker'), acc ? `Diagnostics · measured on ${acc.sessions} normal trading days since ${fmt.dayMonth(acc.first)}` : 'Diagnostics',
+      'models', dates && dates.length ? dates[dates.length - 1] : null);
     $('dgHead').textContent = l.head;
     $('dgDeck').textContent = l.deck;
     if (acc) renderTrust(acc);
+    else { $('dgTrustTable').textContent = ''; $('dgTrustBasis').textContent = ''; MCX.ui.fail($('dgTrust'), 'the projection check', DG.homeErr || 'No data', loadDiagnostics); }
     if (an) { renderIc(an); renderWeights(an); renderCorr(an); renderState(an); }
+    else {
+      ['dgIcStats', 'dgWeights', 'dgCorr', 'dgCorrBasis', 'dgState'].forEach(id => { $(id).textContent = ''; });
+      MCX.ui.fail($('dgIc'), 'the signal diagnostics', DG.anErr || 'No data', loadDiagnostics);
+    }
     DG.width = $('diagnostics').clientWidth;
   }
 
@@ -297,7 +311,7 @@
       if (started) return; started = true;
       box.innerHTML = '<span class="skel"></span> <span class="note">Re-running 90 days of snapshots…</span>';
       fetchRanged('/api/analytics?section=hourly_accuracy').then(d => { if (!d.success) throw new Error(d.error || 'No data'); renderHourly(d); })
-        .catch(e => MCX.ui.error(box, 'Could not load the intraday check: ' + (e.message || e), () => { started = false; go(); }));
+        .catch(e => MCX.ui.fail(box, 'the intraday check', e, () => { started = false; go(); }));
     };
     $('dgHourlyBtn').addEventListener('click', go);
     if (window.IntersectionObserver) {
@@ -314,13 +328,13 @@
     return fetchRanged('/api/commodity_dashboard?view=oi_participants&fields=page').then(d => {
       if (!d.success) throw new Error(d.error || 'No data');
       PS.data = d; renderPositioning();
-    }).catch(e => MCX.ui.error($('psChart'), 'Could not load participation: ' + (e.message || e), loadPositioning));
+    }).catch(e => MCX.ui.failPage('ps', { title: 'Positioning', box: $('psChart'), what: 'participation', err: e, retry: loadPositioning }));
   }
 
   function renderPositioning() {
     const d = PS.data, g = d.growth_overall;
     const l = posLede(g, d.as_of);
-    $('psKicker').textContent = `Positioning · MCX participant disclosure, ${fmt.dayMonth(d.as_of)}`;
+    MCX.fresh.kicker($('psKicker'), 'Positioning · MCX participant disclosure', 'oi', d.as_of);
     $('psHead').textContent = l.head;
     $('psDeck').textContent = l.deck;
     const top = (d.participants || []).reduce((a, p) => (!a || p.total_participation > a.total_participation ? p : a), null);
@@ -393,13 +407,13 @@
     return fetchRanged('/api/commodity_dashboard?view=margins').then(d => {
       if (!d.success) throw new Error(d.error || 'No data');
       MG.data = d; renderMargins();
-    }).catch(e => MCX.ui.error($('mgTable'), 'Could not load margins: ' + (e.message || e), loadMargins));
+    }).catch(e => MCX.ui.failPage('mg', { title: 'Margins', box: $('mgTable'), what: 'margins', err: e, retry: loadMargins }));
   }
 
   function renderMargins() {
     const d = MG.data, cur = (d.current_margins || []).slice().sort((a, b) => b.total_margin_pct - a.total_margin_pct);
     const l = marginLede(d.margin_changes, cur);
-    $('mgKicker').textContent = `Margins · MCX clearing margins, snapshot of ${fmt.dayMonth(d.as_of)}`;
+    MCX.fresh.kicker($('mgKicker'), 'Margins · MCX clearing margins', 'margins', d.as_of);
     $('mgHead').textContent = l.head;
     $('mgDeck').textContent = l.deck;
     const ex = r => r.total_margin_pct - (r.tender_margin_pct || 0);
