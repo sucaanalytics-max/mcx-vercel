@@ -4,6 +4,10 @@
   ?view=signals&range=…   sector rotation, commodity momentum, today's lineup
   ?view=icomdex&range=…   iCOMDEX sub-index series + latest table
 
+"signal" is the stored activity level: STRONG_BUY … STRONG_SELL are historical
+names for much busier … much quieter than the commodity's own recent history.
+They describe trading activity, not the price; the page labels them that way.
+
 The old default "prices" view (WTI / Henry Hub / USD-INR from
 mcx_commodity_prices) had no caller in the frontend and was removed; a request
 without a known view gets a 400.

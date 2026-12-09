@@ -217,6 +217,7 @@ Rules for every step:
     - Ensemble: label it in-sample and remove the half-life wording.
     - Remove the unsourced claims from `api/models.py:214-215`.
     - Share price: say "close" outside NSE hours.
+    - **Status 9 Dec: done on branch `claude/p2-14-plain-labels-f8a3fd`** (labels and wording only; no model, constant or stored value changed). Commodity pills read Much busier / Busier / Usual / Quieter / Much quieter (column "Activity vs usual"), not Buy/Sell; the stored `commodity_signal` names are unchanged. Momentum's composite card carries the out-of-sample line from every signal day since 11 Mar (on 9 Dec: strong-buy days +0.7% over 10 days, all days +3.1%), whatever range is shown. Ensemble: an in-sample note under the headline, no "expects the gap to close", `half_life_days` no longer served. `/api/models` momentum figures carry their source and an in-sample flag. Share price: "live, HH:MM IST" only during that day's NSE session (by the price's new `market_time`), else "close <date>".
 
 ### P3: performance and cleanup
 15. **Lighter loads.**

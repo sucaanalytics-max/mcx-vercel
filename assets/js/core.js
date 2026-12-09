@@ -145,6 +145,27 @@
     ist: d => istNow(d),
     // NSE equity session, 09:15–15:30 IST on weekdays (exchange holidays not modelled)
     nseOpen(d) { const t = istNow(d); return t.dow >= 1 && t.dow <= 5 && t.min >= 555 && t.min <= 930; },
+    // The share price's label, from /api/mcxprice: "live, 14:45 IST" only while NSE is trading and the
+    // price was set in that day's session (market_time), else "close 8 Dec": the date of the session it
+    // comes from. Without a market_time, the latest weekday session that has ended (holidays unknown).
+    priceLabel(p) {
+      if (!p || !(p.market_time || p.fetched_at)) return 'latest';
+      const at = new Date(p.market_time || p.fetched_at), got = new Date(p.fetched_at || p.market_time);
+      if (isNaN(at) || isNaN(got)) return 'latest';
+      const ta = istNow(at), tg = istNow(got);
+      if (MCX.market.nseOpen(got) && ta.iso === tg.iso) {
+        const hm = n => String(n).padStart(2, '0');
+        return `live, ${hm(Math.floor(ta.min / 60))}:${hm(ta.min % 60)} IST`;
+      }
+      let iso = ta.iso;
+      if (!p.market_time) {
+        let t = got.getTime() + 330 * 60000;
+        const ended = tg.dow >= 1 && tg.dow <= 5 && tg.min > 930;
+        if (!ended) do { t -= 86400000; } while ([0, 6].includes(new Date(t).getUTCDay()));
+        iso = new Date(t).toISOString().slice(0, 10);
+      }
+      return `close ${MCX.fmt.dayMonth(iso)}`;
+    },
     // MCX close for a trading date ('YYYY-MM-DD'), minutes since midnight IST: 23:55 while the US
     // is on standard time (Monday after the 1st Sunday of November to the Friday before the 2nd
     // Sunday of March), else 23:30. Mirrors session_end() in lib/mcx_config.py.
