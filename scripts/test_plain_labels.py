@@ -60,7 +60,8 @@ check("market_time: missing or bad → None", [mcxprice._iso_from_epoch(None), m
 
 class FakeTicker:
     def __init__(self, _sym):
-        self.fast_info = {"last_price": 4113.0, "previous_close": 4116.0}
+        self.fast_info = {"last_price": 4113.0, "previous_close": 4116.0,
+                          "regular_market_previous_close": 4116.0}
 
     def get_history_metadata(self):
         return {"regularMarketTime": 1796807747}
