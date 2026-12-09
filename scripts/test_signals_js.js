@@ -110,6 +110,9 @@ check('caveat: strong buy below all days after the cutoff → breakdown wording'
 const good = seq(['HOLD', 'HOLD', 'HOLD', 'HOLD', 'HOLD', 'HOLD', 'HOLD', 'STRONG_BUY', 'HOLD', 'HOLD', 'HOLD', 'HOLD', 'HOLD'], [100, 100, 100, 100, 100, 100, 100, 100, 100, 120, 120, 120, 120]);
 const cg = M.momCaveat(good, 2);
 check('caveat: strong buy above all days → neutral record, no breakdown claim', [cg.broken, /not held up/.test(cg.text)], [false, false]);
+check('caveat: the composite card gets the short out-of-sample line', /^Since 11 Mar, out of sample: strong-buy days −\d+\.\d% over 2 days, all days [+−]\d+\.\d%$/.test(cv.short), true);
+check('caveat: a record that holds up gets the same line, with its own figures', /^Since 11 Mar, out of sample: strong-buy days \+\d+\.\d% over 2 days/.test(cg.short), true);
+check('caveat: history starting after 11 Mar has no short line', M.momCaveat(good.map(r => Object.assign({}, r, { date: '2026-05' + r.date.slice(7) })), 2).short, null);
 check('caveat: nothing to say without a strong-buy outcome', M.momCaveat(seq(['HOLD', 'HOLD', 'HOLD'], [1, 2, 3], 12), 2), null);
 
 // ── Model ensemble ─────────────────────────────────────────────────────────
@@ -131,8 +134,11 @@ check('price gap in the lead', M.ensLede(Object.assign({}, es, { ecm: Object.ass
   'The model ensemble reads buy, led by the price’s gap to fair value sitting well below its 60-day norm.');
 check('ECM paragraph', M.ecmText(es, 16.32),
   'The price, ₹3,263.5, is 11.0% above the data-driven fair value of ₹2,941. Over the last 60 days the gap has averaged +16.3%, so today it is 0.73 standard deviations below its norm. '
-  + 'The model expects the gap to rise back toward its norm, which reads as room for the price to gain on fair value.');
-check('ECM paragraph, gap above its norm', / expects the gap to fall back toward its norm, which reads as a drag /.test(M.ecmText(Object.assign({}, es, { ecm: Object.assign({}, es.ecm, { z_score: 1.2 }) }), 16.32)), true);
+  + 'The score counts a gap below its norm in favour of the price. That assumes the gap closes; MCX’s price has not been shown to do so.');
+check('ECM paragraph, gap above its norm', / counts a gap above its norm against the price\. That assumes the gap closes/.test(M.ecmText(Object.assign({}, es, { ecm: Object.assign({}, es.ecm, { z_score: 1.2 }) }), 16.32)), true);
+check('ECM paragraph, gap near its norm', / close to its norm, so this part adds little to the score\.$/.test(M.ecmText(Object.assign({}, es, { ecm: Object.assign({}, es.ecm, { z_score: 0.3 }) }), 16.32)), true);
+check('no ensemble text promises the gap will close or names a half-life',
+  [-2, -0.7, 0, 0.7, 2].some(zz => /expects|half-life|revert/i.test(M.ecmText(Object.assign({}, es, { ecm: Object.assign({}, es.ecm, { z_score: zz }) }), 16.32))), false);
 check('activity pill describes the multi-factor reading, not a second buy/sell call',
   ['STRONG_BUY', 'BUY', 'NEUTRAL', 'SELL', 'STRONG_SELL'].map(k => M.ACTIVITY[k][2]),
   ['Activity well above its norm', 'Activity above its norm', 'Activity near its norm', 'Activity below its norm', 'Activity well below its norm']);

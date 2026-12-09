@@ -379,7 +379,7 @@
   function currentPrice() {
     const live = MCX.store.get('price');
     const snap = FV.data && FV.data.snapshot;
-    if (live && live.price) return { price: live.price, change: live.change_pct, label: live.fetched_at ? `live, ${new Date(live.fetched_at).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' })} IST` : 'live' };
+    if (live && live.price) { const label = MCX.market.priceLabel(live); return { price: live.price, change: live.change_pct, label, live: /^live/.test(label) }; }
     return snap && snap.latest_price ? { price: snap.latest_price, change: null, label: `close ${fmt.dayMonth(snap.latest_price_date)}` } : null;
   }
 
@@ -585,7 +585,7 @@
     const implied = revenuePricedIn(price, pe, c);
     const hs = HOUSE_STATE[l.state];
     $('fvStats').innerHTML =
-      stat('Share price', `₹${num(price, 0)}`, `${cp.change !== null && cp.change !== undefined ? `<span class="${cp.change >= 0 ? 'up' : 'down'}">${cp.change >= 0 ? '▲' : '▼'} ${num(Math.abs(cp.change), 2)}%</span> today · ` : ''}NSE, ${esc(cp.label)}`, true)
+      stat('Share price', `₹${num(price, 0)}`, `${cp.change !== null && cp.change !== undefined ? `<span class="${cp.change >= 0 ? 'up' : 'down'}">${cp.change >= 0 ? '▲' : '▼'} ${num(Math.abs(cp.change), 2)}%</span> ${cp.live ? 'today' : 'on the day'} · ` : ''}NSE, ${esc(cp.label)}`, true)
       + stat('Tusk house view', `₹${num(t.base, 0)}`, `<div class="stat-pill"><span class="pill${hs[0] ? ' pill--' + hs[0] : ''}">${hs[1]}</span></div>bear ₹${num(t.bear, 0)} · bull ₹${num(t.bull, 0)} · base ${pct((t.base / price - 1) * 100)} vs price`)
       + stat('Data-driven view', `₹${num(fv.base, 0)}`, `<div class="stat-pill">${sigPill(ddSignal(price, fv))}</div>price ${Math.abs(l.prem).toFixed(1)}% ${l.prem >= 0 ? 'above' : 'below'}`)
       + stat('Revenue priced in', `₹${num(implied, 2)}<small>Cr/day</small>`, `at the data-driven multiple · 45-day average ₹${num(c.ma45_rev_cr, 2)} Cr`);

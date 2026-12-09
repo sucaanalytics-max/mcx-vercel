@@ -193,7 +193,10 @@ def compute_commodity_signals(mode="recent"):
                   if z is not None]
             composite = round(sum(zs) / len(zs), 3) if zs else None
 
-            # Discrete signal
+            # Discrete signal. The names are historical and stay as stored: this
+            # is an activity level (z against the commodity's own history), not a
+            # price call. The page shows them as "Much busier" … "Much quieter"
+            # (signalPill in assets/js/revenue.js).
             signal = "NO_DATA"
             if composite is not None:
                 if composite > 1.5:

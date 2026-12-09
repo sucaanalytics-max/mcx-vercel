@@ -76,6 +76,18 @@ check('live poll window', [
 check('MCX close label in summer', MCX.market.closeLabel('2026-10-28'), '23:30');
 check('closed Sat 11:00 IST', MCX.market.nseOpen(at('2026-10-03T05:30:00Z')), false);
 
+// Share price label (P2-14): "live" only in an NSE session on the price's own day, else the close and its date
+const pl = (market_time, fetched_at) => MCX.market.priceLabel({ market_time, fetched_at });
+check('price: live in NSE hours, by the price\'s own time', pl('2026-12-09T09:18:09Z', '2026-12-09T09:18:15Z'), 'live, 14:48 IST');
+check('price: evening is the day\'s close, not live', pl('2026-12-09T10:00:00Z', '2026-12-09T15:30:00Z'), 'close 9 Dec');
+check('price: before the open it is the previous session\'s close', pl('2026-12-08T10:00:00Z', '2026-12-09T02:00:00Z'), 'close 8 Dec');
+check('price: Saturday shows Friday\'s close', pl('2026-12-11T10:00:00Z', '2026-12-12T06:00:00Z'), 'close 11 Dec');
+check('price: an NSE holiday in trading hours shows the last session, not live', pl('2026-12-24T10:00:00Z', '2026-12-25T06:00:00Z'), 'close 24 Dec');
+check('price: no market time, weekday evening → today', pl(null, '2026-12-09T15:30:00Z'), 'close 9 Dec');
+check('price: no market time, Monday morning → Friday', pl(null, '2026-12-14T02:00:00Z'), 'close 11 Dec');
+check('price: no market time, in hours → live by the fetch time', pl(null, '2026-12-09T05:00:00Z'), 'live, 10:30 IST');
+check('price: nothing to go on', MCX.market.priceLabel({}), 'latest');
+
 // Poll scheduler: runs only while the condition holds, and not more than once per interval
 let runs = 0, allowed = false;
 MCX.poll.every('t', () => runs++, 60000, () => allowed);

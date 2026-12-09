@@ -213,10 +213,13 @@
     return { head, deck: parts.join(' ') };
   }
 
-  // One scale for every signal: text label, arrow, and a state class
+  // One scale for every activity signal: text label, arrow, and a state class. The stored names
+  // (mcx_commodity_signals.commodity_signal: STRONG_BUY … STRONG_SELL) are historical: the composite
+  // z-score is trading activity against its own recent history, not a price call, and its only measured
+  // skill is predicting later activity. So the page names the activity level, not a trade.
   function signalPill(sig) {
-    const M = { STRONG_BUY: ['strong-up', '▲▲', 'Strong buy'], BUY: ['up', '▲', 'Buy'], NEUTRAL: ['', '', 'Neutral'],
-                SELL: ['down', '▼', 'Sell'], STRONG_SELL: ['strong-down', '▼▼', 'Strong sell'] };
+    const M = { STRONG_BUY: ['strong-up', '▲▲', 'Much busier'], BUY: ['up', '▲', 'Busier'], NEUTRAL: ['', '', 'Usual'],
+                SELL: ['down', '▼', 'Quieter'], STRONG_SELL: ['strong-down', '▼▼', 'Much quieter'] };
     const m = M[sig] || ['none', '', 'No data'];
     return `<span class="pill${m[0] ? ' pill--' + m[0] : ''}">${m[1] ? `<span aria-hidden="true">${m[1]}</span>` : ''}${m[2]}</span>`;
   }
@@ -671,10 +674,10 @@
     const dq = d.data_quality || {};
     const date = t.date || dq.latest_date;
     $('cmSigSub').textContent = date ? `Turnover and activity on ${fmt.day(date)}; exchange turnover ₹${num(t.exchange_turnover_cr || 0, 0)} Cr across ${(t.commodities || []).length} commodities` : '';
-    $('cmSignals').innerHTML = table(['Commodity', 'Sector', 'Turnover ₹ Cr', 'Share', 'Signal', 'Composite z', 'Turnover z', 'Open interest z (₹)', 'Volume z'],
+    $('cmSignals').innerHTML = table(['Commodity', 'Sector', 'Turnover ₹ Cr', 'Share', 'Activity vs usual', 'Composite z', 'Turnover z', 'Open interest z (₹)', 'Volume z'],
       (t.commodities || []).map(c => [cname(c.commodity), esc(String(c.head).charAt(0) + String(c.head).slice(1).toLowerCase()), num(c.turnover_cr || 0, 0),
         `${num((c.weight || 0) * 100, 1)}%`, signalPill(c.signal), z(c.composite_z), z(c.turnover_z), z(c.oi_z), z(c.volume_z)]));
-    $('cmMovers').innerHTML = table(['Commodity', 'Sector', 'z before', 'z now', 'Change', 'Signal'],
+    $('cmMovers').innerHTML = table(['Commodity', 'Sector', 'z before', 'z now', 'Change', 'Activity vs usual'],
       (d.top_movers || []).map(m => [cname(m.commodity), esc(String(m.head).charAt(0) + String(m.head).slice(1).toLowerCase()), z(m.prev_z), z(m.curr_z),
         m.delta_z === null || m.delta_z === undefined ? '—' : `<span class="${m.delta_z > 0 ? 'up' : 'down'}">${m.delta_z > 0 ? '▲' : '▼'} ${num(Math.abs(m.delta_z), 2)}</span>`, signalPill(m.signal)]));
     renderRotation();
@@ -715,7 +718,7 @@
   function renderMomentum() {
     const d = CM.mom;
     if (!d) return;
-    $('cmMomentum').innerHTML = table(['Commodity', 'Sector', 'Average composite z', 'Days above zero', 'Latest z', 'Signal'],
+    $('cmMomentum').innerHTML = table(['Commodity', 'Sector', 'Average composite z', 'Days above zero', 'Latest z', 'Activity vs usual'],
       (d.commodity_momentum || []).map(m => [cname(m.commodity), esc(String(m.head).charAt(0) + String(m.head).slice(1).toLowerCase()), z(m.avg_composite_z),
         `${num(m.positive_day_pct, 0)}%`, z(m.latest_z), signalPill(m.signal)]));
   }
