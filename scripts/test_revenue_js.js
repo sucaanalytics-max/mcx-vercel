@@ -108,6 +108,23 @@ check('no clear peak: called fairly even', M.monthModel(flatMP, 14.41).head,
   'Revenue is fairly even through the month: no part of it stands clearly apart from the average session.');
 check('too few rows: no model', M.monthModel({ cal: [], expiry: [] }, 14.41), null);
 
+// Last 20 sessions: weeks split on Monday, not on gaps; special sessions out of the average
+const LS = [
+  { date: '2026-11-05', fut: 3, opt: 9, total: 12 },          // Thu
+  { date: '2026-11-06', fut: 3, opt: 11, total: 14 },         // Fri
+  { date: '2026-11-08', fut: 0.1, opt: 0.25, total: 0.35, special: 'Muhurat trading (Diwali, Sunday)' },  // Sun: still the week of Mon 2 Nov
+  { date: '2026-11-09', fut: 2, opt: 8, total: 10 },          // Mon
+  { date: '2026-11-11', fut: 4, opt: 12, total: 16 },         // Wed, after a Tuesday holiday: same week
+];
+const ls = M.lastSessions(LS, 20);
+check('new week flags (Monday-based; a holiday gap does not split a week)', ls.rows.map(r => r.newWeek), [false, false, false, true, false]);
+check('average leaves out the special session', ls.avg, 13);
+check('busiest / quietest skip the special session', [ls.hi.date, ls.lo.date], ['2026-11-11', '2026-11-09']);
+check('last-sessions lede', ls.head, 'Over the last 4 sessions revenue averaged ₹13.00 Cr a session. The busiest was Wed 11 Nov at ₹16.00 Cr, '
+  + 'the quietest Mon 9 Nov at ₹10.00 Cr; the latest, Wed 11 Nov, was ₹16.00 Cr, 23% above that average.');
+check('keeps only the last n', M.lastSessions(LS, 2).rows.map(r => r.date), ['2026-11-09', '2026-11-11']);
+check('no sessions: no model', M.lastSessions([], 20), null);
+
 // Signal pills: text label always present, one scale
 check('strong buy pill', M.signalPill('STRONG_BUY'), '<span class="pill pill--strong-up"><span aria-hidden="true">▲▲</span>Strong buy</span>');
 check('neutral pill', M.signalPill('NEUTRAL'), '<span class="pill">Neutral</span>');
