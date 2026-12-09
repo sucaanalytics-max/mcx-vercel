@@ -42,8 +42,11 @@ lib/            Shared code, imported by api/ and scripts/
                   holidays (rule-based; the US_HOLIDAY day type), session_weight
                   (a remaining day's share of a full day, for the quarter),
                   is_ordinary_session (the days the live curve, prior and the
-                  quarter's run-rate learn from),
-                  calendar_status, now_ist, FY / quarter labels
+                  quarter's run-rate learn from), CRUDE_OPTIONS_EXPIRIES
+                  (from MCX's Bhavcopy), calendar_status, now_ist, FY / quarter labels
+  month_profile.py  volume within the month (each session / its month's median or
+                  mean; by calendar range and sessions to the crude options expiry):
+                  Seasonality's "Within the month"; study in research/month_profile.py
   curl_session.py curl_cffi session with Chrome impersonation (local only)
   api_handler.py  JSONHandler: JSON + CORS + OPTIONS + no-cache-on-error
   share_price.py  yfinance → mcx_share_price rows for both price writers;
@@ -153,6 +156,9 @@ when that was run). Quarterly actuals are **code**, not a table:
   circular (mid-December), add its full-day, morning-closed and evening-closed
   dates **and** the year to `MCX_CALENDAR_YEARS`; the freshness `calendar`
   domain, `daily_verify` and `/api/refresh?health=1` go red until you do.
+  Extend `CRUDE_OPTIONS_EXPIRIES` at the same time from MCX's Bhavcopy (CRUDEOIL
+  OPTFUT `ExpiryDate`): the crude futures expiry is not "the 19th or the day
+  before" in about a third of months, so never derive it from that rule.
   `options_paper.py` keeps its own NSE calendar (the stock trades on NSE).
 - **Supabase** only through `lib/supabase.py`. PostgREST returns at most 1,000
   rows per request whatever `limit=` says: page with `supabase_read_all` (it
