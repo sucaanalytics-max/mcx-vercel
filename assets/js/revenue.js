@@ -12,6 +12,17 @@
   const pctText = v => `${Math.abs(v).toFixed(0)}%`;
   const share = r => (r.avg_total ? r.avg_opt / r.avg_total * 100 : null);
   const lastYear = q => q.replace(/FY(\d+)/, (_, y) => 'FY' + String(+y - 1).padStart(2, '0'));
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const monthLabel = m => (m.is_average ? 'Average of the last 6 months' : `${MONTHS[m.month - 1]} ${m.year}`);
+
+  // /api/exchange_dashboard's `monthly` is the months newest first, then one extra row: the
+  // per-session average over the last 6 months (is_average, no year / month), the base of each
+  // month's "vs 6 months". Split it off so the 12-row cap and "Show all" count only months, row 0
+  // (the "to date" month) stays the newest month, and the average sits under whichever months show.
+  function monthlyRows(monthly) {
+    const rows = monthly || [];
+    return { months: rows.filter(r => !r.is_average), avg: rows.find(r => r.is_average) || null };
+  }
 
   // "Revenue is averaging ₹11.25 Cr a day this quarter, more than double a year ago."
   // Early in a quarter (under 5 sessions) it speaks about the last full quarter instead.
@@ -224,7 +235,7 @@
     return `<span class="pill${m[0] ? ' pill--' + m[0] : ''}">${m[1] ? `<span aria-hidden="true">${m[1]}</span>` : ''}${m[2]}</span>`;
   }
 
-  MCX.revenueModel = { expandDaily, cmdTrendRows, trendsLede, rollingSplit, seasonLede, monthModel, lastSessions, cmdLede, signalPill, cname, lastYear };
+  MCX.revenueModel = { expandDaily, cmdTrendRows, trendsLede, rollingSplit, seasonLede, monthModel, lastSessions, cmdLede, signalPill, cname, lastYear, monthLabel, monthlyRows };
   if (window.MCX_TEST) return;
 
   // ════════════════════════════════════════════════════════════════════════
@@ -253,7 +264,6 @@
     $(prefix + 'Deck').textContent = l ? l.deck : '';
   }
   function fail(el, msg, retry) { MCX.ui.error(el, msg, retry); }
-  const monthLabel = m => `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m.month - 1]} ${m.year}`;
   function onResize(el, fn) {
     if (!window.ResizeObserver) return;
     let w = 0, queued = false;
@@ -366,8 +376,13 @@
     const base = r => [String(r.trading_days), num(r.avg_fut, 2), num(r.avg_opt, 2), `<strong>${num(r.avg_total, 2)}</strong>`, share(r) === null ? '—' : `${share(r).toFixed(0)}%`];
     if (TR.period === 'year') return { head: ['Year', 'Sessions', 'Futures', 'Options', 'Total', 'Options share', 'vs year before'],
       rows: ex.fy_summary.map(r => [esc(r.fy) + (r.fy === ex.current_fy ? ' <span class="muted">to date</span>' : ''), ...base(r), chg(r.yoy_total)]) };
-    if (TR.period === 'month') return { head: ['Month', 'Sessions', 'Futures', 'Options', 'Total', 'Options share', 'vs month before', 'vs 6 months'],
-      rows: ex.monthly.map((r, i) => [monthLabel(r) + (i === 0 ? ' <span class="muted">to date</span>' : ''), ...base(r), chg(r.mom_total), chg(r.mo6m_total)]) };
+    if (TR.period === 'month') {
+      // The 6-month average row has no change columns: it is what "vs 6 months" compares with.
+      const { months, avg } = monthlyRows(ex.monthly);
+      return { head: ['Month', 'Sessions', 'Futures', 'Options', 'Total', 'Options share', 'vs month before', 'vs 6 months'],
+        rows: months.map((r, i) => [monthLabel(r) + (i === 0 ? ' <span class="muted">to date</span>' : ''), ...base(r), chg(r.mom_total), chg(r.mo6m_total)]),
+        foot: avg ? { cls: 'row-sep', cells: [monthLabel(avg), ...base(avg), chg(null), chg(null)] } : null };
+    }
     if (TR.period === 'week') return { head: ['Window', 'Sessions', 'Futures', 'Options', 'Total', 'Options share', 'vs week before', 'vs 10 weeks'],
       rows: ex.weekly.map(r => [esc(String(r.label).replace('Trading Days', 'sessions')), ...base(r), chg(r.wow_total), chg(r.wo10w_total)]) };
     return { head: ['Quarter', 'Sessions', 'Futures', 'Options', 'Total', 'Options share', 'vs quarter before', 'vs a year before'],
@@ -377,9 +392,9 @@
   function renderPeriod() {
     const box = $('trPeriod');
     if (!EX) return;
-    const { head, rows } = periodRows();
+    const { head, rows, foot } = periodRows();
     const cap = { quarter: 8, month: 12 }[TR.period];
-    const shown = cap && !TR.all ? rows.slice(0, cap) : rows;
+    const shown = (cap && !TR.all ? rows.slice(0, cap) : rows).concat(foot ? [foot] : []);
     const more = cap && rows.length > cap ? `<button type="button" class="more-btn" id="trMore">${TR.all ? 'Show fewer' : `Show all ${rows.length}`}</button>` : '';
     box.innerHTML = table(head, shown, { after: more });
     document.querySelectorAll('#trSeg button').forEach(b => { b.setAttribute('aria-pressed', String(b.dataset.period === TR.period)); });
