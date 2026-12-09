@@ -13,6 +13,8 @@ Vercel Cron: 02:30 UTC Tue-Sat (08:00 IST). A day's signal needs that day's MCX 
 which exists only after the evening session (23:30 IST, 23:55 in US winter) and is
 reconciled by daily_verify at 07:00 IST; the price comes from the 19:30 IST valuation cron.
 Running in the evening (as before, 19:40 IST) always left the page a trading day behind.
+daily_verify's 07:00 run already computes it; this cron is the fallback and stands down
+when the table reaches the latest date with both revenue and a close (lib/cron_guard.py).
 """
 from http.server import BaseHTTPRequestHandler
 import json
@@ -24,6 +26,7 @@ from lib.mcx_config import (
 )
 
 from lib.supabase import fetch_all, upsert_batches  # one REST client (Phase 3)
+from lib.cron_guard import check_or_none  # stand down when 07:00 already ran
 from lib.revenue_pit import pit_rows  # Jan 2022 - Aug 2024 revenue as known on the day
 
 import os
@@ -288,6 +291,13 @@ class handler(BaseHTTPRequestHandler):
             mode = "recent"
 
         try:
+            # A fallback for the 07:00 daily_verify recompute: stand down when
+            # the table is already current (lib/cron_guard.py; ?force=1 overrides).
+            skip = check_or_none("momentum", mode, qs)
+            if skip:
+                skip["as_of"] = now_ist().strftime("%Y-%m-%d %H:%M IST")
+                self.send_json(skip)
+                return
             result = compute_momentum(mode=mode)
             result["as_of"] = now_ist().strftime("%Y-%m-%d %H:%M IST")
             self.send_json(result, 200 if result.get("success") else 500)

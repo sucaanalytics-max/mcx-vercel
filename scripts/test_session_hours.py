@@ -660,11 +660,16 @@ def test_refresh_part_day():
     r = sent["data"]
     tp = 180 / 415
     check("served", r.get("success") is True, str(r)[:200])
-    check("session 415 min, evening_only", r["session_total_min"] == 415 and r["session_type"] == "evening_only")
-    check("elapsed_pct is share of the real session", r["elapsed_pct"] == round(tp * 100, 1), str(r["elapsed_pct"]))
+    check("elapsed_pct is share of the real 415-min session", r["elapsed_pct"] == round(tp * 100, 1), str(r["elapsed_pct"]))
     check("range read at minutes traded, not the clock", r["range_min"] == 180, str(r["range_min"]))
-    check("uncertainty from share gone",
-          r["uncertainty_pct"] == round(cfg.calc_uncertainty(tp, r["day_type"], False) * 100, 1))
+    bf, bo, _, _ = cfg.calc_revenue(60000.0, 9000.0)
+    pf, po, _, _ = cfg.calc_revenue(138333.33, 20750.0)
+    check("booked / projected revenue from the stored notionals",
+          r["booked_rev_cr"] == round(bf + bo, 4) and r["proj_rev_cr"] == round(pf + po, 4), str(r)[:200])
+    check("serves only the fields the frontend reads", set(r) <= set(rf.SERVED_KEYS), str(set(r) - set(rf.SERVED_KEYS)))
+    check("no unread fields (stored revenue, old band, confidence)",
+          not {"total_rev_cr", "proj_total_rev", "rev_low", "rev_high", "confidence", "uncertainty_pct",
+               "session_total_min", "trading_days", "source", "data_source"} & set(r))
 
 
 def test_relay_part_day():

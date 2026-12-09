@@ -45,12 +45,7 @@ staleness.
    ```bash
    cp .claude/settings.recommended.json .claude/settings.local.json
    ```
-2. **Commodity prices grant** — run `scripts/sql/enable_commodity_prices_writes.sql`
-   once in the Supabase SQL editor, then populate:
-   ```bash
-   python3 scripts/commodity_price_refresh.py --days 120
-   ```
-3. **Schedule** — install + verify the launchd job:
+2. **Schedule** — install + verify the launchd job:
    ```bash
    cp scripts/launchd/com.mcx.freshness.plist ~/Library/LaunchAgents/
    plutil -lint ~/Library/LaunchAgents/com.mcx.freshness.plist

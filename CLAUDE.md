@@ -101,12 +101,12 @@ interpreter that can import curl_cffi + pandas).
 |---|---|---|
 | 08:55–close, every 15 min | `com.mcx.relay` → `mcx_relay.py --loop` | `mcx_snapshots`, `relay_heartbeat`; at the close `mcx_daily_revenue` (EOD), `mcx_margin_daily`, `mcx_oi_participants` |
 | 05:30–06:55 | `com.mcx.commodity-eod` → `bhav_refresh.py --commodity-recent 4` | `mcx_commodity_daily` (only complete reports) |
-| 07:00 | `com.mcx.daily-verify` → `daily_verify.py --days 3` | reconciles revenue vs MCX's report (>1% → replace; older relay rows re-checked each morning up to 30 days back until a check settles them, settled dates in `.claude/state/reconcile-state.json`), commodity breakdown, iCOMDEX, commodity prices, margins (MCXCCL), OI participants, futures OI from MCX's Bhavcopy (`backfill_commodity_oi.py --nightly`), per-contract futures EOD CSVs from the same Bhavcopy (`backfill_contract_eod.py --recent 10`; files in `$MCX_CONTRACT_EOD_DIR`, not Supabase), the reported-quarter coverage check (`lib/quarter_check.py`, report only: each quarter's stored F&O revenue must be 80–97% of reported), then valuation → models → momentum → commodity_signals; last, its outcome to `relay_heartbeat` (relay_id `daily_verify`: ok / issues / failed) |
+| 07:00 | `com.mcx.daily-verify` → `daily_verify.py --days 3` | reconciles revenue vs MCX's report (>1% → replace; older relay rows re-checked each morning up to 30 days back until a check settles them, settled dates in `.claude/state/reconcile-state.json`), commodity breakdown, iCOMDEX, margins (MCXCCL), OI participants, futures OI from MCX's Bhavcopy (`backfill_commodity_oi.py --nightly`), per-contract futures EOD CSVs from the same Bhavcopy (`backfill_contract_eod.py --recent 10`; files in `$MCX_CONTRACT_EOD_DIR`, not Supabase), the reported-quarter coverage check (`lib/quarter_check.py`, report only: each quarter's stored F&O revenue must be 80–97% of reported), then valuation → models → momentum → commodity_signals; last, its outcome to `relay_heartbeat` (relay_id `daily_verify`: ok / issues / failed) |
 | 07:30 | `com.mcx.backtest` → `backtest_projection.py --days 30` | nothing in Supabase; a CSV of projection errors (`logs/backtest_<date>.csv` in the checkout) |
 | Mon–Fri hourly 08:20–22:20 | `com.mcx.dhan-token` → `dhan_token_pull.py` | nothing in Supabase; copies the Dhan token from `dhan_token_handoff` (written by OctoTusk on JVB's Mac, the only minter; RLS, secret key only) into `.env.local`, for `lib/dhan_client.py` and tlab |
 | 15:10 Mon–Fri | `com.mcx.options-paper` → `options_paper.py run` (JVB's MacBook, main folder; not the relay Mac) | `mcx_options_paper`, `mcx_options_feed` |
-| 19:30 / 19:45 / 19:50 | Vercel crons: valuation, models, commodity_signals | `mcx_valuation`, `mcx_model_signals`, `mcx_commodity_signals` |
-| 08:00 Tue–Sat | Vercel cron: momentum | `mcx_momentum_signals` |
+| 19:30 / 19:45 Mon–Fri | Vercel crons: valuation (refreshes `mcx_share_price` with the day's NSE close first), models | `mcx_share_price`, `mcx_valuation`, `mcx_model_signals` |
+| 08:00 / 08:10 Tue–Sat (Hobby: any time in that hour) | Vercel crons: momentum, commodity_signals. Fallbacks for the 07:00 recompute: each stands down after one read per table when its table already reaches the latest date its inputs allow (`lib/cron_guard.py`; `&force=1` recomputes) | `mcx_momentum_signals`, `mcx_commodity_signals` (only when 07:00 did not) |
 | 09:00 Mon–Sat | `com.mcx.freshness-alert` → `freshness_alert.py` (read-only scan) | nothing; a macOS notification when any domain is not OK |
 | 09:00 (optional) | `com.mcx.freshness` → headless `/freshness-check` (also repairs data) | `.claude/state/freshness-status.json` |
 | every 30 min Mon–Fri 09:30–00:15; daily 09:15 (`&full=1`) | GitHub Actions `health-monitor` → `scripts/health_monitor.py` → `/api/refresh?health=1` | one GitHub issue labelled `health-alert`, opened on failure (HTTP after one retry, relay, calendar, freshness), closed when every failed check passes again |
@@ -129,8 +129,8 @@ recompute. Never grant anon writes again; delete that Vercel project's crons
 when found (details: `tasks/todo.md`, "20:27 UTC writer").
 
 Other tables: `mcx_share_price` (price_refresh / valuation cron),
-`mcx_icomdex_daily`, `mcx_commodity_prices` (written by daily_verify's
-commodity price step; no endpoint reads it any more), `mcx_options_paper`,
+`mcx_icomdex_daily`, `mcx_commodity_prices` (WTI / natural gas / USD-INR; nothing
+writes or reads it since Dec 2026, the table and its rows are left in place), `mcx_options_paper`,
 `mcx_options_feed` (options_paper), `mcx_daily_revenue_revisions` (a trigger keeps
 the old row on every real change or delete of `mcx_daily_revenue`; the view
 `mcx_daily_revenue_first_print` gives each day's first value: use it, not the

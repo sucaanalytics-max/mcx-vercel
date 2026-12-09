@@ -694,17 +694,6 @@ def _main_body(problems):
         problems.append("icomdex_refresh failed")
         print("  icomdex_refresh FAILED (non-fatal; freshness scanner will flag if stale)")
 
-    # 5. Commodity prices (WTI/NatGas/USDINR via yfinance) — nothing else
-    # schedules this, so it only stays fresh through this run. 07:00 IST is
-    # past the US close (~02:30 IST), so each morning picks up the completed
-    # session. Soft-fail like iCOMDEX.
-    print("\nCommodity price refresh (yfinance)...")
-    if _run_script("commodity_price_refresh.py", [], timeout=120):
-        print("  commodity_price_refresh OK")
-    else:
-        problems.append("commodity_price_refresh failed")
-        print("  commodity_price_refresh FAILED (non-fatal; freshness scanner will flag if stale)")
-
     # 5b. Margins. The Vercel cron for this could never work: it downloads a
     # Sharekhan XLS that never completes from datacenter IPs (60s timeout ->
     # HTTP 500 nightly, and zero rows ever written in its 20:xx UTC window).
@@ -764,10 +753,12 @@ def _main_body(problems):
         print("  backfill_contract_eod FAILED (non-fatal; the next run retries the missing days)")
 
     # 6. Derived signal tables (models / momentum / commodity_signals).
-    # The Vercel crons that own these fire at 14:00-14:20 UTC (19:30-19:50 IST),
+    # The Vercel valuation / models crons fire at 14:00-14:15 UTC (19:30-19:45 IST),
     # before the session closes (23:30 / 23:55 IST) and its EOD revenue lands —
     # so those runs can only ever see the PREVIOUS session and the tables sit
-    # one day behind until this run. By 07:00 IST every input is present
+    # one day behind until this run. The momentum / commodity_signals crons
+    # (08:00-08:10 IST) are fallbacks for this run and stand down when it wrote
+    # the rows (lib/cron_guard.py). By 07:00 IST every input is present
     # (revenue 23:30 IST, commodity_daily backfilled above), so recomputing
     # here closes that window. Order matters: models/momentum depend on
     # valuation, commodity_signals on the bhav backfill and the OI backfill
