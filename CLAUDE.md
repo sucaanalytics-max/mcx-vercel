@@ -179,7 +179,12 @@ when that was run). Quarterly actuals are **code**, not a table:
 - **Frontend fetches**: `fetchRanged` caches per URL; the 2-minute refresh
   drops only `exchange_dashboard` views (and anything over 30 min old).
   `view=home` loads on Today (off Today only before the open, for the header);
-  `/api/mcxprice` only on Fair value and Scenarios.
+  `/api/mcxprice` only on Fair value and Scenarios. A refresh redraws the page
+  on screen if it dropped a view that page reads (`MCX.router.refreshed`).
+- **Freshness labels**: each page but Today ends its kicker with "data to
+  <date>" (`MCX.fresh` in `core.js`), amber when behind; `MCX.fresh.GRACE`
+  mirrors `grace_days` in `lib/freshness.py` (tested). Errors on screen are
+  plain (`MCX.ui.fail`); details go to the console.
 - The **production checkout is the Dropbox folder** that launchd runs. Never
   switch branches there; work in a worktree. One PR per change; the user merges.
 - **Do not write production data** (backfills, deletes, SQL) without asking.

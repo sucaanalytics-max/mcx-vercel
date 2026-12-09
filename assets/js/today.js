@@ -413,7 +413,7 @@
       if (d.state === 'pre') {
         notes.push(d.h && !d.h.today_is_session ? 'MCX is closed today. The next session’s projection appears after its first snapshot.'
                    : d.ist.min < 540 ? 'The live projection appears after the first snapshot, shortly after 09:00.'
-                   : 'The relay has not reported a snapshot for today yet.');
+                   : 'The live feed has not reported today yet. The projection appears with its first snapshot.');
       }
     } else {
       kicker = fmt.dateLong(d.ist.iso);
@@ -678,7 +678,7 @@
   function renderSessions(d) {
     const box = $('tdSessions');
     if (!d.h) {
-      if (S.homeErr) MCX.ui.error(box, 'Could not load the last trading days: ' + S.homeErr, () => loadHome(true));
+      if (S.homeErr) MCX.ui.fail(box, 'the last trading days', S.homeErr, () => loadHome(true));
       return;
     }
     const w = Math.round(box.clientWidth) || 700;
@@ -756,7 +756,7 @@
   function renderAverages(d) {
     const box = $('tdAverages');
     if (!d.h) {
-      if (S.homeErr) MCX.ui.error(box, 'Could not load the averages: ' + S.homeErr, () => loadHome(true));
+      if (S.homeErr) MCX.ui.fail(box, 'the averages', S.homeErr, () => loadHome(true));
       return;
     }
     const avgs = d.avgs, t = ladderSubject(d);
@@ -1016,7 +1016,7 @@
     fetchRanged('/api/exchange_dashboard?view=intraday_curve&days=' + days).then(d => {
       if (!d.success) throw new Error(d.error || 'No data');
       PF.data = d; renderProfile();
-    }).catch(e => MCX.ui.error($('tdProfBuckets'), 'Could not load the session profile: ' + (e.message || e), loadProfile))
+    }).catch(e => MCX.ui.fail($('tdProfBuckets'), 'the session profile', e, loadProfile))
       .finally(() => { PF.loading = false; });
   }
   function renderProfile() {

@@ -10,6 +10,8 @@ The scan rules are DOMAINS below. .claude/state/freshness-manifest.json holds
 the same rules plus the fixer agents and notes; .claude/ is not deployed, so
 Vercel scans from DOMAINS. scripts/test_health_monitor.py fails when the two
 disagree on any scan field.
+The frontend's "data to <date>" labels mirror grace_days in MCX.fresh.GRACE
+(assets/js/core.js); scripts/test_core_js.js fails when they disagree.
 """
 from datetime import datetime, timedelta, timezone
 

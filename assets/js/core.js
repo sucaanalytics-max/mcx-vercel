@@ -133,6 +133,29 @@
       }
       el.appendChild(box);
     },
+    // What went wrong, in words for the reader rather than the developer. The technical
+    // detail (HTTP status, Supabase's message, the browser's TypeError) goes to the console.
+    plain(err) {
+      const m = String((err && err.message) || err || '');
+      if (/took too long/i.test(m)) return 'The server took too long to answer. Try again in a minute.';
+      if (/failed to fetch|networkerror|load failed|network error|network request/i.test(m)) return 'Could not reach the server. Check your connection and try again.';
+      if (/^No data$|no data yet|^No [a-z ]*data$/i.test(m)) return 'There is no data for this yet. Try again later.';
+      return 'The server ran into a problem. Try again in a minute.';
+    },
+    // An error box for one section: "Could not load <what>. <plain reason>", with Retry
+    fail(el, what, err, retry) {
+      console.warn('Could not load ' + what + ':', err);
+      MCX.ui.error(el, 'Could not load ' + what + '. ' + MCX.ui.plain(err), retry);
+    },
+    // A page whose main data failed: the kicker and headline say so (instead of "Loading…"),
+    // and `box` gets the error with Retry. prefix: the page's element ids (trKicker, trHead, trDeck).
+    failPage(prefix, o) {
+      const k = document.getElementById(prefix + 'Kicker'), h = document.getElementById(prefix + 'Head'), d = document.getElementById(prefix + 'Deck');
+      if (k) k.textContent = o.title;
+      if (h) h.textContent = o.head || `${o.title} could not be loaded.`;
+      if (d) d.textContent = '';
+      MCX.ui.fail(o.box, o.what, o.err, o.retry);
+    },
   };
 
   // ── Market hours (IST) ───────────────────────────────────────────────────
@@ -188,6 +211,106 @@
     },
     closeLabel(iso) { const c = MCX.market.closeMin(iso); return `${Math.floor(c / 60)}:${String(c % 60).padStart(2, '0')}`; },
   };
+
+  // ── Freshness: "data to 8 Dec" on every page, amber when it is behind ───
+  // Mirrors lib/freshness.py: the latest completed trading day (expected_trading_day), less each
+  // domain's grace_days in trading days, is the oldest date that still counts as up to date.
+  // GRACE must match grace_days in lib/freshness.py DOMAINS (scripts/test_core_js.js checks it);
+  // `options` (the 15:10 paper trader on NSE days) is the frontend's own, not a scanned domain.
+  // Trading days are weekdays that are not MCX full holidays; the holidays come with /api/refresh
+  // (from lib/calendar.py), so until it answers a holiday counts as a trading day.
+  // One difference from the scan: a session counts as complete 30 minutes after its close (the
+  // live poll's window), the time the relay's final row takes to land, so a page that is on time
+  // does not flash amber at the close.
+  const GRACE = { revenue: 0, share_price: 1, valuation: 1, models: 1, momentum: 1, commodity: 1,
+                  commodity_signals: 1, icomdex: 2, margins: 2, oi: 1, options: 1 };
+  const SETTLE_MIN = 30;
+  let holidays = new Set();
+  const isoAdd = (iso, n) => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
+  const isTradingDay = iso => { const p = dparts(iso); return !!p && p.dow >= 1 && p.dow <= 5 && !holidays.has(iso); };
+  function expectedDay(now) {
+    const t = istNow(now), settled = (iso, min) => min >= MCX.market.closeMin(iso) + SETTLE_MIN;
+    let cur = t.iso;
+    if (!(isTradingDay(cur) && settled(cur, t.min))) {
+      cur = isoAdd(cur, -1);
+      // A winter close (23:55) settles after midnight: until 00:25 the session before it is the latest
+      if (isTradingDay(cur) && !settled(cur, t.min + 1440)) cur = isoAdd(cur, -1);
+    }
+    for (let i = 0; i < 30 && !isTradingDay(cur); i++) cur = isoAdd(cur, -1);
+    return cur;
+  }
+  function minusTradingDays(iso, n) {
+    let cur = iso;
+    for (let i = 0; n > 0 && i < 60; i++) { cur = isoAdd(cur, -1); if (isTradingDay(cur)) n--; }
+    return cur;
+  }
+  // Trading days after `from` up to and including `to`
+  function tradingDaysBetween(from, to) {
+    let n = 0;
+    for (let cur = isoAdd(from, 1), i = 0; cur <= to && i < 400; cur = isoAdd(cur, 1), i++) if (isTradingDay(cur)) n++;
+    return n;
+  }
+  function freshStatus(domain, iso, now) {
+    const date = String(iso || '').slice(0, 10);
+    if (!dparts(date)) return null;
+    const expected = expectedDay(now);
+    const grace = GRACE[domain] !== undefined ? GRACE[domain] : 0, minOk = minusTradingDays(expected, grace);
+    const stale = date < minOk;
+    return { domain, date, expected, minOk, grace, stale, behind: stale ? tradingDaysBetween(date, expected) : 0 };
+  }
+  function freshText(s, now) {
+    const year = istNow(now).iso.slice(0, 4);
+    const day = MCX.fmt.dayMonth(s.date) + (s.date.slice(0, 4) === year ? '' : ' ' + s.date.slice(0, 4));
+    return 'data to ' + day + (s.stale ? ` · ${s.behind} session${s.behind === 1 ? '' : 's'} behind` : '');
+  }
+  function freshTitle(s) {
+    const lag = s.grace ? ` (this data can lag ${s.grace} trading day${s.grace === 1 ? '' : 's'})` : '';
+    return `Latest data on this page: ${MCX.fmt.dateLong(s.date)}. `
+      + (s.stale ? `Expected ${MCX.fmt.dateLong(s.minOk)} or later by now${lag}: this page has not been updated yet.`
+                 : `Up to date${lag}.`);
+  }
+  function paint(el) {
+    const s = freshStatus(el.dataset.domain, el.dataset.date);
+    if (!s) { el.textContent = ''; el.removeAttribute('data-state'); el.removeAttribute('title'); return; }
+    el.textContent = freshText(s) + (el.dataset.suffix || '');
+    el.dataset.state = s.stale ? 'stale' : 'ok';
+    el.title = freshTitle(s);
+  }
+  MCX.fresh = {
+    GRACE,
+    setHolidays(list) { holidays = new Set((list || []).filter(x => typeof x === 'string')); MCX.fresh.update(); },
+    isTradingDay, expectedDay, minusTradingDays,
+    status: freshStatus,
+    text: (domain, iso, now) => { const s = freshStatus(domain, iso, now); return s ? freshText(s, now) : ''; },
+    // A kicker: `text` then " · data to 8 Dec" as a span that turns amber when the date is behind.
+    // opts.suffix follows the date inside the span (", 15:10 IST").
+    kicker(el, text, domain, iso, opts) {
+      if (typeof el === 'string') el = document.getElementById(el);
+      if (!el) return;
+      el.textContent = text || '';
+      if (!dparts(String(iso || '').slice(0, 10))) return;
+      if (text) el.appendChild(document.createTextNode(' · '));
+      const s = document.createElement('span');
+      s.className = 'fresh';
+      s.dataset.domain = domain; s.dataset.date = String(iso).slice(0, 10);
+      if (opts && opts.suffix) s.dataset.suffix = opts.suffix;
+      paint(s);
+      el.appendChild(s);
+    },
+    // Re-judge every label on the page (the clock moved, or the holidays arrived)
+    update() { if (typeof document !== 'undefined') document.querySelectorAll('.fresh[data-domain]').forEach(paint); },
+  };
+  // Why there is no live snapshot (the refresh button's message), from the market's hours rather
+  // than the server's words. Holidays as far as MCX.fresh knows them.
+  MCX.market.noLiveText = function (now) {
+    const t = istNow(now);
+    if (!isTradingDay(t.iso)) return 'No live data today: MCX is closed.';
+    if (t.min < 540) return 'No live data yet: MCX opens at 9:00.';
+    if (t.min >= MCX.market.closeMin(t.iso)) return 'No live data right now: MCX is closed.';
+    return 'No live data yet today: the live feed has not reported. Try again in a few minutes.';
+  };
+  const freshTimer = setInterval(() => MCX.fresh.update(), 60 * 1000);
+  if (freshTimer && freshTimer.unref) freshTimer.unref();       // node tests: don't keep the process alive
 
   // ── Poll scheduler: run fn every ms, but only while when() holds ────────
   const polls = {};
@@ -293,6 +416,16 @@
       Object.keys(routes).forEach(id => { routes[id].dirty = id !== current; });
       const r = routes[current];
       if (r) run(r.retheme || r.mount, r.id);
+    },
+    // After a refresh ({ manual, dropped: URLs the refresh cleared }): redraw the page on screen
+    // from the new data. A route's onRefresh(info) decides for itself; any other route is mounted
+    // again when the refresh dropped a view it reads (mount re-reads only what was dropped).
+    // Other pages read afresh when next shown, as before.
+    refreshed(info) {
+      const r = routes[current];
+      if (!r) return;
+      if (r.onRefresh) run(() => r.onRefresh(info), r.id);
+      else if (MCX.range.readsAny(r.id, info && info.dropped)) run(r.mount, r.id);
     },
   };
   function run(fn, id) { if (!fn) return; try { fn(); } catch (e) { console.error('Route ' + id + ':', e); } }
@@ -441,10 +574,13 @@
     return initial;
   }
   const fetchAt = {};              // URL -> when it was fetched
+  const routeUrls = {};            // route id -> the URLs it has read (for the redraw after a refresh)
   // One request per URL until the cache is cleared (a refresh clears it).
   // A failed answer — network error, non-JSON page, or {success:false} — is not
   // kept, so the Retry buttons really retry instead of re-serving the error.
   function fetchRanged(url) {
+    const cur = MCX.router.current();
+    if (cur) (routeUrls[cur] = routeUrls[cur] || new Set()).add(url);
     if (!fetchCache[url]) {
       const p = MCX.getJSON(url).then(d => {
         if (!d || d.success === false) { if (fetchCache[url] === p) delete fetchCache[url]; }
@@ -462,13 +598,17 @@
   const LIVE_VIEW = /^\/api\/exchange_dashboard\b/;
   const DAILY_TTL = 30 * 60 * 1000;
   // clearRangedCache() drops everything; clearRangedCache({ liveOnly: true }) drops
-  // the live views and any other view older than DAILY_TTL.
-  const clearRangedCache = opts => Object.keys(fetchCache).forEach(k => {
-    if (opts && opts.liveOnly && !LIVE_VIEW.test(k) && Date.now() - (fetchAt[k] || 0) < DAILY_TTL) return;
+  // the live views and any other view older than DAILY_TTL. Returns the URLs dropped.
+  const clearRangedCache = opts => Object.keys(fetchCache).filter(k => {
+    if (opts && opts.liveOnly && !LIVE_VIEW.test(k) && Date.now() - (fetchAt[k] || 0) < DAILY_TTL) return false;
     delete fetchCache[k]; delete fetchAt[k];
+    return true;
   });
+  // After a refresh: did it drop anything the route `id` reads?
+  const readsAny = (id, urls) => !!routeUrls[id] && (urls || []).some(u => routeUrls[id].has(u));
   Object.assign(window, { RANGE_TRADING_DAYS, rangeState, makeRangeToggle, fetchRanged, clearRangedCache });
-  MCX.range = { toggle: makeRangeToggle, fetch: fetchRanged, clear: clearRangedCache, state: rangeState, days: RANGE_TRADING_DAYS };
+  MCX.range = { toggle: makeRangeToggle, fetch: fetchRanged, clear: clearRangedCache, state: rangeState, days: RANGE_TRADING_DAYS,
+                readsAny, DAILY_TTL };
 
   // ── Tables that scroll sideways: reachable by keyboard, named after their section ──
   function markScrollables() {
