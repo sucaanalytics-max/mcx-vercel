@@ -180,13 +180,33 @@ def bucket_labels(d=None):
 #     -> 12.4 / 13.1 / 13.6 / 12.8 / 5.2 / 3.8 (each within about 1 se), median
 #     error -2 / 0 / 0 / 0 / +2 / +2% -> -4 / -2 / -1 / -1 / +1 / +1%; 1.044
 #     was worse than both. The type stays for the label and calc_uncertainty.
-# The figures above used the 19th-or-before rule for the CrudeOil expiry, which
-# put the HIGH / MEDIUM / EXPIRY days a session or two off in 6 of the 12 months of
-# 2026. On MCX's dates (lib.calendar.CRUDE_FUTURES_EXPIRIES; 9 Dec 2026, same
-# window): LOW n=465; MEDIUM n=39 1.004 (0.938-1.070); HIGH n=29 1.145
-# (1.036-1.253); EXPIRY n=11 0.894 (0.812-0.976). The multipliers are not yet
-# re-fitted on these labels. Only 2026 and later carry event labels at all
-# (the calendar is built for 2026, this year and next), so 2024-25 count as LOW.
+# Those figures used the 19th-or-before rule for the CrudeOil expiry, which put
+# the HIGH / MEDIUM / EXPIRY days a session or two off in 6 of the 12 months of
+# 2026. Re-fitted 9 Dec 2026 on MCX's dates (lib.calendar.CRUDE_FUTURES_EXPIRIES;
+# HIGH's CrudeOil day is then the options expiry). Level, same window:
+#   LOW    n=465  1.000
+#   MEDIUM n=39   1.004 (0.938-1.070)
+#   HIGH   n=29   1.145 (1.036-1.253)
+#   EXPIRY n=11   0.894 (0.812-0.976)
+# Point-in-time replay (each day sees only the snapshots and finals before it),
+# Feb-Dec 2026, total-revenue MAE / median error at 10 / 25 / 40 / 55 / 70 / 85%:
+#   EXPIRY (9 days): 1.00 gives 19.2 / 12.7 / 9.4 / 9.6 / 5.7 / 2.7, median
+#     +13 / +9 / +3 / +3 / +4 / +2.5%; 0.92 gives 13.8 / 10.1 / 8.8 / 8.8 / 4.4
+#     / 2.0, median +4.5 / +1.6 / -2.4 / -0.8 / +1.5 / +1.2% (MAE -5.4 +- 2.3,
+#     -2.6 +- 2.1, then -0.6 to -1.3). 0.894 has the lowest MAE at 10 and 25%
+#     and runs -4% at 40%; best on Feb-Jul (5 days) was 0.85-0.89, and 0.92
+#     scored on Aug-Nov (4 days) gave -5.0 / -1.0 / +0.6 / -0.5 / +0.2 / 0.0
+#     against 1.00. 0.92 applied, shrunk toward 1 for the small sample.
+#   HIGH (23 days): 1.11 still best or tied. 1.08 is within 0.3 points
+#     everywhere (better at 85%, -0.29 +- 0.10, worse at 25%); 1.145, the level,
+#     is worse at every point (+0.2 to +0.8). Median error with 1.11: +0.3 /
+#     -1.0 / -0.2 / -0.4 / +0.1 / +2.5%. Held at 1.11.
+#   MEDIUM (30 days): 0.97 is 0.3-0.7 points better at 25-70% (each within
+#     about 1.7 se) and worse at 10%; 1.03 worse everywhere. Held at 1.00.
+#     MEDIUM days ran +4 / +3% at 40 / 55% (Aug-Nov +9%), the shape of the
+#     day rather than its level.
+# Only 2026 and later carry event labels at all (the calendar is built for
+# 2026, this year and next), so 2024-25 count as LOW in the level figures.
 #
 # US_HOLIDAY (Dec 2026): a full or evening-only MCX session on a day the NYSE is
 # shut (lib.calendar.us_market_holidays: MLK, Presidents', Memorial, Juneteenth,
@@ -216,14 +236,14 @@ def bucket_labels(d=None):
 # nearly all of both, the prior alone is neutral. The late over-projection
 # (median +2% at 85%) came from the shape inside the 17:00-22:00 buckets, not
 # the last bucket; BUCKET_SHAPE fixes most of it.
-DAY_MULTIPLIER = {"HIGH": 1.11, "MEDIUM": 1.00, "EXPIRY": 1.00, "LOW": 1.00,
+DAY_MULTIPLIER = {"HIGH": 1.11, "MEDIUM": 1.00, "EXPIRY": 0.92, "LOW": 1.00,
                   "US_HOLIDAY": US_HOLIDAY_REVENUE_WEIGHT}   # 0.70, lib.calendar
 US_HOLIDAY_EVENING_FACTOR = 0.55
 DAY_DESCRIPTION = {
-    "HIGH":   "High-event — major macro (RBI/FOMC/Budget/GDP). Observed +11% vs baseline (n=26); 1.11x applied.",
-    "MEDIUM": "Medium — CrudeOil T-1 · NatGas expiry · CPI · NFP. Observed +4% (n=40, not significant); held at 1.0x, as +2% and +4% projected no better.",
-    "EXPIRY": "CrudeOil expiry day — observed ~9% below baseline (n=9, not significant); held at 1.0x, as 0.91x projected worse.",
-    "LOW":    "No scheduled catalyst — baseline (n=371).",
+    "HIGH":   "High-event — major macro (RBI/FOMC/Budget/GDP) or CrudeOil options expiry. Observed +14% vs baseline (n=29); 1.11x applied, which projected best.",
+    "MEDIUM": "Medium — CrudeOil T-1 · NatGas expiry · CPI · NFP. Observed +0% (n=39, not significant); 1.0x.",
+    "EXPIRY": "CrudeOil futures expiry, usually about 10% below an ordinary day. Observed -11% vs baseline (n=11); 0.92x applied.",
+    "LOW":    "No scheduled catalyst — baseline (n=465).",
     "US_HOLIDAY": "COMEX / NYMEX shut or closing early for a US market holiday, so the evening session runs thin. Observed -29% vs nearby days (n=15); 0.70x applied, evening buckets at 0.55x.",
 }
 
@@ -383,8 +403,9 @@ for _yr in sorted({2026, _current_ist_year(), _current_ist_year() + 1}):
 #   8 Dec 2026      US holidays, within-bucket shape, day multipliers, geometric
 #                   options curve (#97, merged 09:37 IST, so 9 Dec is the first full session)
 #   9 Dec 2026      CRUDEOIL futures expiry from MCX's dates, not the 19th-or-before
-#                   rule, for the HIGH / MEDIUM / EXPIRY day types; no live session's
-#                   HIGH changes before 16 Jun 2027, moved anyway as the rule asks
+#                   rule, for the HIGH / MEDIUM / EXPIRY day types (no live session's
+#                   HIGH changes before 16 Jun 2027); EXPIRY multiplier 1.00 -> 0.92
+#                   (first live: 18 Dec 2026)
 PROJECTION_MODEL_SINCE = "2026-12-10"
 
 _warn_if_calendar_stale()
