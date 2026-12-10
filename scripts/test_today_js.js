@@ -45,6 +45,9 @@ check('day type: live adds the figure at the latest time measured', M.dayTypeNot
 check('day type: the session after the CrudeOil options expiry has a note of its own',
   M.dayTypeNote({ today_type: { day_type: 'AFTER_OPT_EXPIRY', sessions: 2, share_pct: null, by_min: [] } }, 600),
   'Today is a post-CrudeOil-options-expiry day. The likely range is measured on every kind of day, as only 2 past post-CrudeOil-options-expiry days could be measured.');
+check('day type: gold / silver options expiry note',
+  M.dayTypeNote({ today_type: { day_type: 'BULLION_EXPIRY', sessions: 1, share_pct: null, by_min: [] } }, 600),
+  'Today is a gold / silver options expiry day. The likely range is measured on every kind of day, as only 1 past gold / silver options expiry day could be measured.');
 check('day type: LOW days and older payloads get no note', [M.dayTypeNote({ today_type: null }, 600), M.dayTypeNote({}, 600), M.dayTypeNote(null, 600)], [null, null, null]);
 check('day type: no past days of the type', M.dayTypeNote({ today_type: { day_type: 'HIGH', sessions: 0, share_pct: null, by_min: [] } }, 600),
   'Today is a high-event (major macro) day. The likely range is measured on every kind of day, as no past high-event (major macro) days could be measured.');

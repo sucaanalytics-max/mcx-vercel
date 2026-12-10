@@ -42,7 +42,8 @@ lib/            Shared code, imported by api/ and scripts/
                   holidays (rule-based; the US_HOLIDAY day type), session_weight
                   (a remaining day's share of a full day, for the quarter),
                   is_ordinary_session (the days the live curve, prior and the
-                  quarter's run-rate learn from), CRUDE_OPTIONS_EXPIRIES
+                  quarter's run-rate learn from), CRUDE_OPTIONS_EXPIRIES,
+                  GOLD_ / SILVER_OPTIONS_EXPIRIES (the BULLION_EXPIRY day type)
                   (from MCX's Bhavcopy), calendar_status, now_ist, FY / quarter labels
   month_profile.py  volume within the month (each session / its month's median or
                   mean; by calendar range and sessions to the crude options expiry):
@@ -157,9 +158,10 @@ when that was run). Quarterly actuals are **code**, not a table:
   circular (mid-December), add its full-day, morning-closed and evening-closed
   dates **and** the year to `MCX_CALENDAR_YEARS`; the freshness `calendar`
   domain, `daily_verify` and `/api/refresh?health=1` go red until you do.
-  Extend `CRUDE_OPTIONS_EXPIRIES` at the same time from MCX's Bhavcopy (CRUDEOIL
-  OPTFUT `ExpiryDate`): the crude futures expiry is not "the 19th or the day
-  before" in about a third of months, so never derive it from that rule.
+  Extend `CRUDE_OPTIONS_EXPIRIES`, `CRUDE_FUTURES_EXPIRIES` and
+  `GOLD_` / `SILVER_OPTIONS_EXPIRIES` at the same time from MCX's Bhavcopy
+  (OPTFUT / FUTCOM `ExpiryDate`): the crude futures expiry is not "the 19th or
+  the day before" in about a third of months, so never derive it from that rule.
   `options_paper.py` keeps its own NSE calendar (the stock trades on NSE).
 - **Supabase** only through `lib/supabase.py`. PostgREST returns at most 1,000
   rows per request whatever `limit=` says: page with `supabase_read_all` (it

@@ -268,6 +268,38 @@ CRUDE_OPTIONS_EXPIRIES = (
     "2027-01-15", "2027-02-17",
 )
 
+# GOLD and SILVER options expiry dates, from MCX's Bhavcopy (ExpiryDate of the GOLD
+# and SILVER OPTFUT contracts; read 9 Dec 2026 for research/month_profile.py and
+# checked against the 9 Dec 2026 report). Gold options went monthly in Dec 2024,
+# silver in Jun 2025 (every other month before). They expire late in the month
+# (gold 23rd-31st, silver 24th-28th), and in Jun-Nov 2026 each brought in about
+# 4x a normal session's gold / silver options revenue. lib.mcx_config's
+# BULLION_EXPIRY day type uses them. The mini contracts (GOLDM, SILVERM) sometimes
+# expire on other days and are not listed. MCX lists about nine months ahead:
+# extend these from the Bhavcopy when adding a year's holidays.
+GOLD_OPTIONS_EXPIRIES = (
+    "2022-01-25", "2022-03-25", "2022-05-25", "2022-07-27", "2022-09-26", "2022-11-24",
+    "2023-01-24", "2023-03-27", "2023-05-25", "2023-07-26", "2023-09-26", "2023-11-24",
+    "2024-01-24", "2024-03-26", "2024-05-27", "2024-07-25", "2024-09-24", "2024-11-26",
+    "2024-12-31", "2025-01-27", "2025-02-28", "2025-03-26", "2025-04-30", "2025-05-27",
+    "2025-06-30", "2025-07-25", "2025-08-29", "2025-09-23", "2025-10-31", "2025-11-26",
+    "2025-12-31", "2026-01-27", "2026-02-27", "2026-03-24", "2026-04-30", "2026-05-27",
+    "2026-06-30", "2026-07-29", "2026-08-31", "2026-09-25", "2026-10-30", "2026-11-27",
+    "2026-12-31", "2027-01-29", "2027-02-26", "2027-03-29", "2027-04-30", "2027-05-28",
+    "2027-06-30", "2027-07-29", "2027-08-31", "2027-09-28",
+)
+SILVER_OPTIONS_EXPIRIES = (
+    "2022-02-23", "2022-04-26", "2022-06-24", "2022-08-25", "2022-11-24", "2023-02-22",
+    "2023-04-26", "2023-06-26", "2023-08-25", "2023-11-24", "2024-02-23", "2024-04-24",
+    "2024-06-26", "2024-08-27", "2024-11-26", "2025-02-24", "2025-04-24", "2025-06-25",
+    "2025-07-28", "2025-08-27", "2025-09-25", "2025-10-28", "2025-11-26", "2025-12-24",
+    "2026-01-27", "2026-02-24", "2026-03-26", "2026-04-24", "2026-05-26", "2026-06-24",
+    "2026-07-28", "2026-08-28", "2026-09-24", "2026-10-27", "2026-11-27", "2026-12-28",
+    "2027-01-25", "2027-02-26", "2027-03-25", "2027-04-28", "2027-05-26", "2027-06-28",
+    "2027-07-27", "2027-08-27",
+)
+BULLION_OPTIONS_EXPIRIES = frozenset(GOLD_OPTIONS_EXPIRIES) | frozenset(SILVER_OPTIONS_EXPIRIES)
+
 
 def calendar_status(today=None) -> dict:
     """Is the MCX holiday calendar loaded for the year we are trading in?
