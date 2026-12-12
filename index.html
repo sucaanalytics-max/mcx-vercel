@@ -257,6 +257,15 @@
   <div class="chart-box" id="fvFootball"></div>
   <div class="basis" id="fvFootballBasis"></div>
 </section>
+<section class="sec" aria-labelledby="fvTuskTitle" id="fvTusk">
+  <div class="sec-head"><div><h2 id="fvTuskTitle">The Tusk model, as ExchangesDash</h2><div class="sec-sub">Regression, ratio and ADR model, each bear / base / bull, blended by weight: ExchangesDash’s Valuation Model with its inputs. Change any input to see its effect</div></div><span id="tkEdited"></span></div>
+  <div class="house-grid">
+    <form class="house-inputs" id="tkInputs" aria-label="Tusk model inputs" novalidate></form>
+    <div id="tkTables" class="tk-tables"></div>
+  </div>
+  <div id="tkAdr"></div>
+  <div class="basis" id="tkBasis"></div>
+</section>
 <section class="sec" aria-labelledby="fvHouseTitle">
   <div class="sec-head"><div><h2 id="fvHouseTitle">How the Tusk house view is built <button type="button" class="info-btn" data-method="fairvalue" aria-label="How fair value is worked out" title="How fair value is worked out"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/></svg></button></h2><div class="sec-sub">The Tusk sheet, line by line. Change any input to see its effect</div></div><span id="fvHouseEdited"></span></div>
   <div class="house-grid">
@@ -292,7 +301,7 @@
   <div class="basis" id="fvRegBasis"></div>
 </section>
 <section class="sec" aria-labelledby="fvBrTitle">
-  <div class="sec-head"><div><h2 id="fvBrTitle">Broker targets, a cross-check</h2><div class="sec-sub">From the Tusk workbook; each is discounted at 18% from its 12-month target date. Not part of the house view. Update when new reports land.</div></div></div>
+  <div class="sec-head"><div><h2 id="fvBrTitle">Broker targets, a cross-check</h2><div class="sec-sub">ExchangesDash’s list (analyst_targets.json); the six in the Tusk workbook are each discounted at 18% from their 12-month target date for the house leg. Not part of any model. Update when new reports land.</div></div></div>
   <div id="fvBrokers"></div>
 </section>
 </div>
@@ -929,6 +938,7 @@ ratio:    z = (ln(close &divide; fit) &minus; mean) &divide; SD of that log rati
 <script src="/assets/js/core.js?v=67046390"></script>
 <script src="/assets/js/today.js?v=67046390"></script>
 <script src="/assets/js/revenue.js?v=67046390"></script>
+<script src="/assets/js/value_tusk.js?v=67046390"></script>
 <script src="/assets/js/value.js?v=67046390"></script>
 <script src="/assets/js/lab.js?v=67046390"></script>
 <script src="/assets/js/signals.js?v=67046390"></script>

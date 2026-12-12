@@ -1391,3 +1391,55 @@ SCENARIO_DEFAULTS = {
     },
     "disc": 18,
 }
+
+
+# ─── TUSK MODEL: ExchangesDash's Valuation Model for MCX (lib/tusk_valuation.py) ──────────
+# A copy of the MCX block of ExchangesDash's dashboard/data/valuation_inputs.json (hand-edited
+# by the desk from workbook 20261027_Exchanges_Dashboard.xlsx), so both dashboards give the
+# same targets. Edit THAT file first, then this one: scripts/check_exchangesdash_parity.py
+# exits 1 while the two differ (run by scripts/project_sweep.py). fy: the target year;
+# discount_to_fy_end_pct (d1) from that year's end to the end of the one before;
+# discount_to_today_pct (d2) from there to today (6% from 11 Dec 2026; it shrinks as March
+# nears, and resets when the target year rolls in April). adr_estimate_cr: the current
+# quarter's ADR estimate (the "Tusk Input" block; None = the 45 DMA table only).
+# other_income_cr: other operating revenue 291.2605 + other income 175.329 (FY28), the PAT
+# margin applied to both. competition: the assumed shares of NSE's commodity volume that
+# would otherwise trade on MCX, ordinary days / NSE's options expiry window (lib/competition.py).
+TUSK_INPUTS = {
+    "source": "ExchangesDash dashboard/data/valuation_inputs.json, exchanges.mcx (workbook of 25 Nov 2026)",
+    "as_of": "2026-12-11",
+    "fy": 2028,
+    "discount_to_fy_end_pct": 18,
+    "discount_to_today_pct": 6,
+    "adr_estimate_cr": 13.8,
+    "qoq_growth_pct": 7,
+    "pe": {"bear": 41, "base": 46, "bull": 51},
+    "weights_pct": {"regression": 20, "ratio": 40, "adr_model": 40},
+    "regression_from": "2024-11-01",
+    "other_income_cr": 466.5895,
+    "pat_margin_pct": 57,
+    "sessions": 258,
+    "regression_band": "pct",
+    "competition": {"sub_ordinary_pct": 100, "sub_expiry_pct": 30},
+}
+
+# Sell-side 12-month targets, display only (not in any model): a copy of ExchangesDash's
+# dashboard/data/analyst_targets.json exchanges.mcx (checked by the same script). Notes older
+# than ANALYST_TARGET_STALE_DAYS are flagged on the page, as ExchangesDash flags them.
+ANALYST_TARGET_STALE_DAYS = 90
+ANALYST_TARGETS = [
+    {"broker": "Jefferies", "date": "2026-12-01", "rating": "BUY", "target_price": 4715,
+     "methodology": "46x Mar-29E (FY29) EPS \u20b9102.5; prev PT \u20b94,300 (Capital Market Monitor, Nov'26)", "source_url": None},
+    {"broker": "UBS", "date": "2026-05-29", "rating": "Neutral", "target_price": 3600,
+     "methodology": "50x FY28E EPS \u20b972.3 (Tusk workbook, sheet 'MCX Analyst')", "source_url": None},
+    {"broker": "Haitong", "date": "2026-05-12", "rating": "Outperform", "target_price": 3500,
+     "methodology": "40x FY28E EPS \u20b991.9 (Tusk workbook, sheet 'MCX Analyst')", "source_url": None},
+    {"broker": "IIFL Capital", "date": "2026-05-12", "rating": "Buy", "target_price": 3500,
+     "methodology": "45x FY28E EPS \u20b982.0 (Tusk workbook, sheet 'MCX Analyst')", "source_url": None},
+    {"broker": "ICICI Securities", "date": "2026-05-12", "rating": "Hold", "target_price": 3150,
+     "methodology": "40x FY28E EPS \u20b979.8 (Tusk workbook, sheet 'MCX Analyst')", "source_url": None},
+    {"broker": "Motilal Oswal", "date": "2026-05-11", "rating": "Neutral", "target_price": 2850,
+     "methodology": "40x FY28E EPS \u20b971.3 (Tusk workbook, sheet 'MCX Analyst')", "source_url": None},
+    {"broker": "HDFC Securities", "date": "2026-03-24", "rating": "Buy", "target_price": 2950,
+     "methodology": "43x FY28E EPS \u20b972.0 (Tusk workbook, sheet 'MCX Analyst')", "source_url": None},
+]
