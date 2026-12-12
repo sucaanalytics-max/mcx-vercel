@@ -17,30 +17,50 @@ from datetime import datetime, timedelta, timezone
 
 from lib.mcx_config import (
     now_ist, is_trading_day, is_market_open, session_end, session_shape, supabase_read,
+    supabase_read_all,
     SESSION_START, ADAPTIVE_CLOSE_TOLERANCE_MIN, fmt_ist_minutes,
 )
 
 # Scan rules: the fields of the manifest that the scan reads, nothing else.
+# Interior gaps: besides max(date), every MCX trading day of the last GAP_DAYS
+# calendar days (up to the domain's freshness cut-off) must have a row; with
+# "min_rows", at least that many (a partly written day: margins have 142-177 a
+# day, OI 18-19). "expected_from": the days to expect are those in that table
+# (the signal tables follow the NSE share price, which misses MCX days such as
+# 10 Nov 2026). "filter": rows that count (OI-only stub rows do not). Until
+# 8 Dec 2026 only max(date) was checked, and OI sat at 4 missing days in 60.
+GAP_DAYS = 60
+
 DOMAINS = [
-    {"domain": "revenue", "table": "mcx_daily_revenue", "date_col": "trading_date", "grace_days": 0},
+    {"domain": "revenue", "table": "mcx_daily_revenue", "date_col": "trading_date", "grace_days": 0,
+     "gaps": {"days": GAP_DAYS}},
     {"domain": "share_price", "table": "mcx_share_price", "date_col": "trading_date", "grace_days": 1},
-    {"domain": "valuation", "table": "mcx_valuation", "date_col": "trading_date", "grace_days": 1},
-    {"domain": "models", "table": "mcx_model_signals", "date_col": "trading_date", "grace_days": 1},
-    {"domain": "momentum", "table": "mcx_momentum_signals", "date_col": "trading_date", "grace_days": 1},
-    {"domain": "commodity", "table": "mcx_commodity_daily", "date_col": "trading_date", "grace_days": 1},
-    {"domain": "commodity_signals", "table": "mcx_commodity_signals", "date_col": "trading_date", "grace_days": 1},
-    {"domain": "icomdex", "table": "mcx_icomdex_daily", "date_col": "trading_date", "grace_days": 2},
-    {"domain": "margins", "table": "mcx_margin_daily", "date_col": "snapshot_date", "grace_days": 2},
-    {"domain": "oi", "table": "mcx_oi_participants", "date_col": "report_date", "grace_days": 1},
+    {"domain": "valuation", "table": "mcx_valuation", "date_col": "trading_date", "grace_days": 1,
+     "gaps": {"days": GAP_DAYS}},
+    {"domain": "models", "table": "mcx_model_signals", "date_col": "trading_date", "grace_days": 1,
+     "gaps": {"days": GAP_DAYS, "expected_from": "mcx_share_price"}},
+    {"domain": "momentum", "table": "mcx_momentum_signals", "date_col": "trading_date", "grace_days": 1,
+     "gaps": {"days": GAP_DAYS, "expected_from": "mcx_share_price"}},
+    {"domain": "commodity", "table": "mcx_commodity_daily", "date_col": "trading_date", "grace_days": 1,
+     "gaps": {"days": GAP_DAYS, "filter": "turnover_cr=gt.0"}},
+    {"domain": "commodity_signals", "table": "mcx_commodity_signals", "date_col": "trading_date", "grace_days": 1,
+     "gaps": {"days": GAP_DAYS}},
+    {"domain": "icomdex", "table": "mcx_icomdex_daily", "date_col": "trading_date", "grace_days": 2,
+     "gaps": {"days": GAP_DAYS}},
+    {"domain": "margins", "table": "mcx_margin_daily", "date_col": "snapshot_date", "grace_days": 2,
+     "gaps": {"days": GAP_DAYS, "min_rows": 100}},
+    {"domain": "oi", "table": "mcx_oi_participants", "date_col": "report_date", "grace_days": 1,
+     "gaps": {"days": GAP_DAYS, "min_rows": 10}},
     {"domain": "nse_commodity", "table": "nse_commodity_daily", "date_col": "trading_date", "grace_days": 2,
      "monitor": False},
     {"domain": "quarterly", "cadence": "quarterly", "report_lag_days": 45},
     {"domain": "relay_coverage", "table": "mcx_snapshots", "cadence": "session", "lookback_days": 5},
     {"domain": "calendar", "cadence": "yearly"},
+    {"domain": "daily_verify", "table": "relay_heartbeat", "cadence": "run_status", "max_age_hours": 30},
 ]
 # The keys above, compared with the manifest by the test.
 SCAN_KEYS = ("domain", "table", "date_col", "grace_days", "monitor", "cadence",
-             "report_lag_days", "lookback_days")
+             "report_lag_days", "lookback_days", "gaps", "max_age_hours")
 
 
 def expected_trading_day(ref=None):
@@ -153,6 +173,65 @@ def check_relay_coverage(lookback_days=5):
         return {"status": "ERROR", "error": str(e)[:100]}
 
 
+def check_gaps(table, date_col, gaps, exp, min_ok, read=None):
+    """Trading days in the GAP_DAYS window (exp - days .. min_ok) with no row,
+    or fewer than gaps["min_rows"]. Returns {"missing": [...], "partial":
+    [{"date", "rows"}], "message"}; raises on a read error."""
+    from collections import Counter
+    read = read or (lambda t, q: supabase_read_all(t, q, max_rows=200000))
+    start = (exp - timedelta(days=gaps.get("days", GAP_DAYS))).strftime("%Y-%m-%d")
+    q = f"?select={date_col}&{date_col}=gte.{start}&{date_col}=lte.{min_ok}"
+    if gaps.get("filter"):
+        q += "&" + gaps["filter"]
+    counts = Counter(r[date_col] for r in read(table, q + f"&order={date_col}.asc"))
+    if gaps.get("expected_from"):
+        src = gaps["expected_from"]
+        want = sorted({r["trading_date"] for r in read(
+            src, f"?select=trading_date&trading_date=gte.{start}&trading_date=lte.{min_ok}"
+                 f"&order=trading_date.asc")})
+    else:
+        d0 = datetime.strptime(start, "%Y-%m-%d").date()
+        d1 = datetime.strptime(min_ok, "%Y-%m-%d").date()
+        want = [(d0 + timedelta(days=i)).strftime("%Y-%m-%d") for i in range((d1 - d0).days + 1)
+                if is_trading_day(d0 + timedelta(days=i))]
+    missing = [d for d in want if d not in counts]
+    floor = gaps.get("min_rows")
+    partial = [{"date": d, "rows": counts[d]} for d in want
+               if floor and d in counts and counts[d] < floor]
+    parts = []
+    if missing:
+        parts.append(f"{len(missing)} missing day(s) since {start}: {', '.join(missing[:8])}"
+                     + (" ..." if len(missing) > 8 else ""))
+    if partial:
+        parts.append(f"{len(partial)} partly written (< {floor} rows): "
+                     + ", ".join(f"{p['date']} ({p['rows']})" for p in partial[:8]))
+    return {"missing": missing, "partial": partial, "message": "; ".join(parts)}
+
+
+def check_run_status(table="relay_heartbeat", max_age_hours=30, read=None, now_utc=None):
+    """daily_verify's outcome row (relay_heartbeat, relay_id 'daily_verify').
+    OK when it is under max_age_hours old with status 'ok'; STALE when older
+    (the 07:00 run did not happen), EMPTY when there is no row, ISSUES /
+    FAILED with its last_error otherwise."""
+    try:
+        rows = (read or supabase_read)(
+            table, "?relay_id=eq.daily_verify&select=heartbeat_at,status,last_error&limit=1")
+    except Exception as e:
+        return {"status": "ERROR", "error": str(e)[:100]}
+    if not rows:
+        return {"status": "EMPTY", "message": "no daily_verify run status row yet"}
+    r = rows[0]
+    age_h = age_minutes(r.get("heartbeat_at"), now_utc)
+    age_h = None if age_h is None else round(age_h / 60, 1)
+    out = {"latest": r.get("heartbeat_at"), "run_status": r.get("status"), "age_hours": age_h}
+    if age_h is None or age_h > max_age_hours:
+        return {**out, "status": "STALE", "message": f"last daily_verify run {age_h}h ago"}
+    if r.get("status") != "ok":
+        st = "FAILED" if r.get("status") == "failed" else "ISSUES"
+        return {**out, "status": st, "message": (r.get("last_error") or r.get("status") or "")[:200]}
+    return {**out, "status": "OK"}
+
+
 def scan(domains=None):
     """Freshness of every domain. `domains`: the manifest's list (extra keys
     such as fixer and depends_on are carried into the result), else DOMAINS."""
@@ -167,6 +246,12 @@ def scan(domains=None):
         if dom.get("cadence") == "yearly":
             c = check_calendar()
             out["domains"].append({"domain": name, "kind": "code", **c, "fixer": dom.get("fixer")})
+            if c.get("status") != "OK":
+                stale.append(name)
+            continue
+        if dom.get("cadence") == "run_status":
+            c = check_run_status(dom.get("table", "relay_heartbeat"), dom.get("max_age_hours", 30))
+            out["domains"].append({"domain": name, "table": dom.get("table"), **c, "fixer": dom.get("fixer")})
             if c.get("status") != "OK":
                 stale.append(name)
             continue
@@ -194,6 +279,16 @@ def scan(domains=None):
             status = "OK"
         else:
             status = "STALE"
+        gap = None
+        if dom.get("gaps") and status in ("OK", "STALE"):
+            try:
+                gap = check_gaps(dom["table"], dom["date_col"], dom["gaps"], exp, min_ok)
+            except Exception as e:
+                gap = {"missing": [], "partial": [], "message": f"gap check failed: {str(e)[:80]}"}
+                if status == "OK":
+                    status = "ERROR"
+            if status == "OK" and (gap["missing"] or gap["partial"]):
+                status = "GAPS"
         monitored = dom.get("monitor", True)
         if not monitored and status != "OK":
             status = f"INFO_{status}"  # unmonitored domain: report, never alert
@@ -201,7 +296,11 @@ def scan(domains=None):
                  "expected": exp_iso, "min_acceptable": min_ok, "grace_days": grace,
                  "status": status, "fixer": dom.get("fixer"),
                  "depends_on": dom.get("depends_on", [])}
-        if monitored and status in ("STALE", "EMPTY", "ERROR"):
+        if gap is not None:
+            entry["gaps"] = {"missing": gap["missing"], "partial": gap["partial"]}
+            if gap["message"]:   # the alert line for GAPS; kept apart when the tail is stale too
+                entry["message" if status in ("GAPS", "ERROR", "INFO_GAPS") else "gaps_message"] = gap["message"]
+        if monitored and status in ("STALE", "EMPTY", "ERROR", "GAPS"):
             stale.append(name)
         out["domains"].append(entry)
     out["stale_domains"] = stale
