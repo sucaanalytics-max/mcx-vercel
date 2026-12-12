@@ -15,8 +15,11 @@ IST, into the US session, so each MCX session is paired with the previous US clo
   sessions' mean revenue against the 45 to that session. Descriptive, not a backtest: z uses
   today's 10-year mean and sigma, and the 45-session windows overlap.
 
-Source: FRED's no-key CSV (fredgraph.csv?id=OVXCLS / GVZCLS); "." (no value) is dropped.
-Pure functions plus fetch_series / generate; Vercel can reach FRED (MCX it cannot).
+Source: CBOE's own no-key CSV (cdn.cboe.com .../OVX_History.csv, GVZ_History.csv), with FRED's
+(fredgraph.csv?id=OVXCLS / GVZCLS) as the fallback: the same closes (checked on 593 days of
+ExchangesDash's fixture), but FRED often takes 20-30 s or drops the connection, longer than a
+Vercel function may wait; CBOE answers in well under a second and can be a US session ahead
+of FRED. "." / blank / non-positive values are dropped.
 """
 import csv
 import io
@@ -24,7 +27,10 @@ import math
 from datetime import date, timedelta
 
 FRED_CSV = "https://fred.stlouisfed.org/graph/fredgraph.csv"
-# key -> (FRED series id, name, short label)
+CBOE_CSV = "https://cdn.cboe.com/api/global/us_indices/daily_prices/{}_History.csv"
+CBOE_TIMEOUT = 8           # seconds; then FRED, both series in parallel, inside the
+FRED_TIMEOUT = 15          # function's 30 s maxDuration
+# key -> (FRED series id, name, short label = CBOE's symbol)
 SERIES = {
     "ovx": ("OVXCLS", "CBOE Crude Oil Volatility Index", "OVX"),
     "gvz": ("GVZCLS", "CBOE Gold ETF Volatility Index", "GVZ"),
@@ -41,7 +47,7 @@ LT_MOMENTUM = {"strong": 30, "moderate": 5, "flat": -5}
 LEVELS = {"ovx": (25, 30, 35, 40, 45, 50, 60, 70), "gvz": (12, 15, 18, 20, 22, 25, 30, 35)}
 
 
-# ─── FRED ──────────────────────────────────────────────────────────────────
+# ─── CBOE / FRED ───────────────────────────────────────────────────────────
 
 def clean_closes(pairs):
     """{date: close}: closes that are finite and > 0, rounded to 4 places."""
@@ -64,6 +70,24 @@ def parse_fred_csv(text, series_id):
         raise ValueError(f"FRED CSV for {series_id} has no {series_id} column")
     col = header.index(series_id)
     return clean_closes((row[0], row[col]) for row in reader if len(row) > col and row[0])
+
+
+def parse_cboe_csv(text, symbol):
+    """{date: close} from CBOE's history CSV (header `DATE,<symbol>`, dates MM/DD/YYYY)."""
+    reader = csv.reader(io.StringIO(text))
+    header = [h.strip().upper() for h in (next(reader, None) or [])]
+    if symbol not in header or "DATE" not in header:
+        raise ValueError(f"CBOE CSV for {symbol} has no DATE / {symbol} column")
+    dc, col = header.index("DATE"), header.index(symbol)
+
+    def iso(s):
+        m, d, y = s.strip().split("/")
+        return f"{int(y):04d}-{int(m):02d}-{int(d):02d}"
+    pairs = []
+    for row in reader:
+        if len(row) > max(dc, col) and row[dc].count("/") == 2:
+            pairs.append((iso(row[dc]), row[col]))
+    return clean_closes(pairs)
 
 
 def years_before(d, years):
@@ -97,27 +121,52 @@ def vix_stats(rows):
                        "pct_below": round(sum(1 for v in vals if v < last) / n, 4)}}
 
 
-def fetch_series(series_id, today=None, timeout=20):
-    """{date: close} for one FRED series from a little over WINDOW_YEARS ago."""
+def _get(url, timeout):
     import urllib.request
+    req = urllib.request.Request(url, headers={"User-Agent": "mcx-revenue-monitor"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:     # follows CBOE's 307
+        return r.read().decode("utf-8", "replace")
+
+
+def fetch_series(series_id, today=None, timeout=FRED_TIMEOUT):
+    """{date: close} for one FRED series from a little over WINDOW_YEARS ago."""
     from urllib.parse import urlencode
     today = today or date.today()
     start = years_before(today, WINDOW_YEARS) - timedelta(days=10)
-    url = f"{FRED_CSV}?{urlencode({'id': series_id, 'cosd': start.isoformat()})}"
-    req = urllib.request.Request(url, headers={"User-Agent": "mcx-revenue-monitor"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return parse_fred_csv(r.read().decode("utf-8", "replace"), series_id)
+    return parse_fred_csv(_get(f"{FRED_CSV}?{urlencode({'id': series_id, 'cosd': start.isoformat()})}", timeout), series_id)
 
 
-def fetch_windows(today=None, fetch=fetch_series):
-    """{key: sorted [(date, close)]} over the 10-year window; raises on a short read."""
-    out = {}
-    for key, (sid, _, _) in SERIES.items():
-        rows = trim_window(fetch(sid, today))
-        if len(rows) < MIN_ROWS:
-            raise ValueError(f"only {len(rows)} {sid} closes from FRED (need {MIN_ROWS})")
-        out[key] = rows
-    return out
+def fetch_cboe(symbol, timeout=CBOE_TIMEOUT):
+    """{date: close} for one CBOE index, its whole history (since 2009)."""
+    return parse_cboe_csv(_get(CBOE_CSV.format(symbol), timeout), symbol)
+
+
+def fetch_one(key, today, cboe=fetch_cboe, fred=fetch_series):
+    """(sorted [(date, close)] over the 10-year window, source): CBOE, else FRED; raises when
+    neither gives a full window."""
+    sid, _, short = SERIES[key]
+    errors = []
+    for source, get in (("CBOE", lambda: cboe(short)), ("FRED", lambda: fred(sid, today))):
+        try:
+            rows = trim_window(get())
+        except Exception as e:  # a timeout, a dropped connection, a changed file
+            errors.append(f"{source}: {e}")
+            continue
+        if len(rows) >= MIN_ROWS:
+            return rows, source
+        errors.append(f"{source}: only {len(rows)} closes (need {MIN_ROWS})")
+    raise ValueError(f"no full {short} history: " + "; ".join(errors))
+
+
+def fetch_windows(today=None, cboe=fetch_cboe, fred=fetch_series):
+    """({key: sorted [(date, close)]} over the 10-year window, {key: source}); both series at
+    once, so a slow source costs its timeout once, not twice."""
+    from concurrent.futures import ThreadPoolExecutor
+    today = today or date.today()
+    with ThreadPoolExecutor(max_workers=len(SERIES)) as pool:
+        futs = {k: pool.submit(fetch_one, k, today, cboe, fred) for k in SERIES}
+        got = {k: f.result() for k, f in futs.items()}
+    return {k: v[0] for k, v in got.items()}, {k: v[1] for k, v in got.items()}
 
 
 # ─── Pairing and the fit ───────────────────────────────────────────────────
@@ -302,14 +351,27 @@ def _r(o, dp=4):
     return round(o, dp) if isinstance(o, float) else o
 
 
-def view(revenue, windows, recent_from="2024-09-01"):
+SOURCE_LABELS = {"CBOE": "CBOE (cdn.cboe.com): {}, daily close",
+                 "FRED": "FRED (St. Louis Fed): CBOE {}, daily close"}
+
+
+def source_label(sources):
+    """One line naming where the closes came from ({key: "CBOE" | "FRED"})."""
+    by = {}
+    for key, src in sources.items():
+        by.setdefault(src, []).append(SERIES[key][2] if src == "CBOE" else SERIES[key][0])
+    return "; ".join(SOURCE_LABELS[src].format(", ".join(names)) for src, names in sorted(by.items()))
+
+
+def view(revenue, windows, recent_from="2024-09-01", sources=None):
     """The payload: revenue [(date, rev)] MCX sessions in date order (special sessions out);
     windows {key: sorted [(date, close)]} (fetch_windows). Per series: name, stats, weekly
     closes, the fit, the low-VIX test, the projection; `daily`: [[date, ovx, gvz]] from
     recent_from (the Drivers page averages them over its periods)."""
     dates = [d for d, _ in revenue]
     adr45 = sum(r for _, r in revenue[-VIX_MA:]) / min(len(revenue), VIX_MA) if revenue else None
-    out = {"source": "FRED (St. Louis Fed): CBOE OVXCLS, GVZCLS, daily close", "fit_from": FIT_FROM,
+    sources = sources or {k: "CBOE" for k in windows}
+    out = {"source": source_label(sources), "fit_from": FIT_FROM,
            "window_years": WINDOW_YEARS, "adr45": adr45,
            "last_session": dates[-1] if dates else None, "series": {}}
     for key, rows in windows.items():
@@ -321,7 +383,7 @@ def view(revenue, windows, recent_from="2024-09-01"):
         v45 = sum(last45) / len(last45) if last45 else None
         latest = st["latest"]["vix"] if st["latest"] else None
         out["series"][key] = {
-            "name": name, "short": short, "fred_id": sid, "from": rows[0][0], "to": rows[-1][0], "stats": st,
+            "name": name, "short": short, "fred_id": sid, "source": sources.get(key), "from": rows[0][0], "to": rows[-1][0], "stats": st,
             "v45": v45, "fit": fit, "low_rising": low_rising(revenue, lag, st["mean"], st["sd"]),
             "projection": projection(key, fit, adr45, v45, latest),
             "weekly": [[d, v] for d, v in weekly(rows)],
@@ -355,6 +417,6 @@ def fetch_revenue(today_iso):
 
 def generate(today_iso):
     """/api/commodities?view=vix."""
-    windows = fetch_windows(date.fromisoformat(today_iso))
+    windows, sources = fetch_windows(date.fromisoformat(today_iso))
     revenue = fetch_revenue(today_iso)
-    return {"success": True, **view(revenue, windows)}
+    return {"success": True, **view(revenue, windows, sources=sources)}
