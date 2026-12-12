@@ -1,19 +1,18 @@
 # CLAUDE.md
 
-Guidance for Claude Code in this repository. Rewritten in Phase 3 (Nov 2026);
-keep it true when you change the layout.
+Guidance for Claude Code here; keep it true when you change the layout.
 
 ## What this is
 
 MCX (Multi Commodity Exchange of India) revenue analytics. A local relay on the
 production Mac scrapes MCX every 15 minutes and writes Supabase; Vercel Python
 functions read Supabase; a static single-page frontend (`index.html` +
-`assets/js/*.js`, hand-built SVG charts, no build step) renders 14 pages:
+`assets/js/*.js`, hand-built SVG charts, no build step) renders 16 pages:
 
 | Section | Pages (route) |
 |---|---|
 | Today | `/today` |
-| Revenue | `/revenue/trends`, `/revenue/seasonality`, `/revenue/commodities` |
+| Revenue | `/revenue/` + `trends`, `seasonality`, `commodities`, `drivers`, `competition` |
 | Earnings & value | `/value/quarter`, `/value/fair-value`, `/value/scenarios` |
 | Signals | `/signals/momentum`, `/signals/ensemble`, `/signals/options`, `/signals/bands` |
 | Lab | `/lab/diagnostics`, `/lab/positioning`, `/lab/margins` |
@@ -58,6 +57,7 @@ lib/            Shared code, imported by api/ and scripts/
                   cron_models + cron_momentum, never by the revenue pages
   home_view.py, intraday_curves.py, hourly_analysis.py, margin_dashboard.py,
   oi_participants_dashboard.py, house_model.py, strategy_bands.py (ADR band tracker), options_costs.py, dhan_client.py,
+  tusk_valuation, adr_bridge, commodity_vix, competition (ExchangesDash ports, docs/),
   freshness.py (freshness scan rules + logic, relay_verdict for ?health=1;
   DOMAINS must match .claude/state/freshness-manifest.json, tested),
   mcx_bhavcopy.py (futures OI from MCX's daily Bhavcopy; local only),
@@ -129,9 +129,9 @@ rows before that were overwritten nightly and put back by the 07:00
 recompute. Never grant anon writes again; delete that Vercel project's crons
 when found (details: `tasks/todo.md`, "20:27 UTC writer").
 
-Other tables: `mcx_share_price` (price_refresh / valuation cron),
-`mcx_icomdex_daily`, `mcx_commodity_prices` (WTI / natural gas / USD-INR; nothing
-writes or reads it since Dec 2026, the table and its rows are left in place), `mcx_options_paper`,
+Other tables: `nse_commodity_daily` (ExchangesDash writes it), `mcx_share_price` (price_refresh / valuation cron),
+`mcx_icomdex_daily`, `mcx_commodity_prices` (WTI / natural gas / USD-INR;
+unused since Dec 2026, left in place), `mcx_options_paper`,
 `mcx_options_feed` (options_paper), `mcx_daily_revenue_revisions` (a trigger keeps
 the old row on every real change or delete of `mcx_daily_revenue`; the view
 `mcx_daily_revenue_first_print` gives each day's first value: use it, not the
@@ -149,6 +149,8 @@ when that was run). Quarterly actuals are **code**, not a table:
   with every new quarter (`scripts/test_valuation_constants.py` fails until you
   do). The Scenarios page's starting inputs are `SCENARIO_DEFAULTS`, served by
   `/api/valuation`; `assets/js/value.js` keeps none of its own.
+- **ExchangesDash parity**: `TUSK_INPUTS`, `ANALYST_TARGETS`, `DILUTED_SHARES_CR`
+  are its copies; change both (`check_exchangesdash_parity.py`).
 - **Projection changes**: a change that alters `proj_total_rev` moves
   `PROJECTION_MODEL_SINCE` (`lib/mcx_config.py`) to the first full session
   after it goes live on the relay. The Today page's likely range uses only
