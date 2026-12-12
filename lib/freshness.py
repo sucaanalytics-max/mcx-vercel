@@ -10,6 +10,8 @@ The scan rules are DOMAINS below. .claude/state/freshness-manifest.json holds
 the same rules plus the fixer agents and notes; .claude/ is not deployed, so
 Vercel scans from DOMAINS. scripts/test_health_monitor.py fails when the two
 disagree on any scan field.
+The frontend's "data to <date>" labels mirror grace_days in MCX.fresh.GRACE
+(assets/js/core.js); scripts/test_core_js.js fails when they disagree.
 """
 from datetime import datetime, timedelta, timezone
 
@@ -49,6 +51,8 @@ DOMAINS = [
      "gaps": {"days": GAP_DAYS, "min_rows": 100}},
     {"domain": "oi", "table": "mcx_oi_participants", "date_col": "report_date", "grace_days": 1,
      "gaps": {"days": GAP_DAYS, "min_rows": 10}},
+    {"domain": "nse_commodity", "table": "nse_commodity_daily", "date_col": "trading_date", "grace_days": 2,
+     "monitor": False},
     {"domain": "quarterly", "cadence": "quarterly", "report_lag_days": 45},
     {"domain": "relay_coverage", "table": "mcx_snapshots", "cadence": "session", "lookback_days": 5},
     {"domain": "calendar", "cadence": "yearly"},

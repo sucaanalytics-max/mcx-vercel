@@ -419,3 +419,24 @@ snapshots stop at 23:30), so it was checked in-sample only.
       expiry-day misses (-44% to +23% at 25% of the session) are day-level
       surprises, not a shared shape. Re-test once ~15 expiry days have full
       snapshots (mid-2027), using the same leave-one-out replay.
+
+## ExchangesDash parity (Tusk model, Drivers, Competition) — 2026-12-12
+
+Branch `claude/hopeful-hypatia-u3z5vc` (here and in ExchangesDash). Set-up, done 12 Dec 2026:
+- [x] `scripts/sql/create_nse_commodity_daily.sql` run in the MCX project's SQL editor (user).
+- [x] ExchangesDash secret `MCX_SUPABASE_WRITE_KEY` and variable `ENABLE_NSE_COMMODITY_SUPABASE`
+      = `true` set (user); its mirror merged to its `main` (810e31c); run 48949481262 upserted
+      3,021 rows for 589 days (2024-09-02 → 2026-12-11). Checked: every day equals
+      ExchangesDash's `nse_commodity_daily.json`, and the competition windows (day, 20d,
+      MTD, QTD) match its tab to rounding.
+
+Found in ExchangesDash while porting; reported there, not fixed (its owner's call):
+- `scripts/signal_tree_backtest.py` still uses the ₹ ∓ SE regression band; the
+  dashboard's valuation uses the % band (base × A/B mean ∓ σ).
+- Out-of-date header comments: `dashboard/js/14-valuation.js:102`, `00-core.js:664`.
+- The "today's rates" label is shown on MCX figures, which are not re-priced.
+- The published share fit (`mcx_share_analysis.json`) starts 1 Jan 2025; the
+  valuation re-fits from 1 Nov 2024 (`regression_from`), so the two R²s differ.
+- The holdout check reports `beats_naive: false`, yet the fair-value gate passes.
+- Its MCX calendar counts the Budget-day sessions of 1 Feb 2025 and 1 Feb 2026 as
+  ordinary days in the competition averages; `lib/calendar.py` leaves them out.

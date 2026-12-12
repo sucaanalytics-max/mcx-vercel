@@ -3,6 +3,8 @@
 
   ?view=signals&range=…   sector rotation, commodity momentum, today's lineup
   ?view=icomdex&range=…   iCOMDEX sub-index series + latest table
+  ?view=vix               OVX / GVZ from FRED and MCX revenue's sensitivity to them
+                          (lib/commodity_vix.py; the Drivers page)
 
 "signal" is the stored activity level: STRONG_BUY … STRONG_SELL are historical
 names for much busier … much quieter than the commodity's own recent history.
@@ -16,6 +18,7 @@ from datetime import timedelta
 from urllib.parse import urlparse, parse_qs
 
 from lib.api_handler import JSONHandler, CACHE_DAILY
+from lib import commodity_vix
 from lib.mcx_config import (
     now_ist, COMMODITY_MAP, supabase_read_all, safe_float as _f,
     BOUNDED_RANGE_DAYS as RANGE_DAYS, DEFAULT_RANGE,
@@ -280,8 +283,10 @@ class handler(JSONHandler):
             elif view == "icomdex":
                 range_key = qs.get("range", [DEFAULT_RANGE])[0]
                 data = generate_icomdex(range_key=range_key)
+            elif view == "vix":
+                data = commodity_vix.generate(now_ist().strftime("%Y-%m-%d"))
             else:
-                self.send_json({"success": False, "error": "Unknown view: use ?view=signals or ?view=icomdex"}, 400)
+                self.send_json({"success": False, "error": "Unknown view: use ?view=signals, ?view=icomdex or ?view=vix"}, 400)
                 return
             self.send_json(data)
         except Exception as e:

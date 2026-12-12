@@ -670,6 +670,24 @@ def test_refresh_part_day():
     check("no unread fields (stored revenue, old band, confidence)",
           not {"total_rev_cr", "proj_total_rev", "rev_low", "rev_high", "confidence", "uncertainty_pct",
                "session_total_min", "trading_days", "source", "data_source"} & set(r))
+    # The frontend's "data to" labels count trading days: they get MCX's holidays around today
+    check("serves MCX's full-day closures around today (Gandhi Jayanti 2 Oct)",
+          "2026-10-02" in r["mcx_holidays"] and "2026-01-26" not in r["mcx_holidays"], str(r.get("mcx_holidays")))
+    check("holiday window: 120 days back, 14 ahead",
+          rf.recent_holidays(datetime(2026, 12, 20).date()) == ["2026-10-02", "2026-12-25"],
+          str(rf.recent_holidays(datetime(2026, 12, 20).date())))
+    # No snapshot today: a plain message (shell.js words it for the reader) and the holidays still
+    sent.clear()
+    rf.supabase_read = lambda table, params="", timeout=10: []
+    rf.now_ist = lambda: datetime(2026, 11, 10, 8, 0)
+    try:
+        h.do_GET()
+    finally:
+        rf.supabase_read, rf.now_ist = real
+    r = sent["data"]
+    check("no snapshot: not a developer instruction, holidays still sent",
+          r.get("success") is False and "relay" not in r.get("error", "") and r.get("error", "").startswith("No live snapshot for today")
+          and "2026-10-02" in r.get("mcx_holidays", []), str(r)[:200])
 
 
 def test_relay_part_day():

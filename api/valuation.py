@@ -11,7 +11,12 @@ Returns:
   - Historical fair value vs actual price time series (for charting)
   - Dynamic P/E band statistics
   - Revenue-to-EPS conversion chain (full transparency)
+  - house: the Tusk house model of 29 Sep 2026 (lib/house_model.py)
+  - tusk: ExchangesDash's Valuation Model for MCX, Regression / Ratio / ADR model blended
+    (lib/tusk_valuation.py, inputs lib.mcx_config.TUSK_INPUTS); shown beside the house model
 """
+from datetime import date
+
 from lib.api_handler import JSONHandler, CACHE_DAILY
 
 from lib.mcx_config import (
@@ -19,9 +24,10 @@ from lib.mcx_config import (
     PE_MEAN_DEFAULT, PE_SD_DEFAULT,
     SUPABASE_ANON_KEY, supabase_read, supabase_read_all, now_ist,
     RANGE_DAYS, DEFAULT_RANGE, SCENARIO_DEFAULTS,
+    TUSK_INPUTS, ANALYST_TARGETS, ANALYST_TARGET_STALE_DAYS, FINAL_ROW_SOURCES, MCX_SPECIAL_SESSIONS,
 )
 
-from lib import house_model
+from lib import house_model, tusk_valuation
 
 
 # ─── Core valuation engine ─────────────────────────────────────────────────
@@ -95,16 +101,41 @@ def _fetch_precomputed_valuations(limit=90):
         return []
 
 
-def _fetch_regression_pairs():
-    """(45-day ADR, closing price) for every day since the house regression's start."""
-    try:
-        rows = supabase_read_all(
-            "mcx_valuation",
-            f"?select=trading_date,ma45_rev_cr,close_price&trading_date=gte.{house_model.REGRESSION_START.isoformat()}"
-            f"&order=trading_date.asc", max_rows=3000)
-        return [(float(r["ma45_rev_cr"]), float(r["close_price"])) for r in rows if r.get("ma45_rev_cr") and r.get("close_price")]
-    except Exception:
-        return []
+# Revenue before Sep 2024 is the modelled backfill (lib/revenue_pit.py); the fits start Nov 2024
+# and their 45-session MA needs only the sessions after Sep 2024.
+FIT_DATA_FROM = "2024-09-01"
+
+
+def _fetch_fit_series(today_iso):
+    """(revenue, prices) for the regression fits, as ExchangesDash builds them: revenue is
+    fut + opt per finished session (special sessions out; today's row only once final), as
+    [(date, revenue, modelled=False)]; prices are mcx_share_price's closes [(date, close)]."""
+    rev = supabase_read_all(
+        "mcx_daily_revenue",
+        f"?select=trading_date,fut_rev_cr,opt_rev_cr,day_type,source&trading_date=gte.{FIT_DATA_FROM}"
+        "&order=trading_date.asc", max_rows=5000)
+    revenue = []
+    for r in rev:
+        d = r["trading_date"]
+        tot = float(r.get("fut_rev_cr") or 0) + float(r.get("opt_rev_cr") or 0)
+        if (tot <= 0 or d in MCX_SPECIAL_SESSIONS or "muhurat" in (r.get("day_type") or "").lower()
+                or (d >= today_iso and r.get("source") not in FINAL_ROW_SOURCES)):
+            continue
+        revenue.append((d, tot, False))
+    px = supabase_read_all("mcx_share_price", f"?select=trading_date,close&trading_date=gte.{FIT_DATA_FROM}"
+                           "&order=trading_date.asc", max_rows=5000)
+    prices = [(r["trading_date"], float(r["close"])) for r in px if r.get("close")]
+    return revenue, prices
+
+
+def _analyst_targets(today):
+    """ANALYST_TARGETS with each note's age and the stale flag (older than 90 days)."""
+    out = []
+    for a in ANALYST_TARGETS:
+        y, m, d = (int(x) for x in a["date"].split("-"))
+        age = (today - date(y, m, d)).days
+        out.append({**a, "age_days": age, "stale": age > ANALYST_TARGET_STALE_DAYS})
+    return out
 
 
 def _fetch_latest_price():
@@ -221,13 +252,34 @@ def generate_valuation(range_key=DEFAULT_RANGE):
     display_rows = precomputed if window is None else precomputed[-window:]
     history = [history_point(row, pe_mean, pe_sd) for row in display_rows]
 
+    # ── The fits' data (shared by the house cross-check and the Tusk model) ──
+    revenue, prices, fit_error = [], [], None
+    try:
+        revenue, prices = _fetch_fit_series(ist_now.strftime("%Y-%m-%d"))
+    except Exception as e:
+        fit_error = str(e)[:200]
+
     # ── Tusk house model (forward multiple, hurdle, regression, analysts) ──
-    house, house_error = None, None
+    # The regression cross-check pairs each close with the 45-session MA up to the session
+    # before (ExchangesDash's pairing): the day's own revenue is booked after NSE's close.
+    house, house_error = None, fit_error
     try:
         if latest_price:
-            house = house_model.house_view(ma45, float(latest_price), ist_now.date(), DILUTED_SHARES_CR, _fetch_regression_pairs())
+            pairs = tusk_valuation.lagged_pairs(revenue, prices, house_model.REGRESSION_START.isoformat())
+            house = house_model.house_view(ma45, float(latest_price), ist_now.date(), DILUTED_SHARES_CR, pairs)
     except Exception as e:
         house_error = str(e)[:200]
+
+    # ── Tusk model: ExchangesDash's Valuation Model (Regression / Ratio / ADR model) ──
+    tusk, tusk_error = None, fit_error
+    try:
+        if revenue and not fit_error:
+            tusk = tusk_valuation.tusk_view(revenue, prices, TUSK_INPUTS, DILUTED_SHARES_CR,
+                                            float(latest_price) if latest_price else None, latest_price_date)
+            if tusk is None:
+                tusk_error = "fewer than 45 finished sessions"
+    except Exception as e:
+        tusk_error = str(e)[:200]
 
     return {
         "success": True,
@@ -255,6 +307,9 @@ def generate_valuation(range_key=DEFAULT_RANGE):
         "history": history,
         "house": house,
         "house_error": house_error,
+        "tusk": tusk,
+        "tusk_error": tusk_error,
+        "analyst_targets": _analyst_targets(ist_now.date()),
         # the Scenarios page's starting inputs (lib/mcx_config.py; the page keeps none of its own)
         "scenario_defaults": SCENARIO_DEFAULTS,
         "data_quality": {

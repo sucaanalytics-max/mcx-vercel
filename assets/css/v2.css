@@ -20,6 +20,10 @@
 
 /* ── Lede ───────────────────────────────────────────────────────────────── */
 .kicker { font-size: 13px; font-weight: 600; color: var(--mcx-text-2); }
+/* The page's freshness label, "data to 8 Dec" (MCX.fresh in core.js): amber, with a dot, when it is behind */
+.kicker .fresh { white-space: nowrap; }
+.kicker .fresh[data-state="stale"] { color: var(--mcx-caution); }
+.kicker .fresh[data-state="stale"]::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 999px; background: var(--mcx-caution); vertical-align: 1px; }
 .headline {
   margin: 10px 0 0; max-width: 900px;
   font-family: var(--mcx-font-serif); font-size: 36px; line-height: 1.18; font-weight: 600; letter-spacing: -0.4px;
@@ -658,3 +662,28 @@ html.dark .td-panel { box-shadow: none; }
   /* 16px text so iOS Safari does not zoom the page when a box is focused, and a 40px box to tap */
   .hin input, .sc-slider-row .hin-box input, .cell-input { font-size: 16px; min-height: 40px; }
 }
+
+/* Revenue > Drivers (drivers.js): the four drivers of an ADR change */
+.c-drv--fut { fill: var(--mcx-fut); }
+.c-drv--vol { fill: var(--mcx-opt); }
+.c-drv--price { fill: var(--mcx-c-crude); }
+.c-drv--recon { fill: var(--mcx-c-other); }
+.sw--drv-fut { background: var(--mcx-fut); } .sw--drv-vol { background: var(--mcx-opt); }
+.sw--drv-price { background: var(--mcx-c-crude); } .sw--drv-recon { background: var(--mcx-c-other); }
+.dr-controls { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 24px; }
+.dr-hbar { cursor: pointer; }
+.dr-hbar.is-picked rect.c-drv { stroke: var(--mcx-text); stroke-width: 1px; }
+.v2-table tr.row-sub td { color: var(--mcx-text-2); }
+.v2-table tr.row-picked td { background: var(--mcx-surface-2); }
+.v2-table .sw { display: inline-block; vertical-align: -1px; margin-right: 4px; }
+.link-btn { padding: 0; border: 0; background: none; color: var(--mcx-link); font: inherit; cursor: pointer; text-decoration: underline; }
+.dr-h3 { margin: 28px 0 8px; font-size: 14px; font-weight: 600; color: var(--mcx-text); }
+
+/* Revenue > Competition (competition.js) */
+.cc-win-note { font-size: 13px; }
+.cc-subs { max-width: 520px; margin-top: 16px; }
+.cc-subs .hin label { flex: 1; }
+.cc-partial { opacity: 0.55; }
+.sw--dot { width: 9px; height: 9px; border-radius: 50%; background: var(--mcx-text); }
+#competition .v2-table th[colspan] { text-align: center; }
+#competition .seg { max-width: 100%; flex-wrap: wrap; }

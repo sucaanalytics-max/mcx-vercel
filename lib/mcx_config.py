@@ -15,7 +15,7 @@ from lib.supabase import _load_project_env  # noqa: F401  (loads .env.local keys
 FUTURES_RATE = 210.0        # ₹ per crore, both sides
 OPTIONS_RATE = 4180.0       # ₹ per crore of premium, both sides
 NONTX_DAILY  = float(os.environ.get("MCX_NONTX_DAILY", "0.00"))  # removed from daily predictor
-TRADING_DAYS = int(os.environ.get("MCX_TRADING_DAYS", "256"))      # FY27 MCX sessions: 261 weekdays − 5 full closures (FY28: 260). Annualises daily revenue for valuation and the Annualized KPI.
+TRADING_DAYS = int(os.environ.get("MCX_TRADING_DAYS", "256"))      # FY27 MCX sessions: 261 weekdays − 5 full closures (FY28: 258, the workbook's count). Annualises daily revenue for valuation and the Annualized KPI.
 
 # ─── Supabase ────────────────────────────────────────────────────────────────
 # The REST client, keys and pagination live in lib/supabase.py. Re-exported
@@ -101,7 +101,7 @@ from lib.calendar import (  # noqa: E402,F401
     MCX_HOLIDAYS_2026, MCX_MORNING_CLOSE_2026, MCX_EVENING_CLOSE_2026,
     EVENING_SESSION_START, SESSION_FULL, SESSION_EVENING_ONLY, SESSION_MORNING_ONLY,
     SESSION_CLOSED, session_shape, PART_DAY_REVENUE_WEIGHT, session_weight, is_full_session,
-    is_ordinary_session, CRUDE_FUTURES_EXPIRIES, crude_futures_expiry,
+    is_ordinary_session, CRUDE_FUTURES_EXPIRIES, crude_futures_expiry, BULLION_OPTIONS_EXPIRIES,
     session_clock,
     traded_minutes, now_ist, is_trading_day, has_session, is_market_open,
     fy_label, fy_start, quarter_label, quarter_start, prev_quarter, yoy_quarter,
@@ -219,6 +219,34 @@ def bucket_labels(d=None):
 # Only 2026 and later carry event labels at all (the calendar is built for
 # 2026, this year and next), so 2024-25 count as LOW in the level figures.
 #
+# BULLION_EXPIRY (Dec 2026): a GOLD or SILVER options expiry (lib.calendar.
+# GOLD_OPTIONS_EXPIRIES / SILVER_OPTIONS_EXPIRIES, from MCX's Bhavcopy) that
+# would otherwise be LOW. These expire late in the month, and their expiry
+# days grew: in Jun-Nov 2026 gold options revenue on its expiry day averaged
+# Rs 7.82 Cr against Rs 1.78 Cr on an average session (Sep 2024-May 2026: 1.33
+# vs 0.69), silver 4.93 vs 1.25 (1.40 vs 0.51). Point-in-time replay of
+# project_full_day (research/bullion_expiry_replay.py: each day sees only the
+# snapshots and finals before it), Feb-Nov 2026, the 10 such days with full
+# snapshots, total-revenue MAE / median error at 10 / 25 / 40 / 55 / 70 / 85%:
+#   as LOW (1.00): 25.0 / 18.4 / 14.5 / 13.8 / 12.1 / 5.2, median -26 / -21 /
+#     -16 / -14 / -11 / 0% (the other 136 days: 12.7 / 12.7 / 11.7 / 11.2 /
+#     6.8 / 3.8, median -1 / -1 / 0 / +1 / +1 / +1%).
+#   1.10: 22.6 / 15.6 / 10.5 / 12.5 / 11.8 / 5.5, median -19 / -14 / -10 / -9
+#     / -8 / +2%; MAE change per day -2.4 +- 2.6 / -2.8 +- 2.5 / -4.0 +- 1.6 /
+#     -1.3 +- 1.5 / -0.2 +- 1.0 / +0.3 +- 0.6.
+#   By half: Feb-Jul (5 days) ran -6 to -12% before 70% and 1.05 scored best
+#     (1.10 is +0.9 / +1.0 worse at 10 / 25%); Aug-Nov (5 days) ran -15 to
+#     -32% and every value up to 1.20 helped (1.10: 32.5 / 22.5 / 15.3 / 15.2
+#     / 16.7 / 7.4 -> 26.1 / 15.8 / 9.1 / 13.0 / 15.4 / 7.2).
+#   1.20 on the options leg alone was about the same as 1.10 on both legs; an
+#     evening-heavier curve (us_holiday_curve's rule, factor 1.2-1.6) was no
+#     better and ran +8 to +17% high at 55% in Feb-Jul.
+# 1.10 applied, shrunk toward 1 for the small sample; it still leaves these
+# days 8-19% low before 85%. Re-run as expiry days accumulate. A day already
+# HIGH / MEDIUM / EXPIRY / AFTER_OPT_EXPIRY / US_HOLIDAY keeps that type (of the
+# 19 gold / silver expiry dates in Feb-Nov 2026, 3 HIGH and 3 MEDIUM; 10 of the
+# other 13 had snapshots through the session).
+#
 # US_HOLIDAY (Dec 2026): a full or evening-only MCX session on a day the NYSE is
 # shut (lib.calendar.us_market_holidays: MLK, Presidents', Memorial, Juneteenth,
 # July 4, Labor Day, Thanksgiving). COMEX / NYMEX are shut or halt early, so the
@@ -248,13 +276,14 @@ def bucket_labels(d=None):
 # (median +2% at 85%) came from the shape inside the 17:00-22:00 buckets, not
 # the last bucket; BUCKET_SHAPE fixes most of it.
 DAY_MULTIPLIER = {"HIGH": 1.11, "MEDIUM": 1.00, "EXPIRY": 0.92, "AFTER_OPT_EXPIRY": 0.92, "LOW": 1.00,
-                  "US_HOLIDAY": US_HOLIDAY_REVENUE_WEIGHT}   # 0.70, lib.calendar
+                  "BULLION_EXPIRY": 1.10, "US_HOLIDAY": US_HOLIDAY_REVENUE_WEIGHT}   # 0.70, lib.calendar
 US_HOLIDAY_EVENING_FACTOR = 0.55
 DAY_DESCRIPTION = {
     "HIGH":   "High-event — major macro (RBI/FOMC/Budget/GDP) or CrudeOil options expiry. Observed +14% vs baseline (n=29); 1.11x applied, which projected best.",
     "MEDIUM": "Medium — NatGas expiry · CPI · NFP. Observed +5% (n=30, not significant); held at 1.0x, as 1.05x projected worse after the morning.",
     "AFTER_OPT_EXPIRY": "First session after the CrudeOil options expiry, usually about 15% below an ordinary day. Observed -16% vs baseline (n=9); 0.92x applied.",
     "EXPIRY": "CrudeOil futures expiry, usually about 10% below an ordinary day. Observed -11% vs baseline (n=11); 0.92x applied.",
+    "BULLION_EXPIRY": "Gold or silver options expiry, when their options revenue runs about 4x a normal session's. The projection ran 14-26% low until mid-session on these days (n=10); 1.10x applied.",
     "LOW":    "No scheduled catalyst — baseline (n=465).",
     "US_HOLIDAY": "COMEX / NYMEX shut or closing early for a US market holiday, so the evening session runs thin. Observed -29% vs nearby days (n=15); 0.70x applied, evening buckets at 0.55x.",
 }
@@ -423,13 +452,17 @@ for _yr in sorted({2026, _current_ist_year(), _current_ist_year() + 1}):
 #                   HIGH changes before 16 Jun 2027); EXPIRY multiplier 1.00 -> 0.92
 #                   (first live: 18 Dec 2026); the session after the CrudeOil options
 #                   expiry split from MEDIUM as AFTER_OPT_EXPIRY at 0.92 (17 Dec 2026)
-PROJECTION_MODEL_SINCE = "2026-12-10"
+#   10 Dec 2026     gold / silver options expiry days as BULLION_EXPIRY at 1.10
+#                   (first live: 28 Dec 2026). Set to the first full session after
+#                   the merge; move it if the merge is later than 10 Dec.
+PROJECTION_MODEL_SINCE = "2026-12-11"
 
 _warn_if_calendar_stale()
 
 
 def get_day_type(dt: datetime) -> str:
-    """Classify a trading day: US_HOLIDAY, HIGH, AFTER_OPT_EXPIRY, MEDIUM, EXPIRY or LOW."""
+    """Classify a trading day: US_HOLIDAY, HIGH, AFTER_OPT_EXPIRY, MEDIUM, EXPIRY,
+    BULLION_EXPIRY or LOW."""
     date_str = dt.strftime("%Y-%m-%d")
     # A US holiday thins the evening whatever else is scheduled (19 Jun 2026
     # was also a CrudeOil expiry); a morning-only session has no evening.
@@ -443,6 +476,8 @@ def get_day_type(dt: datetime) -> str:
         return "MEDIUM"
     if date_str in _EXPIRY_EVENTS:
         return "EXPIRY"
+    if date_str in BULLION_OPTIONS_EXPIRIES:
+        return "BULLION_EXPIRY"
     return "LOW"
 
 
@@ -1234,7 +1269,7 @@ def calc_uncertainty(time_pct, day_type, dual_call=False):
     base_unc     = 0.04 + 0.16 * (1 - time_pct)        # 20%->4% across session
     intraday_unc = (1 - time_pct) * 0.06               # shape risk fades
     _day_unc_full = {"HIGH": 0.06, "MEDIUM": 0.05, "EXPIRY": 0.05, "AFTER_OPT_EXPIRY": 0.05, "LOW": 0.04,
-                     "US_HOLIDAY": 0.06}.get(day_type, 0.04)
+                     "BULLION_EXPIRY": 0.06, "US_HOLIDAY": 0.06}.get(day_type, 0.04)
     day_unc       = _day_unc_full * (1 - time_pct)
     snapshot_unc  = 0.03 if dual_call else 0.04
     return math.sqrt(base_unc**2 + intraday_unc**2 + day_unc**2 + snapshot_unc**2)
@@ -1309,7 +1344,11 @@ TTM_NON_FO_OPERATING_CR = 252.0
 PAT_MARGIN           = float(os.environ.get("MCX_PAT_MARGIN", "0.558"))
 # ₹ Cr/yr outside F&O fees: non-F&O operating revenue 252.0 + other income 169.0 = 421.0.
 NON_FO_REV_ANNUAL_CR = float(os.environ.get("MCX_NON_FO_REV", str(TTM_NON_FO_OPERATING_CR + TTM_OTHER_INCOME_CR)))
-DILUTED_SHARES_CR    = float(os.environ.get("MCX_DILUTED_SHARES", "25.451"))  # 254.51M diluted shares
+# 25,49,91,845 shares issued (shareholding pattern for 30 Sep 2026, filed on BSE; face value Rs 2), including
+# the 4,77,755 the employee welfare trust holds. MCX's own EPS basis: in the Q2 FY27 results basic and
+# diluted EPS are equal and PAT / EPS gives 25.4975-25.4997 Cr in every column (Q2 454.57 / 17.83).
+# Same figure as ExchangesDash's SHARES_OUTSTANDING_CR.mcx (set 12 Dec 2026; was 25.451, unsourced).
+DILUTED_SHARES_CR    = float(os.environ.get("MCX_DILUTED_SHARES", "25.4992"))
 PE_MEAN_DEFAULT      = float(os.environ.get("MCX_PE_MEAN", "34.79"))          # Dynamic PE median (trailing 252 obs)
 PE_SD_DEFAULT        = float(os.environ.get("MCX_PE_SD", "3.49"))             # Scaled MAD (robust PE dispersion)
 
@@ -1319,7 +1358,7 @@ PE_SD_DEFAULT        = float(os.environ.get("MCX_PE_SD", "3.49"))             # 
 #   measured  the trailing four quarters above (refresh with them);
 #   actual    FY26 as reported (fixed);
 #   house     the Tusk house model, lib/house_model.py (scripts/test_valuation_constants.py
-#             checks they match it): FY28 ₹15 Cr/day × 260, non-F&O and other income
+#             checks they match it): FY28 ₹15 Cr/day × 258, non-F&O and other income
 #             338.11 (FY26) +20% to FY27 = 405.7 and +15% to FY28 = 466.6, PAT 57%, base 48×;
 #   page      a page input with no source in the house model, kept from before 8 Dec 2026.
 # Shares, sessions (FY27 / FY28: house_model.HOUSE_DAYS) and the price come from the API's
@@ -1342,7 +1381,7 @@ SCENARIO_DEFAULTS = {
         # FY27: other and margin house; revenue per day and P/E page
         "27": {"adr": 11.2, "days": 256, "other": 405.7, "margin": 57, "pe": 42},
         # FY28: all house (base case P/E)
-        "28": {"adr": 15.0, "days": 260, "other": 466.6, "margin": 57, "pe": 48},
+        "28": {"adr": 15.0, "days": 258, "other": 466.6, "margin": 57, "pe": 48},
     },
     # FY27 bear / base / bull: other and margin house (FY27), P/Es page, discount = the house hurdle
     "cases": {
@@ -1352,3 +1391,55 @@ SCENARIO_DEFAULTS = {
     },
     "disc": 18,
 }
+
+
+# ─── TUSK MODEL: ExchangesDash's Valuation Model for MCX (lib/tusk_valuation.py) ──────────
+# A copy of the MCX block of ExchangesDash's dashboard/data/valuation_inputs.json (hand-edited
+# by the desk from workbook 20261027_Exchanges_Dashboard.xlsx), so both dashboards give the
+# same targets. Edit THAT file first, then this one: scripts/check_exchangesdash_parity.py
+# exits 1 while the two differ (run by scripts/project_sweep.py). fy: the target year;
+# discount_to_fy_end_pct (d1) from that year's end to the end of the one before;
+# discount_to_today_pct (d2) from there to today (6% from 11 Dec 2026; it shrinks as March
+# nears, and resets when the target year rolls in April). adr_estimate_cr: the current
+# quarter's ADR estimate (the "Tusk Input" block; None = the 45 DMA table only).
+# other_income_cr: other operating revenue 291.2605 + other income 175.329 (FY28), the PAT
+# margin applied to both. competition: the assumed shares of NSE's commodity volume that
+# would otherwise trade on MCX, ordinary days / NSE's options expiry window (lib/competition.py).
+TUSK_INPUTS = {
+    "source": "ExchangesDash dashboard/data/valuation_inputs.json, exchanges.mcx (workbook of 25 Nov 2026)",
+    "as_of": "2026-12-11",
+    "fy": 2028,
+    "discount_to_fy_end_pct": 18,
+    "discount_to_today_pct": 6,
+    "adr_estimate_cr": 13.8,
+    "qoq_growth_pct": 7,
+    "pe": {"bear": 41, "base": 46, "bull": 51},
+    "weights_pct": {"regression": 20, "ratio": 40, "adr_model": 40},
+    "regression_from": "2024-11-01",
+    "other_income_cr": 466.5895,
+    "pat_margin_pct": 57,
+    "sessions": 258,
+    "regression_band": "pct",
+    "competition": {"sub_ordinary_pct": 100, "sub_expiry_pct": 30},
+}
+
+# Sell-side 12-month targets, display only (not in any model): a copy of ExchangesDash's
+# dashboard/data/analyst_targets.json exchanges.mcx (checked by the same script). Notes older
+# than ANALYST_TARGET_STALE_DAYS are flagged on the page, as ExchangesDash flags them.
+ANALYST_TARGET_STALE_DAYS = 90
+ANALYST_TARGETS = [
+    {"broker": "Jefferies", "date": "2026-12-01", "rating": "BUY", "target_price": 4715,
+     "methodology": "46x Mar-29E (FY29) EPS \u20b9102.5; prev PT \u20b94,300 (Capital Market Monitor, Nov'26)", "source_url": None},
+    {"broker": "UBS", "date": "2026-05-29", "rating": "Neutral", "target_price": 3600,
+     "methodology": "50x FY28E EPS \u20b972.3 (Tusk workbook, sheet 'MCX Analyst')", "source_url": None},
+    {"broker": "Haitong", "date": "2026-05-12", "rating": "Outperform", "target_price": 3500,
+     "methodology": "40x FY28E EPS \u20b991.9 (Tusk workbook, sheet 'MCX Analyst')", "source_url": None},
+    {"broker": "IIFL Capital", "date": "2026-05-12", "rating": "Buy", "target_price": 3500,
+     "methodology": "45x FY28E EPS \u20b982.0 (Tusk workbook, sheet 'MCX Analyst')", "source_url": None},
+    {"broker": "ICICI Securities", "date": "2026-05-12", "rating": "Hold", "target_price": 3150,
+     "methodology": "40x FY28E EPS \u20b979.8 (Tusk workbook, sheet 'MCX Analyst')", "source_url": None},
+    {"broker": "Motilal Oswal", "date": "2026-05-11", "rating": "Neutral", "target_price": 2850,
+     "methodology": "40x FY28E EPS \u20b971.3 (Tusk workbook, sheet 'MCX Analyst')", "source_url": None},
+    {"broker": "HDFC Securities", "date": "2026-03-24", "rating": "Buy", "target_price": 2950,
+     "methodology": "43x FY28E EPS \u20b972.0 (Tusk workbook, sheet 'MCX Analyst')", "source_url": None},
+]

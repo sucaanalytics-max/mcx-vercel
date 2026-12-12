@@ -276,7 +276,8 @@
     $('qpBasis').querySelector('[data-basis="all"]').disabled = !nf;
 
     const l = quarterLede(d, all ? 'all' : 'fo');
-    $('qpKicker').textContent = `${cq.quarter} · ${all ? 'F&O plus estimated non-F&O revenue' : 'F&O transaction revenue only'} · data to ${cq.rows_through ? fmt.dayMonth(cq.rows_through) : '—'}, ${cq.trading_days_elapsed} of ${cq.trading_days_total} sessions`;
+    MCX.fresh.kicker($('qpKicker'), `${cq.quarter} · ${all ? 'F&O plus estimated non-F&O revenue' : 'F&O transaction revenue only'} · ${cq.trading_days_elapsed} of ${cq.trading_days_total} sessions`,
+      'revenue', cq.rows_through);
     $('qpHead').textContent = l.head;
     $('qpDeck').textContent = l.deck;
 
@@ -353,8 +354,12 @@
     MCX.getJSON('/api/quarterly').then(d => {
       if (!d.success) throw new Error(d.error || 'No data');
       QS.data = d; QS.at = Date.now(); renderQuarter();
-    }).catch(e => MCX.ui.error($('qpChart'), 'Could not load the quarter: ' + e.message, mountQuarter));
+    }).catch(e => MCX.ui.failPage('qp', { title: 'Quarter P&L', box: $('qpChart'), what: 'the quarter', err: e, retry: mountQuarter }));
   }
+  // After a refresh: the button re-reads the quarter; the 2-minute poll only once this copy is older
+  // than the daily views' 30 minutes (the quarter's figures move once a day, at the close).
+  const quarterDue = info => !!QS.data && (info.manual || Date.now() - QS.at >= MCX.range.DAILY_TTL);
+  function refreshQuarter(info) { if (quarterDue(info)) { QS.at = 0; mountQuarter(); } }
 
   $('qpBasis').addEventListener('click', e => {
     const b = e.target.closest('button[data-basis]');
@@ -542,7 +547,11 @@
     const c0 = v.snapshot && v.snapshot.eps_chain, md = $('mdRunRate');      // the method note, from the live constants
     if (c0 && md) md.textContent = `run-rate EPS = (45-day revenue per day × ${c0.trading_days} + ₹${num(c0.non_fo_rev_cr, 1)} Cr) × ${num(c0.pat_margin * 100, 1)}% ÷ shares\nfair value   = run-rate EPS × median P/E of the last 252 days`;
     const h = v.house;
-    if (!h) { MCX.ui.error($('fvStats'), v.house_error ? 'House model unavailable: ' + v.house_error : 'No house model.', mountFairValue); return; }
+    if (!h) {
+      if (v.house_error) console.warn('House model:', v.house_error);
+      MCX.ui.error($('fvStats'), 'The house model is not available right now. Try again in a minute.', mountFairValue);
+      return;
+    }
     if (!FV.inp) { FV.inp = houseInputs(h); FV.calc = houseCalc(FV.inp, h.shares_cr, MCX.market.ist().iso); renderInputs(h); }
     renderHouse();
     renderBand();
@@ -574,12 +583,15 @@
   function renderHouse() {
     const v = FV.data, h = v.house, snap = v.snapshot, c = snap.eps_chain, pb = v.pe_bands, fv = snap.fair_value;
     const cp = currentPrice();
-    if (!cp) { MCX.ui.error($('fvStats'), 'No share price yet.', mountFairValue); return; }
+    if (!cp) { MCX.ui.error($('fvStats'), 'The share price has not loaded yet. Try again in a minute.', mountFairValue); return; }
     const inp = FV.inp, price = cp.price, pe = pb.mean;
     const hc = FV.calc = houseCalc(inp, h.shares_cr, MCX.market.ist().iso), t = hc.today;
     syncInputs(h);
     const l = fvLede(price, t, inp, v);
-    $('fvKicker').textContent = `Fair value · two views · ADR to ${fmt.dayMonth(v.data_quality.latest_valuation_date)}, price ${cp.label}`;
+    MCX.fresh.kicker($('fvKicker'), `Fair value · three views · price ${cp.label}`, 'valuation', (v.data_quality || {}).latest_valuation_date);
+    // The Tusk model (ExchangesDash's Valuation Model): its own inputs panel; an edit there redraws this
+    if (MCX.tuskView) MCX.tuskView.render(v.tusk, v.tusk ? v.tusk.shares_cr : h.shares_cr, price, renderHouse);
+    const tk = MCX.tuskView ? MCX.tuskView.base() : null;
     $('fvHead').textContent = l.head;
     $('fvDeck').textContent = l.deck;
     const implied = revenuePricedIn(price, pe, c);
@@ -587,8 +599,9 @@
     $('fvStats').innerHTML =
       stat('Share price', `₹${num(price, 0)}`, `${cp.change !== null && cp.change !== undefined ? `<span class="${cp.change >= 0 ? 'up' : 'down'}">${cp.change >= 0 ? '▲' : '▼'} ${num(Math.abs(cp.change), 2)}%</span> ${cp.live ? 'today' : 'on the day'} · ` : ''}NSE, ${esc(cp.label)}`, true)
       + stat('Tusk house view', `₹${num(t.base, 0)}`, `<div class="stat-pill"><span class="pill${hs[0] ? ' pill--' + hs[0] : ''}">${hs[1]}</span></div>bear ₹${num(t.bear, 0)} · bull ₹${num(t.bull, 0)} · base ${pct((t.base / price - 1) * 100)} vs price`)
-      + stat('Data-driven view', `₹${num(fv.base, 0)}`, `<div class="stat-pill">${sigPill(ddSignal(price, fv))}</div>price ${Math.abs(l.prem).toFixed(1)}% ${l.prem >= 0 ? 'above' : 'below'}`)
-      + stat('Revenue priced in', `₹${num(implied, 2)}<small>Cr/day</small>`, `at the data-driven multiple · 45-day average ₹${num(c.ma45_rev_cr, 2)} Cr`);
+      + stat('Data-driven view', `₹${num(fv.base, 0)}`, `<div class="stat-pill">${sigPill(ddSignal(price, fv))}</div>price ${Math.abs(l.prem).toFixed(1)}% ${l.prem >= 0 ? 'above' : 'below'} · revenue priced in ₹${num(implied, 2)} Cr/day`)
+      + (tk ? stat('Tusk model', `₹${num(tk.base, 0)}`, `ExchangesDash’s blend at the 45 DMA · bear ₹${num(tk.bear, 0)} · bull ₹${num(tk.bull, 0)} · base ${pct((tk.base / price - 1) * 100)} vs price`)
+         : stat('Tusk model', '—', esc(v.tusk_error ? 'not available right now' : 'loading')));
 
     const reg = h.regression, pvs = h.analysts.map(a => a.present_value);
     const rc = regressionCases(reg, price);
@@ -598,6 +611,7 @@
       : { name: 'Regression', sub: `price on 45-day ADR · 95% band ${pct((reg.low / reg.value - 1) * 100)} / ${pct((reg.high / reg.value - 1) * 100)}`, lo: reg.low, hi: reg.high, mark: reg.value, kind: 'whisker',
           value: `${rs(reg.value)} <tspan class="c-label2">(${num(reg.low, 0)}–${num(reg.high, 0)})</tspan>` };
     const rows = [
+      ...(MCX.tuskView ? MCX.tuskView.footballRows() : []),
       { group: 'Tusk house model' },
       { name: 'House view', sub: `${inp.pe.bear} / ${inp.pe.base} / ${inp.pe.bull}× FY28 EPS, discounted to today`, lo: t.bear, hi: t.bull, mark: t.base, kind: 'blend',
         value: `${rs(t.base)} <tspan class="c-label2">(${num(t.bear, 0)}–${num(t.bull, 0)})</tspan>` },
@@ -670,9 +684,20 @@
     $('fvSensBasis').innerHTML = INFO + `<span>Today’s price equals the house base case at ₹${num(be, 2)} Cr a day in FY28, against the house’s ₹${num(inp.adr_fy28, 2)} Cr and the last 45 days’ ₹${num(c.ma45_rev_cr, 2)} Cr. `
       + `For comparison, the ${h.street.brokers} brokers average ${num(h.street.pe, 0)}× on FY28E EPS of ₹${num(h.street.eps28, 1)}.</span>`;
 
-    $('fvBrokers').innerHTML = table(['Broker', 'Report', 'Rating', 'Target', 'Target date', 'Worth today', 'FY28E EPS', 'P/E on FY28E'], h.analysts.map(a => [
-      esc(a.broker), fmt.dayMonth(a.report_date) + ' ' + a.report_date.slice(0, 4), esc(a.rating), `₹${num(a.target, 0)}`,
-      fmt.dayMonth(a.target_date) + ' ' + a.target_date.slice(0, 4) + (a.expired ? ' <span class="muted">passed</span>' : ''), `₹${num(a.present_value, 0)}`, `₹${num(a.eps28, 1)}`, `${num(a.pe, 0)}×`]));
+    $('fvBrokers').innerHTML = brokerTable(v.analyst_targets || [], h.analysts);
+  }
+
+  // Every broker note (/api/valuation's analyst_targets, ExchangesDash's list): notes over 90 days old
+  // are flagged; the house leg (worth today, FY28E EPS) only for the six in the house model
+  function brokerTable(list, house) {
+    const hb = {};
+    house.forEach(a => { hb[a.broker] = a; });
+    const notes = list.length ? list : house.map(a => ({ broker: a.broker, date: a.report_date, rating: a.rating, target_price: a.target, methodology: '' }));
+    return table(['Broker', 'Note', 'Rating', 'Target', 'Method', 'Worth today', 'In the house leg'], notes.map(a => {
+      const x = hb[a.broker];
+      return [esc(a.broker), fmt.dayMonth(a.date) + ' ' + a.date.slice(0, 4) + (a.stale ? ' <span class="pill pill--caution">over 90 days</span>' : ''), esc(a.rating),
+        `₹${num(a.target_price, 0)}`, `<small>${esc(a.methodology || '')}</small>`, x ? `₹${num(x.present_value, 0)}` : '—', x ? 'yes' : '<span class="muted">no FY28E EPS</span>'];
+    }));
   }
 
   function renderBand() {
@@ -687,7 +712,7 @@
     fetchRanged(valUrl()).then(d => {
       if (!d.success) throw new Error(d.error || 'No data');
       FV.data = d; renderFairValue();
-    }).catch(e => MCX.ui.error($('fvStats'), 'Could not load fair value: ' + e.message, mountFairValue));
+    }).catch(e => MCX.ui.failPage('fv', { title: 'Fair value', box: $('fvStats'), what: 'fair value', err: e, retry: mountFairValue }));
     MCX.poll.kick('cmp');
   }
   MCX.store.on('price', () => { if (FV.data && MCX.router.current() === 'val-fv') renderFairValue(); });
@@ -751,7 +776,7 @@
     if (!SC.built || !SC.rev || !SC.shares || !SC.days || !SC.cmp) return;   // waiting for the backend figures
     const a = scA(), base = yearModel(SC.rev, SC.pe, a), cmp = SC.cmp, gap = (base.price / cmp - 1) * 100;
     const cp = currentPrice(), t = MCX.store.get('ttmEps');
-    $('scKicker').textContent = `Scenarios · price ₹${num(cmp, 0)}${cp ? `, ${cp.label}` : ''} · revenue per day starts at today’s projection`;
+    MCX.fresh.kicker($('scKicker'), `Scenarios · price ₹${num(cmp, 0)}${cp ? `, ${cp.label}` : ''} · revenue per day starts at today’s projection`, 'valuation', SC.dataTo);
     $('scHead').textContent = `At ₹${num(SC.rev, 2)} Cr a day and ${num(SC.pe, 1)}×, a year of earnings supports ₹${num(base.price, 0)} a share, `
       + (Math.abs(gap) < 0.5 ? 'level with the price.' : `${Math.abs(gap).toFixed(0)}% ${gap > 0 ? 'above' : 'below'} the price.`);
     $('scDeck').textContent = `That is EPS of ₹${num(base.eps, 2)} on ${num(SC.shares, 3)} Cr shares and ${Math.round(SC.days)} sessions, after ₹${num(SC.opex, 0)} Cr of costs and ${num(SC.tax, 1)}% tax. `
@@ -839,11 +864,18 @@
     Promise.all([fetchRanged(valUrl()), q]).then(([v, qd]) => {
       if (!v.success) throw new Error(v.error || 'No valuation data');
       if (!FV.data) FV.data = v;
+      SC.dataTo = (v.data_quality || {}).latest_valuation_date;
       fillScenarioInputs(v, qd);
       renderScenarios();
       renderEarningsTables();
-    }).catch(e => MCX.ui.error($('scDeck'), 'Could not load the backend figures: ' + e.message, mountScenarios));
+    }).catch(e => MCX.ui.failPage('sc', { title: 'Scenarios', box: $('scDeck'), what: 'the starting figures', err: e, retry: mountScenarios }));
     MCX.poll.kick('cmp');
+  }
+  // After a refresh: read the quarter again on the same terms as Quarter P&L, and the valuation when it was dropped
+  function refreshScenarios(info) {
+    const q = quarterDue(info);
+    if (q) QS.data = null;
+    if (q || MCX.range.readsAny('val-scen', info.dropped)) mountScenarios();
   }
 
   const num0 = el => { const v = parseFloat(el.value); return isFinite(v) ? v : null; };
@@ -872,5 +904,6 @@
     if (MCX.router.current() === 'val-scen') renderScenarios();
   });
 
-  MCX.value = { quarter: { mount: mountQuarter }, fairValue: { mount: mountFairValue }, scenarios: { mount: mountScenarios } };
+  MCX.value = { quarter: { mount: mountQuarter, refresh: refreshQuarter }, fairValue: { mount: mountFairValue },
+                scenarios: { mount: mountScenarios, refresh: refreshScenarios } };
 })();

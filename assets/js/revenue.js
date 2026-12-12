@@ -258,12 +258,12 @@
       + rows.map(r => `<tr${r.cls ? ` class="${r.cls}"` : ''}>${(r.cells || r).map(c => `<td>${c}</td>`).join('')}</tr>`).join('')
       + `</tbody></table></div>${opts.after || ''}`;
   }
-  function ledeInto(prefix, kicker, l) {
-    $(prefix + 'Kicker').textContent = kicker;
+  // The kicker ends with the page's freshness label: "data to 8 Dec", amber when behind (MCX.fresh)
+  function ledeInto(prefix, kicker, l, dataTo) {
+    MCX.fresh.kicker($(prefix + 'Kicker'), kicker, 'revenue', dataTo);
     $(prefix + 'Head').textContent = l ? l.head : 'No data yet.';
     $(prefix + 'Deck').textContent = l ? l.deck : '';
   }
-  function fail(el, msg, retry) { MCX.ui.error(el, msg, retry); }
   function onResize(el, fn) {
     if (!window.ResizeObserver) return;
     let w = 0, queued = false;
@@ -404,7 +404,7 @@
   function renderTrends() {
     const ex = EX;
     const l = trendsLede(ex.quarterly);
-    ledeInto('tr', `Revenue trends · data to ${fmt.dayMonth(ex.latest_day.date)} ${ex.latest_day.date.slice(0, 4)}`, l);
+    ledeInto('tr', 'Revenue trends', l, ex.latest_day && ex.latest_day.date);
     renderTrendsChart();
     renderPeriod();
     $('trTrail').innerHTML = (ex.trailing || []).map(r => `<div class="avg"><div class="avg-label">Last ${r.trading_days} sessions</div>`
@@ -413,7 +413,7 @@
   }
 
   function mountTrends() {
-    loadEx().then(renderTrends).catch(e => fail($('trChart'), 'Could not load revenue trends: ' + e.message, mountTrends));
+    loadEx().then(renderTrends).catch(e => MCX.ui.failPage('tr', { title: 'Revenue trends', box: $('trChart'), what: 'revenue trends', err: e, retry: mountTrends }));
   }
 
   // ════════════════════════════════════════════════════════════════════════
@@ -509,7 +509,7 @@
 
   function renderSeason() {
     const ex = EX, q = ex.quarter_dow || [], d = ex.day_of_week || [];
-    ledeInto('se', `Revenue by weekday · data to ${fmt.dayMonth(ex.latest_day.date)} ${ex.latest_day.date.slice(0, 4)}`, seasonLede(q, d));
+    ledeInto('se', 'Revenue by weekday', seasonLede(q, d), ex.latest_day && ex.latest_day.date);
     const box = $('seChart');
     if (q.length) {
       box.innerHTML = weekdaySvg(Math.round(box.clientWidth) || 800, q);
@@ -605,7 +605,7 @@
   }
 
   function mountSeason() {
-    loadEx().then(renderSeason).catch(e => fail($('seChart'), 'Could not load weekday figures: ' + e.message, mountSeason));
+    loadEx().then(renderSeason).catch(e => MCX.ui.failPage('se', { title: 'Revenue by weekday', box: $('seChart'), what: 'the weekday figures', err: e, retry: mountSeason }));
   }
 
   // ════════════════════════════════════════════════════════════════════════
@@ -801,24 +801,24 @@
       if (!d.success) throw new Error(d.error || 'No data');
       CM.dash = d;
       const lastDay = d.daily_trend && d.daily_trend.length ? d.daily_trend[d.daily_trend.length - 1].date : null;
-      $('cmKicker').textContent = `Revenue by commodity · data to ${lastDay ? fmt.dayMonth(lastDay) + ' ' + lastDay.slice(0, 4) : '—'}`;
+      MCX.fresh.kicker($('cmKicker'), 'Revenue by commodity', 'commodity', lastDay);
       const l = cmdLede(d.summary_matrix);
       $('cmHead').textContent = l ? l.head : 'No commodity data yet.';
       $('cmDeck').textContent = l ? l.deck : '';
       renderCmdChart(); renderCmdTables();
-    }).catch(e => fail($('cmChart'), 'Could not load revenue by commodity: ' + e.message, loadDash));
+    }).catch(e => MCX.ui.failPage('cm', { title: 'Revenue by commodity', box: $('cmChart'), what: 'revenue by commodity', err: e, retry: loadDash }));
   }
   function loadSig() {
     fetchRanged(sigUrl('sectorRot')).then(d => { if (!d.success) throw new Error(d.error || 'No data'); CM.sig = d; renderSignals(); })
-      .catch(e => fail($('cmSignals'), 'Could not load activity signals: ' + e.message, loadSig));
+      .catch(e => MCX.ui.fail($('cmSignals'), 'the activity signals', e, loadSig));
   }
   function loadMom() {
     fetchRanged(sigUrl('cmdMomentum')).then(d => { if (!d.success) throw new Error(d.error || 'No data'); CM.mom = d; renderMomentum(); })
-      .catch(e => fail($('cmMomentum'), 'Could not load momentum: ' + e.message, loadMom));
+      .catch(e => MCX.ui.fail($('cmMomentum'), 'commodity momentum', e, loadMom));
   }
   function loadIco() {
     fetchRanged(icoUrl()).then(d => { if (!d.success) throw new Error(d.error || 'No data'); CM.ico = d; renderIco(); })
-      .catch(e => fail($('cmIco'), 'Could not load iCOMDEX levels: ' + e.message, loadIco));
+      .catch(e => MCX.ui.fail($('cmIco'), 'the iCOMDEX levels', e, loadIco));
   }
   function mountCmd() { loadDash(); loadSig(); loadMom(); loadIco(); }
 

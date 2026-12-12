@@ -10,7 +10,7 @@ global.window = global;
 global.MCX_TEST = true;
 global.document = { hidden: false, addEventListener() {}, documentElement: { dataset: {}, classList: { contains: () => false, toggle() {} } } };
 global.localStorage = { getItem: () => null, setItem() {} };
-for (const f of ['core.js', 'value.js']) {
+for (const f of ['core.js', 'value_tusk.js', 'value.js']) {
   const file = path.join(__dirname, '..', 'assets', 'js', f);   // our own sources, run in this context
   vm.runInThisContext(fs.readFileSync(file, 'utf8'), { filename: file });
 }
@@ -139,6 +139,26 @@ check('no regression: null', M.regressionCases(null, 4112.3), null);
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   check('the sliders carry no starting value in index.html',
     ['fcRevSlider', 'fcRevInput', 'fcPeSlider', 'fcPeInput'].filter(id => new RegExp(`id="${id}"[^>]*\\svalue=`).test(html)), []);
+}
+
+// Tusk model (ExchangesDash's Valuation Model): MCX.tuskModel re-prices /api/valuation's tusk
+// payload exactly as lib/tusk_valuation.py did (fixture pinned by scripts/test_tusk_valuation.py)
+{
+  const T = MCX.tuskModel;
+  const P = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'tusk_payload_20261211.json'), 'utf8'));
+  const c = T.calc(P, P.inputs, P.shares_cr);
+  const r0 = a => a.map(x => Math.round(x));
+  const asArr = o => [o.bear, o.base, o.bull];
+  check('tusk: 45 DMA blend matches Python', r0(c.dma.avg), asArr(P.dma.avg));
+  check('tusk: estimate blend matches Python', r0(c.est.avg), asArr(P.est.avg));
+  check('tusk: each method matches', ['reg', 'ratio', 'adr'].map(k => r0(c.dma.vals[k])), ['reg', 'ratio', 'adr'].map(k => asArr(P.dma.rows[k])));
+  check('tusk: FY28 ADR and EPS', [Math.round(c.am.adrFY * 1e4) / 1e4, Math.round(c.am.eps * 100) / 100], [P.adr_model.adr_fy, P.adr_model.eps]);
+  check('tusk: golden base (ExchangesDash, 11 Dec 2026)', r0(c.dma.avg), [3503, 4028, 4549]);
+  const noEst = T.calc(P, Object.assign({}, P.inputs, { adr_estimate_cr: null }), P.shares_cr);
+  check('tusk: no estimate = one table', [noEst.estIsDma, r0(noEst.est.avg)], [true, r0(c.dma.avg)]);
+  const w0 = T.calc(P, Object.assign({}, P.inputs, { weights_pct: { regression: 0, ratio: 0, adr_model: 100 } }), P.shares_cr);
+  check('tusk: weights 0/0/100 give the ADR model', r0(w0.dma.avg), asArr(P.adr_model.now));
+  check('tusk: quarter label', T.parseQuarter('Q3 FY 2027'), { q: 3, fy: 2027 });
 }
 
 console.log(failed ? `\n${failed} FAILED` : '\nAll value model tests passed.');

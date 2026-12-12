@@ -1,19 +1,18 @@
 # CLAUDE.md
 
-Guidance for Claude Code in this repository. Rewritten in Phase 3 (Nov 2026);
-keep it true when you change the layout.
+Guidance for Claude Code here; keep it true when you change the layout.
 
 ## What this is
 
 MCX (Multi Commodity Exchange of India) revenue analytics. A local relay on the
 production Mac scrapes MCX every 15 minutes and writes Supabase; Vercel Python
 functions read Supabase; a static single-page frontend (`index.html` +
-`assets/js/*.js`, hand-built SVG charts, no build step) renders 14 pages:
+`assets/js/*.js`, hand-built SVG charts, no build step) renders 16 pages:
 
 | Section | Pages (route) |
 |---|---|
 | Today | `/today` |
-| Revenue | `/revenue/trends`, `/revenue/seasonality`, `/revenue/commodities` |
+| Revenue | `/revenue/` + `trends`, `seasonality`, `commodities`, `drivers`, `competition` |
 | Earnings & value | `/value/quarter`, `/value/fair-value`, `/value/scenarios` |
 | Signals | `/signals/momentum`, `/signals/ensemble`, `/signals/options`, `/signals/bands` |
 | Lab | `/lab/diagnostics`, `/lab/positioning`, `/lab/margins` |
@@ -42,7 +41,8 @@ lib/            Shared code, imported by api/ and scripts/
                   holidays (rule-based; the US_HOLIDAY day type), session_weight
                   (a remaining day's share of a full day, for the quarter),
                   is_ordinary_session (the days the live curve, prior and the
-                  quarter's run-rate learn from), CRUDE_OPTIONS_EXPIRIES
+                  quarter's run-rate learn from), CRUDE_OPTIONS_EXPIRIES,
+                  GOLD_ / SILVER_OPTIONS_EXPIRIES (the BULLION_EXPIRY day type)
                   (from MCX's Bhavcopy), calendar_status, now_ist, FY / quarter labels
   month_profile.py  volume within the month (each session / its month's median or
                   mean; by calendar range and sessions to the crude options expiry):
@@ -57,6 +57,7 @@ lib/            Shared code, imported by api/ and scripts/
                   cron_models + cron_momentum, never by the revenue pages
   home_view.py, intraday_curves.py, hourly_analysis.py, margin_dashboard.py,
   oi_participants_dashboard.py, house_model.py, strategy_bands.py (ADR band tracker), options_costs.py, dhan_client.py,
+  tusk_valuation, adr_bridge, commodity_vix, competition (ExchangesDash ports, docs/),
   freshness.py (freshness scan rules + logic, relay_verdict for ?health=1;
   DOMAINS must match .claude/state/freshness-manifest.json, tested),
   mcx_bhavcopy.py (futures OI from MCX's daily Bhavcopy; local only),
@@ -81,7 +82,7 @@ docs/           write-ups (not deployed); tasks/  todo + reports (not deployed)
 scripts/run_tests.sh -q                       # all tests; must be green before a push (hook)
 scripts/mcx_uv.sh python scripts/<job>.py     # any script with the locked deps
 scripts/mcx_uv.sh --extra research python -I research/<study>.py
-python3 scripts/freshness_scan.py             # data freshness per domain, 60-day interior gaps, daily_verify status (read-only)
+python3 scripts/freshness_scan.py             # freshness + 60-day gaps per domain (read-only)
 scripts/run_cron.py valuation|models|momentum|commodity_signals|margins|oi [recent|latest|backfill]
 vercel deploy                                 # preview; previews are behind Vercel auth:
 vercel curl /api/quarterly --deployment <preview-url>
@@ -128,9 +129,9 @@ rows before that were overwritten nightly and put back by the 07:00
 recompute. Never grant anon writes again; delete that Vercel project's crons
 when found (details: `tasks/todo.md`, "20:27 UTC writer").
 
-Other tables: `mcx_share_price` (price_refresh / valuation cron),
-`mcx_icomdex_daily`, `mcx_commodity_prices` (WTI / natural gas / USD-INR; nothing
-writes or reads it since Dec 2026, the table and its rows are left in place), `mcx_options_paper`,
+Other tables: `nse_commodity_daily` (ExchangesDash writes it), `mcx_share_price` (price_refresh / valuation cron),
+`mcx_icomdex_daily`, `mcx_commodity_prices` (WTI / natural gas / USD-INR;
+unused since Dec 2026, left in place), `mcx_options_paper`,
 `mcx_options_feed` (options_paper), `mcx_daily_revenue_revisions` (a trigger keeps
 the old row on every real change or delete of `mcx_daily_revenue`; the view
 `mcx_daily_revenue_first_print` gives each day's first value: use it, not the
@@ -148,6 +149,8 @@ when that was run). Quarterly actuals are **code**, not a table:
   with every new quarter (`scripts/test_valuation_constants.py` fails until you
   do). The Scenarios page's starting inputs are `SCENARIO_DEFAULTS`, served by
   `/api/valuation`; `assets/js/value.js` keeps none of its own.
+- **ExchangesDash parity**: `TUSK_INPUTS`, `ANALYST_TARGETS`, `DILUTED_SHARES_CR`
+  are its copies; change both (`check_exchangesdash_parity.py`).
 - **Projection changes**: a change that alters `proj_total_rev` moves
   `PROJECTION_MODEL_SINCE` (`lib/mcx_config.py`) to the first full session
   after it goes live on the relay. The Today page's likely range uses only
@@ -157,9 +160,10 @@ when that was run). Quarterly actuals are **code**, not a table:
   circular (mid-December), add its full-day, morning-closed and evening-closed
   dates **and** the year to `MCX_CALENDAR_YEARS`; the freshness `calendar`
   domain, `daily_verify` and `/api/refresh?health=1` go red until you do.
-  Extend `CRUDE_OPTIONS_EXPIRIES` at the same time from MCX's Bhavcopy (CRUDEOIL
-  OPTFUT `ExpiryDate`): the crude futures expiry is not "the 19th or the day
-  before" in about a third of months, so never derive it from that rule.
+  Extend `CRUDE_OPTIONS_EXPIRIES`, `CRUDE_FUTURES_EXPIRIES` and
+  `GOLD_` / `SILVER_OPTIONS_EXPIRIES` at the same time from MCX's Bhavcopy
+  (OPTFUT / FUTCOM `ExpiryDate`): the crude futures expiry is not "the 19th or
+  the day before" in about a third of months, so never derive it from that rule.
   `options_paper.py` keeps its own NSE calendar (the stock trades on NSE).
 - **Supabase** only through `lib/supabase.py`. PostgREST returns at most 1,000
   rows per request whatever `limit=` says: page with `supabase_read_all` (it
@@ -179,7 +183,12 @@ when that was run). Quarterly actuals are **code**, not a table:
 - **Frontend fetches**: `fetchRanged` caches per URL; the 2-minute refresh
   drops only `exchange_dashboard` views (and anything over 30 min old).
   `view=home` loads on Today (off Today only before the open, for the header);
-  `/api/mcxprice` only on Fair value and Scenarios.
+  `/api/mcxprice` only on Fair value and Scenarios. A refresh redraws the page
+  on screen if it dropped a view that page reads (`MCX.router.refreshed`).
+- **Freshness labels**: each page but Today ends its kicker with "data to
+  <date>" (`MCX.fresh` in `core.js`), amber when behind; `MCX.fresh.GRACE`
+  mirrors `grace_days` in `lib/freshness.py` (tested). Errors on screen are
+  plain (`MCX.ui.fail`); details go to the console.
 - The **production checkout is the Dropbox folder** that launchd runs. Never
   switch branches there; work in a worktree. One PR per change; the user merges.
 - **Do not write production data** (backfills, deletes, SQL) without asking.

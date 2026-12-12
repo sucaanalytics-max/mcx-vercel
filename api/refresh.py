@@ -17,8 +17,9 @@ from lib.api_handler import JSONHandler, CACHE_SNAPSHOT
 from lib.mcx_config import (
     session_shape, traded_minutes, DAY_DESCRIPTION,
     get_day_type, project_full_day, calc_revenue, now_ist,
-    SUPABASE_ANON_KEY, supabase_read, calendar_status,
+    SUPABASE_ANON_KEY, supabase_read, calendar_status, MCX_HOLIDAYS,
 )
+from datetime import timedelta
 
 # What GET serves: the fields the frontend reads (shell.js: timestamp, proj_rev_cr,
 # session_closed; today.js: the rest; value.js: proj_rev_cr). The snapshot row's
@@ -32,7 +33,21 @@ SERVED_KEYS = (
     "top_futures", "top_options",
     "booked_fut_rev_cr", "booked_opt_rev_cr", "booked_rev_cr",
     "proj_fut_rev_cr", "proj_opt_rev_cr", "proj_rev_cr", "opening_artifact",
+    "mcx_holidays",
 )
+
+# The frontend's freshness labels ("data to 8 Dec", amber when behind: MCX.fresh in
+# assets/js/core.js) count trading days like lib/freshness.py; this gives them MCX's
+# full-day closures around today, from lib/calendar.py, on every GET answer.
+HOLIDAYS_BACK_DAYS, HOLIDAYS_AHEAD_DAYS = 120, 14
+
+
+def recent_holidays(today):
+    """MCX full-day closures from HOLIDAYS_BACK_DAYS before `today` (a date) to
+    HOLIDAYS_AHEAD_DAYS after it, as sorted 'YYYY-MM-DD' strings."""
+    lo = (today - timedelta(days=HOLIDAYS_BACK_DAYS)).isoformat()
+    hi = (today + timedelta(days=HOLIDAYS_AHEAD_DAYS)).isoformat()
+    return sorted(d for d in MCX_HOLIDAYS if lo <= d <= hi)
 
 
 def _revenue_fields(fut_notl, opt_prem, proj_fut, proj_opt):
@@ -130,6 +145,7 @@ class handler(JSONHandler):
             return self._health_check(full=qs.get("full", ["0"])[0] not in ("", "0", "false"))
 
         try:
+            holidays = recent_holidays(now_ist().date())
             today = now_ist().strftime("%Y-%m-%d")
             # Fetch the top 2 latest rows (by elapsed_min) so we can fall back
             # past a known "stale opening cumulative" artifact (see clamp below).
@@ -189,10 +205,14 @@ class handler(JSONHandler):
                 # trust the projection derived from a stale opening cumulative.
                 if opening_artifact:
                     result["opening_artifact"] = True
+                result["mcx_holidays"] = holidays
 
                 result = {k: result[k] for k in SERVED_KEYS if k in result}
                 self.send_json(result, cache=CACHE_SNAPSHOT)
             else:
-                self.send_json({"success": False, "error": "No data for today yet. Run the local relay script."})
+                # No snapshot today: a weekend, a holiday, before the open, or the relay
+                # has not reported (shell.js words it for the reader by the market's hours).
+                self.send_json({"success": False, "error": "No live snapshot for today yet",
+                                "mcx_holidays": holidays})
         except Exception as e:
             self.send_json({"success": False, "error": f"Supabase read failed: {str(e)[:200]}"})

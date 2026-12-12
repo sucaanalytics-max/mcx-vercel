@@ -157,6 +157,108 @@ check('date formatters on null', [MCX.fmt.dayMonth(null), MCX.fmt.day(undefined)
 check('span with a missing end', MCX.fmt.span('2026-11-02', null), '—');
 check('valid dates unchanged', [MCX.fmt.dayMonth('2026-09-28'), MCX.fmt.day('2026-09-28'), MCX.fmt.span('2026-09-22', '2026-09-28')], ['28 Sep', 'Mon 28 Sep', '22–28 Sep']);
 
+// ── Freshness labels (P3-17): "data to <date>", amber when older than the domain allows ──
+// GRACE mirrors grace_days in lib/freshness.py DOMAINS: same domains, same values (options is the frontend's own)
+const pyDomains = {};
+fs.readFileSync(path.join(__dirname, '..', 'lib', 'freshness.py'), 'utf8').replace(/\{"domain": "(\w+)"[^}]*?"grace_days": (\d+)/g, (m, d, g) => { pyDomains[d] = +g; });
+const jsGrace = Object.assign({}, MCX.fresh.GRACE); delete jsGrace.options;
+check('GRACE matches lib/freshness.py grace_days', jsGrace, pyDomains);
+check('lib/freshness.py was read (11 dated domains)', Object.keys(pyDomains).length, 11);
+
+const ist = (y, mo, d, hh, mm) => new Date(Date.UTC(y, mo - 1, d, hh, mm) - 330 * 60000);   // an IST wall clock
+const exp = (...a) => MCX.fresh.expectedDay(ist(...a));
+MCX.fresh.setHolidays([]);
+check('expected day: Monday morning is Friday', exp(2026, 12, 14, 10, 0), '2026-12-11');
+check('expected day: Friday 23:56, winter close 23:55 still settling, is Thursday', exp(2026, 12, 11, 23, 56), '2026-12-10');
+check('expected day: Saturday 00:20 (winter) is still Thursday', exp(2026, 12, 12, 0, 20), '2026-12-10');
+check('expected day: Saturday 00:25 (winter close + 30) is Friday', exp(2026, 12, 12, 0, 25), '2026-12-11');
+check('expected day: summer close 23:30 settles at midnight', [exp(2026, 9, 30, 23, 59), exp(2026, 10, 1, 0, 0)], ['2026-09-29', '2026-09-30']);
+check('expected day: Sunday is Friday', exp(2026, 12, 13, 15, 0), '2026-12-11');
+check('without the holiday list, Christmas counts as a session', exp(2026, 12, 26, 10, 0), '2026-12-25');
+MCX.fresh.setHolidays(['2026-10-02', '2026-12-25']);
+check('with it, the day after Christmas expects Thursday 24 Dec', [exp(2026, 12, 26, 10, 0), exp(2026, 12, 28, 10, 0)], ['2026-12-24', '2026-12-24']);
+check('Gandhi Jayanti (Friday) is skipped', exp(2026, 10, 5, 10, 0), '2026-10-01');
+
+const st = (domain, date, now) => { const s = MCX.fresh.status(domain, date, now); return s && [s.stale, s.behind]; };
+const mon = ist(2026, 12, 14, 10, 0);                 // expected Fri 11 Dec
+check('revenue (grace 0): Friday is on time, Thursday is 1 session behind', [st('revenue', '2026-12-11', mon), st('revenue', '2026-12-10', mon)], [[false, 0], [true, 1]]);
+check('commodity (grace 1): Thursday on time, Wednesday 2 behind', [st('commodity', '2026-12-10', mon), st('commodity', '2026-12-09', mon)], [[false, 0], [true, 2]]);
+check('margins (grace 2): Wednesday on time, Tuesday 3 behind', [st('margins', '2026-12-09', mon), st('margins', '2026-12-08', mon)], [[false, 0], [true, 3]]);
+check('icomdex grace 2, oi / momentum / models / valuation / share_price / options grace 1',
+  ['icomdex', 'oi', 'momentum', 'models', 'valuation', 'share_price', 'options'].map(d => st(d, '2026-12-10', mon)[0]), [false, false, false, false, false, false, false]);
+const tue6 = ist(2026, 12, 15, 6, 0);                 // commodity lands T+1 05:30-07:00: Monday's is not due yet
+check('commodity before 07:00 the next day: Friday\'s is still on time', st('commodity', '2026-12-11', tue6), [false, 0]);
+const sat0020 = ist(2026, 12, 12, 0, 20), sat0030 = ist(2026, 12, 12, 0, 30);
+check('revenue around the winter close: Thursday on time at 00:20, behind at 00:30', [st('revenue', '2026-12-10', sat0020), st('revenue', '2026-12-10', sat0030)], [[false, 0], [true, 1]]);
+const dec28 = ist(2026, 12, 28, 10, 0);               // expected Thu 24 Dec (25 Dec a holiday)
+check('a holiday is not a session behind', [st('revenue', '2026-12-24', dec28), st('revenue', '2026-12-23', dec28), st('commodity', '2026-12-23', dec28)], [[false, 0], [true, 1], [false, 0]]);
+check('a date after the expected day (today\'s live row) is on time', st('revenue', '2026-12-14', mon), [false, 0]);
+check('label text', [MCX.fresh.text('revenue', '2026-12-11', mon), MCX.fresh.text('revenue', '2026-12-10', mon), MCX.fresh.text('margins', '2026-12-08', mon)],
+  ['data to 11 Dec', 'data to 10 Dec · 1 session behind', 'data to 8 Dec · 3 sessions behind']);
+check('label names the year when it is not this year', MCX.fresh.text('revenue', '2026-12-31', ist(2027, 1, 1, 10, 0)), 'data to 31 Dec 2026');
+check('no date, no label', [MCX.fresh.status('revenue', null), MCX.fresh.text('revenue', 'garbage')], [null, '']);
+check('a timestamp is read as its date', st('revenue', '2026-12-11 23:59 IST', mon), [false, 0]);
+
+// The refresh button's words when there is no live snapshot
+check('no live data: plain reasons by the hour', [
+  MCX.market.noLiveText(ist(2026, 12, 13, 11, 0)),      // Sunday
+  MCX.market.noLiveText(ist(2026, 12, 25, 11, 0)),      // Christmas (a holiday)
+  MCX.market.noLiveText(ist(2026, 12, 14, 8, 30)),      // before the open
+  MCX.market.noLiveText(ist(2026, 12, 14, 23, 58)),     // after the winter close
+  MCX.market.noLiveText(ist(2026, 12, 14, 11, 0)),      // in the session: the feed has not reported
+], ['No live data today: MCX is closed.', 'No live data today: MCX is closed.', 'No live data yet: MCX opens at 9:00.',
+    'No live data right now: MCX is closed.', 'No live data yet today: the live feed has not reported. Try again in a few minutes.']);
+
+// ── Error states: plain words on screen, the technical detail in the console ──
+const warned = [], realWarn = console.warn;
+console.warn = (...a) => warned.push(a.map(x => (x && x.message) || String(x)).join(' '));
+check('plain errors', [
+  MCX.ui.plain(new Error('The server took too long to answer (over 45 s)')),
+  MCX.ui.plain(new TypeError('Failed to fetch')),
+  MCX.ui.plain(new Error('Service unavailable (HTTP 504)')),
+  MCX.ui.plain('Supabase read failed: 503 upstream connect error'),
+  MCX.ui.plain(new Error('No data')),
+], ['The server took too long to answer. Try again in a minute.', 'Could not reach the server. Check your connection and try again.',
+    'The server ran into a problem. Try again in a minute.', 'The server ran into a problem. Try again in a minute.',
+    'There is no data for this yet. Try again later.']);
+// A minimal DOM for the error box and the kicker's freshness span
+function el(id) {
+  return { id, tag: 'div', kids: [], dataset: {}, attrs: {}, listeners: {}, _text: '',
+    get textContent() { return this._text + this.kids.map(k => k.textContent).join(''); },
+    set textContent(v) { this._text = String(v); this.kids = []; },
+    appendChild(k) { this.kids.push(k); return k; }, setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; },
+    addEventListener(ev, fn) { this.listeners[ev] = fn; } };
+}
+const els = {};
+document.getElementById = id => els[id] || null;
+document.createElement = tag => Object.assign(el(), { tag });
+document.createTextNode = t => ({ textContent: t });
+['dgKicker', 'dgHead', 'dgDeck', 'dgTrust', 'moKicker'].forEach(id => { els[id] = el(id); });
+els.dgHead.textContent = 'Loading diagnostics…';
+let retried = 0;
+MCX.ui.failPage('dg', { title: 'Diagnostics', box: els.dgTrust, what: 'the diagnostics', err: new Error('Supabase read failed: 500 {"code":"XX000"}'), retry: () => retried++ });
+const box = els.dgTrust.kids[0], btn = box.kids[1];
+check('a failed page says so instead of "Loading…"', [els.dgKicker.textContent, els.dgHead.textContent, els.dgDeck.textContent],
+  ['Diagnostics', 'Diagnostics could not be loaded.', '']);
+check('the error box: plain words, role alert, a Retry that retries', [box.attrs.role, box.kids[0].textContent, btn.textContent, (btn.listeners.click(), retried)],
+  ['alert', 'Could not load the diagnostics. The server ran into a problem. Try again in a minute.', 'Retry', 1]);
+check('the technical detail goes to the console, not the page', [warned.some(w => /XX000/.test(w)), /Supabase|XX000/.test(box.textContent)], [true, false]);
+console.warn = realWarn;
+// The kicker: text, then the freshness span (amber state when behind)
+const realDate = Date;
+global.Date = class extends realDate { constructor(...a) { if (a.length) super(...a); else super(mon.getTime()); } static now() { return mon.getTime(); } };
+MCX.fresh.kicker(els.moKicker, 'Momentum · end of day', 'momentum', '2026-12-09');
+const span = els.moKicker.kids[1];
+check('kicker: text then the label', [els.moKicker.textContent, span.className, span.dataset.state], ['Momentum · end of day · data to 9 Dec · 2 sessions behind', 'fresh', 'stale']);
+check('the label explains itself on hover', /Expected Thursday 10 December 2026 or later/.test(span.title), true);
+MCX.fresh.kicker(els.moKicker, 'Momentum · end of day', 'momentum', '2026-12-11');
+check('an on-time kicker is not amber', [els.moKicker.textContent, els.moKicker.kids[1].dataset.state], ['Momentum · end of day · data to 11 Dec', 'ok']);
+MCX.fresh.kicker(els.moKicker, 'Options · paper trades', 'options', '2026-12-11', { suffix: ', 15:10 IST' });
+check('a suffix rides inside the label', els.moKicker.textContent, 'Options · paper trades · data to 11 Dec, 15:10 IST');
+MCX.fresh.kicker(els.moKicker, 'ADR bands', 'share_price', null);
+check('no date: the kicker text alone', [els.moKicker.textContent, els.moKicker.kids.length], ['ADR bands', 0]);
+global.Date = realDate;
+
 // Fetching: errors are readable and are not cached
 (async () => {
   const res = (body, { status = 200, type = 'application/json' } = {}) => ({
@@ -228,6 +330,30 @@ check('valid dates unchanged', [MCX.fmt.dayMonth('2026-09-28'), MCX.fmt.day('202
   clearRangedCache();
   queue.push(res({ success: true, v: 30 }));
   check('a manual refresh (no options) drops everything', (await fetchRanged('/api/analytics?fields=page')).v, 30);
+
+  // ── Redraw after a refresh (P3-17): the page on screen is mounted again when the refresh dropped
+  // a view it reads; a route with onRefresh decides for itself; other pages re-read when shown.
+  clearRangedCache();
+  location.hash = '#/signals/ensemble'; winListeners.hashchange();
+  queue.push(res({ success: true, v: 1 }), res({ success: true, v: 2 }));
+  await fetchRanged('/api/models?range=60D');                       // read while Ensemble is on screen
+  location.hash = '#/lab/positioning'; winListeners.hashchange();
+  await fetchRanged('/api/exchange_dashboard?view=home');            // read while Positioning is on screen
+  location.hash = '#/signals/ensemble'; winListeners.hashchange();
+  mounts.length = 0;
+  let dropped = clearRangedCache({ liveOnly: true });                // the 2-minute poll: live views only
+  check('the poll drops the live view only', dropped, ['/api/exchange_dashboard?view=home']);
+  MCX.router.refreshed({ manual: false, dropped });
+  check('a page that reads none of it is left alone', mounts, []);
+  dropped = clearRangedCache();                                      // the button: everything
+  MCX.router.refreshed({ manual: true, dropped });
+  check('the page on screen is redrawn when its view was dropped', mounts, ['sig-ens']);
+  const seen = [];
+  MCX.router.get('sig-ens').onRefresh = info => seen.push(info.manual);
+  MCX.router.refreshed({ manual: true, dropped: [] });
+  check('a route with onRefresh decides for itself', [seen, mounts.length], [[true], 1]);
+  delete MCX.router.get('sig-ens').onRefresh;
+  queue.length = 0;
 
   console.log(failed ? `\n${failed} FAILED` : '\nAll core.js tests passed.');
   process.exit(failed ? 1 : 0);
