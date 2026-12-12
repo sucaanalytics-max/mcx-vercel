@@ -20,10 +20,10 @@ def check(name, got, want):
         failed += 1
 
 
-SH = 25.451
+SH = 25.4992   # lib.mcx_config.DILUTED_SHARES_CR (30 Sep 2026 shareholding pattern)
 R = lambda d: {k: round(v) for k, v in d.items()}
 
-# The Tusk sheet, exactly: Rs 15.00 x 258 days, fixed 18% then 9%
+# The Tusk sheet: Rs 15.00 x 258 days, fixed 18% then 9% (the sheet used 25.451 shares: 3,624.5 base)
 sheet = hm.house_calc({**hm.default_inputs(), "days_fy28": 258}, SH, date(2026, 9, 29))
 check("operating revenue 15 x 258", round(sheet["op_rev_cr"]), 3870)
 check("other operating revenue 211.06 x 1.2 x 1.15", round(sheet["non_fo_cr"]), 291)
@@ -31,17 +31,19 @@ check("other income 127.05 x 1.2 x 1.15", round(sheet["other_income_cr"]), 175)
 check("total revenue", round(sheet["total_rev_cr"]), 4337)
 check("PAT at 57% of total revenue", round(sheet["pat_cr"]), 2472)
 check("EPS", round(sheet["eps"]), 97)
-check("FY28 target at 42 / 48 / 54x", R(sheet["fy28"]), {"bear": 4079, "base": 4662, "bull": 5245})
-check("FY27 target, discounted 18%", R(sheet["fy27"]), {"bear": 3457, "base": 3951, "bull": 4445})
-check("today, discounted a further 9% (the sheet shows 3,624 for 3,624.5)",
-      {k: round(v, 1) for k, v in sheet["today"].items()}, {"bear": 3171.5, "base": 3624.5, "bull": 4077.6})
+check("FY28 target at 42 / 48 / 54x", R(sheet["fy28"]), {"bear": 4071, "base": 4653, "bull": 5235})
+check("FY27 target, discounted 18%", R(sheet["fy27"]), {"bear": 3450, "base": 3943, "bull": 4436})
+check("today, discounted a further 9%",
+      {k: round(v, 1) for k, v in sheet["today"].items()}, {"bear": 3165.5, "base": 3617.7, "bull": 4069.9})
+check("at the sheet's own 25.451 shares the base is the sheet's 3,624.5",
+      round(hm.house_calc({**hm.default_inputs(), "days_fy28": 258}, 25.451, date(2026, 9, 29))["today"]["base"], 1), 3624.5)
 
-# The house defaults: 260 sessions (the user's choice on 29 Sep)
+# The house defaults: 258 sessions (the workbook's count, as ExchangesDash; 260 until 12 Dec 2026)
 v = hm.house_view(11.99, 3263.5, date(2026, 9, 29), SH, [])
 check("house inputs", (v["inputs"]["adr_fy28"], v["inputs"]["days_fy28"], v["inputs"]["pe"], v["inputs"]["method"]),
-      (15.0, 260, {"bear": 42, "base": 48, "bull": 54}, "fixed"))
-check("FY28 EPS at 260 sessions", v["fy28"]["eps"], 97.79)
-check("today at 260 sessions", v["today"], {"bear": 3193.0, "base": 3650.0, "bull": 4106.0})
+      (15.0, 258, {"bear": 42, "base": 48, "bull": 54}, "fixed"))
+check("FY28 EPS at 258 sessions", v["fy28"]["eps"], 96.94)
+check("today at 258 sessions", v["today"], {"bear": 3165.0, "base": 3618.0, "bull": 4070.0})
 check("no blend: the house view is the model alone", "blend" in v, False)
 
 # Pro-rata second step: 18% x days left to 31 Mar 2027 / 365
@@ -93,7 +95,7 @@ check("share of fitted days within one SD of the line", pf["within_1sd_pct"], 10
 check("house view reports that share", r3["within_1sd_pct"], round(pf["within_1sd_pct"]))
 check("analyst leg: each target discounted from its own target date", v2["analyst_leg"], 2947.0)
 check("street: average FY28E EPS and P/E", (v2["street"]["eps28"], v2["street"]["pe"]), (78.22, 43.0))
-check("Scenarios still gets the session counts", v2["assumptions"]["days"], {"FY27": 256, "FY28": 260})
+check("Scenarios still gets the session counts", v2["assumptions"]["days"], {"FY27": 256, "FY28": 258})
 
 print(f"\n{failed} FAILED" if failed else "\nAll house model tests passed.")
 sys.exit(1 if failed else 0)

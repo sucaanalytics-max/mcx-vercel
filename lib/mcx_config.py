@@ -15,7 +15,7 @@ from lib.supabase import _load_project_env  # noqa: F401  (loads .env.local keys
 FUTURES_RATE = 210.0        # ₹ per crore, both sides
 OPTIONS_RATE = 4180.0       # ₹ per crore of premium, both sides
 NONTX_DAILY  = float(os.environ.get("MCX_NONTX_DAILY", "0.00"))  # removed from daily predictor
-TRADING_DAYS = int(os.environ.get("MCX_TRADING_DAYS", "256"))      # FY27 MCX sessions: 261 weekdays − 5 full closures (FY28: 260). Annualises daily revenue for valuation and the Annualized KPI.
+TRADING_DAYS = int(os.environ.get("MCX_TRADING_DAYS", "256"))      # FY27 MCX sessions: 261 weekdays − 5 full closures (FY28: 258, the workbook's count). Annualises daily revenue for valuation and the Annualized KPI.
 
 # ─── Supabase ────────────────────────────────────────────────────────────────
 # The REST client, keys and pagination live in lib/supabase.py. Re-exported
@@ -1344,7 +1344,11 @@ TTM_NON_FO_OPERATING_CR = 252.0
 PAT_MARGIN           = float(os.environ.get("MCX_PAT_MARGIN", "0.558"))
 # ₹ Cr/yr outside F&O fees: non-F&O operating revenue 252.0 + other income 169.0 = 421.0.
 NON_FO_REV_ANNUAL_CR = float(os.environ.get("MCX_NON_FO_REV", str(TTM_NON_FO_OPERATING_CR + TTM_OTHER_INCOME_CR)))
-DILUTED_SHARES_CR    = float(os.environ.get("MCX_DILUTED_SHARES", "25.451"))  # 254.51M diluted shares
+# 25,49,91,845 shares issued (shareholding pattern for 30 Sep 2026, filed on BSE; face value Rs 2), including
+# the 4,77,755 the employee welfare trust holds. MCX's own EPS basis: in the Q2 FY27 results basic and
+# diluted EPS are equal and PAT / EPS gives 25.4975-25.4997 Cr in every column (Q2 454.57 / 17.83).
+# Same figure as ExchangesDash's SHARES_OUTSTANDING_CR.mcx (set 12 Dec 2026; was 25.451, unsourced).
+DILUTED_SHARES_CR    = float(os.environ.get("MCX_DILUTED_SHARES", "25.4992"))
 PE_MEAN_DEFAULT      = float(os.environ.get("MCX_PE_MEAN", "34.79"))          # Dynamic PE median (trailing 252 obs)
 PE_SD_DEFAULT        = float(os.environ.get("MCX_PE_SD", "3.49"))             # Scaled MAD (robust PE dispersion)
 
@@ -1354,7 +1358,7 @@ PE_SD_DEFAULT        = float(os.environ.get("MCX_PE_SD", "3.49"))             # 
 #   measured  the trailing four quarters above (refresh with them);
 #   actual    FY26 as reported (fixed);
 #   house     the Tusk house model, lib/house_model.py (scripts/test_valuation_constants.py
-#             checks they match it): FY28 ₹15 Cr/day × 260, non-F&O and other income
+#             checks they match it): FY28 ₹15 Cr/day × 258, non-F&O and other income
 #             338.11 (FY26) +20% to FY27 = 405.7 and +15% to FY28 = 466.6, PAT 57%, base 48×;
 #   page      a page input with no source in the house model, kept from before 8 Dec 2026.
 # Shares, sessions (FY27 / FY28: house_model.HOUSE_DAYS) and the price come from the API's
@@ -1377,7 +1381,7 @@ SCENARIO_DEFAULTS = {
         # FY27: other and margin house; revenue per day and P/E page
         "27": {"adr": 11.2, "days": 256, "other": 405.7, "margin": 57, "pe": 42},
         # FY28: all house (base case P/E)
-        "28": {"adr": 15.0, "days": 260, "other": 466.6, "margin": 57, "pe": 48},
+        "28": {"adr": 15.0, "days": 258, "other": 466.6, "margin": 57, "pe": 48},
     },
     # FY27 bear / base / bull: other and margin house (FY27), P/Es page, discount = the house hurdle
     "cases": {
