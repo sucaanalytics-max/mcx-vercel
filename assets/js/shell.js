@@ -17,6 +17,8 @@
       mount: () => MCX.revenue.cmd.mount() },
     { id: 'rev-drv', path: '/revenue/drivers', section: 'revenue', title: 'Drivers', pages: ['pageRevDrivers'],
       mount: () => MCX.revenue.drivers.mount() },
+    { id: 'rev-comp', path: '/revenue/competition', section: 'revenue', title: 'Competition', pages: ['pageRevCompetition'],
+      mount: () => MCX.revenue.competition.mount() },
     { id: 'val-q', path: '/value/quarter', section: 'value', title: 'Quarter P&L', pages: ['tabQuarterly'], legacy: 'tabQuarterly',
       mount: () => MCX.value.quarter.mount(), onRefresh: info => MCX.value.quarter.refresh(info) },
     { id: 'val-fv', path: '/value/fair-value', section: 'value', title: 'Fair value', pages: ['tabValuation'], legacy: 'tabValuation',

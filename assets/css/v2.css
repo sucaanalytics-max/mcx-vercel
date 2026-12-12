@@ -678,3 +678,12 @@ html.dark .td-panel { box-shadow: none; }
 .v2-table .sw { display: inline-block; vertical-align: -1px; margin-right: 4px; }
 .link-btn { padding: 0; border: 0; background: none; color: var(--mcx-link); font: inherit; cursor: pointer; text-decoration: underline; }
 .dr-h3 { margin: 28px 0 8px; font-size: 14px; font-weight: 600; color: var(--mcx-text); }
+
+/* Revenue > Competition (competition.js) */
+.cc-win-note { font-size: 13px; }
+.cc-subs { max-width: 520px; margin-top: 16px; }
+.cc-subs .hin label { flex: 1; }
+.cc-partial { opacity: 0.55; }
+.sw--dot { width: 9px; height: 9px; border-radius: 50%; background: var(--mcx-text); }
+#competition .v2-table th[colspan] { text-align: center; }
+#competition .seg { max-width: 100%; flex-wrap: wrap; }

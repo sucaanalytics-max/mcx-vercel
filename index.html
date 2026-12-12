@@ -44,6 +44,7 @@
       <a class="rail-link" href="#/revenue/seasonality" data-route="rev-season"><svg class="rail-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>Seasonality</a>
       <a class="rail-link" href="#/revenue/commodities" data-route="rev-cmd"><svg class="rail-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg>Commodities</a>
       <a class="rail-link" href="#/revenue/drivers" data-route="rev-drv"><svg class="rail-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M3 20h18"/><path d="M20 9l-3-3-3 3"/></svg>Drivers</a>
+      <a class="rail-link" href="#/revenue/competition" data-route="rev-comp"><svg class="rail-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="12" r="5"/><circle cx="16" cy="12" r="5"/></svg>Competition</a>
     </div>
     <div class="rail-group">
       <div class="rail-label">Earnings &amp; value</div>
@@ -734,6 +735,62 @@
 </div>
 </div><!-- /pageRevDrivers -->
 
+<div id="pageRevCompetition" class="page page--v2" hidden>
+<div class="v2" id="competition">
+<header class="lede">
+  <div class="kicker" id="ccKicker"><span class="skel"></span></div>
+  <h1 class="headline" id="ccHead">Loading&hellip;</h1>
+  <p class="deck" id="ccDeck"></p>
+</header>
+<div class="dr-controls">
+  <div class="seg" role="group" aria-label="Window" id="ccWin"></div>
+  <span class="muted cc-win-note" id="ccWinNote"></span>
+</div>
+<div class="fv-stats" id="ccStats"></div>
+<section class="sec" aria-labelledby="ccRiskTitle">
+  <div class="sec-head"><div><h2 id="ccRiskTitle">MCX revenue at risk</h2><div class="sec-sub">NSE&rsquo;s volume priced at MCX&rsquo;s own futures and options rates each session, and the part that would otherwise trade on MCX</div></div></div>
+  <div class="cc-subs" id="ccSubs"></div>
+  <div class="fv-stats" id="ccYear"></div>
+  <p class="note" id="ccRiskRead"></p>
+  <figure class="td-figure" style="margin-top:20px">
+    <figcaption><strong>By month</strong> · NSE&rsquo;s volume at MCX&rsquo;s fees, % of MCX&rsquo;s revenue; the dot is the estimated loss</figcaption>
+    <div class="chart-box" id="ccRiskChart"><div class="skel skel--block"></div></div>
+    <div class="legend"><span><i class="sw sw--drv-fut"></i>Ordinary days</span><span><i class="sw sw--drv-vol"></i>NSE expiry window</span><span><i class="sw sw--drv-recon"></i>Split not known yet</span><span><i class="sw sw--dot"></i>Estimated loss</span></div>
+  </figure>
+</section>
+<section class="sec" aria-labelledby="ccTableTitle">
+  <div class="sec-head"><div><h2 id="ccTableTitle">NSE&rsquo;s share by underlying</h2><div class="sec-sub">Per session in the window, in ₹: shares are per underlying, never per contract, since the two exchanges&rsquo; contract sizes differ</div></div></div>
+  <div id="ccTable"></div>
+</section>
+<section class="sec" aria-labelledby="ccShareTitle">
+  <div class="sec-head"><div><h2 id="ccShareTitle">Share by month</h2><div class="sec-sub" id="ccShareCap"></div></div></div>
+  <div class="dr-controls"><div class="seg" role="group" aria-label="Underlying" id="ccUnd"></div><div class="seg" role="group" aria-label="Measure" id="ccMetric"></div></div>
+  <div class="chart-box" id="ccShareChart"></div>
+</section>
+<section class="sec" aria-labelledby="ccGrowTitle">
+  <div class="sec-head"><div><h2 id="ccGrowTitle">Market growth or share shift</h2><div class="sec-sub" id="ccGrowCap"></div></div>
+    <div class="seg" role="group" aria-label="Measure" id="ccGrow"></div></div>
+  <div class="fv-stats" id="ccGrowStats"></div>
+  <h3 class="dr-h3">Each month against the same month a year earlier</h3>
+  <div id="ccYoy"></div>
+</section>
+<section class="sec" aria-labelledby="ccEventsTitle">
+  <div class="sec-head"><div><h2 id="ccEventsTitle">MCX crude around NSE&rsquo;s crude options expiry</h2><div class="sec-sub">NSE&rsquo;s crude options expire about a week before MCX&rsquo;s. MCX&rsquo;s crude premium on NSE&rsquo;s expiry day and the day before, as a multiple of its median over up to seven sessions either side; gold, which NSE barely trades, is the control</div></div></div>
+  <div id="ccEvents"></div>
+</section>
+<details class="v2-details">
+  <summary>How it is worked out</summary>
+  <div class="v2-details-body">
+    <p>NSE&rsquo;s share is NSE &divide; (NSE + MCX) over the window&rsquo;s sessions, per underlying, in ₹ of futures notional, options notional or options premium. A session counts once both exchanges&rsquo; figures are in (MCX&rsquo;s per-commodity report lands the next morning); special sessions stay out, and a session whose MCX report gives every option a premium of 0 (23 June 2026) stays out of premium figures.</p>
+    <p>Revenue at risk prices NSE&rsquo;s futures notional and options premium at MCX&rsquo;s realised rates that session (its reported futures revenue &divide; its futures notional, options revenue &divide; options premium): the ceiling, what MCX would earn had every NSE trade been on MCX. NSE&rsquo;s options premium is split by when it traded: an underlying&rsquo;s NSE options expiry day and the NSE session before it (the expiry window, where most of NSE&rsquo;s volume comes), against every other session (futures always count as ordinary). The estimated loss applies the shares above to each part; a year of it is the per-session loss &times; the Tusk model&rsquo;s FY28 sessions, at its PAT margin and base P/E, on today&rsquo;s share count.</p>
+    <p>Market growth or share shift: MCX = market &times; (1 &minus; NSE&rsquo;s share), so MCX&rsquo;s change = the market&rsquo;s change at the old share + NSE&rsquo;s gain in share at the new market size. The second treats all of NSE&rsquo;s gain as MCX&rsquo;s loss, so it is the most NSE could have taken.</p>
+    <p>NSE&rsquo;s figures come from its commodity bhavcopy through ExchangesDash&rsquo;s NSE commodity pipeline (options premium derived as turnover less strike &times; quantity); the calculations are ExchangesDash&rsquo;s competition tab&rsquo;s, checked against it by scripts/test_competition.py.</p>
+  </div>
+</details>
+<footer class="v2-foot"><span>Computed on request from NSE&rsquo;s commodity bhavcopy, MCX&rsquo;s per-commodity report and the stored daily revenue.</span><a href="#/revenue/drivers">Drivers</a></footer>
+</div>
+</div><!-- /pageRevCompetition -->
+
 <!-- ═══ MARGINS TAB ═════════════════════════════════════════════════════════ -->
 <div id="tabMargins" class="page page--v2" hidden>
 <div class="v2" id="margins">
@@ -1005,6 +1062,7 @@ ratio:    z = (ln(close &divide; fit) &minus; mean) &divide; SD of that log rati
 <script src="/assets/js/today.js?v=67046390"></script>
 <script src="/assets/js/revenue.js?v=67046390"></script>
 <script src="/assets/js/drivers.js?v=67046390"></script>
+<script src="/assets/js/competition.js?v=67046390"></script>
 <script src="/assets/js/value_tusk.js?v=67046390"></script>
 <script src="/assets/js/value.js?v=67046390"></script>
 <script src="/assets/js/lab.js?v=67046390"></script>
