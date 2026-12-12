@@ -223,7 +223,7 @@
   // live poll's window), the time the relay's final row takes to land, so a page that is on time
   // does not flash amber at the close.
   const GRACE = { revenue: 0, share_price: 1, valuation: 1, models: 1, momentum: 1, commodity: 1,
-                  commodity_signals: 1, icomdex: 2, margins: 2, oi: 1, options: 1 };
+                  commodity_signals: 1, icomdex: 2, margins: 2, oi: 1, nse_commodity: 2, options: 1 };
   const SETTLE_MIN = 30;
   let holidays = new Set();
   const isoAdd = (iso, n) => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };

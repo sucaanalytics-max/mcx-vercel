@@ -2,7 +2,8 @@
 """
 project_sweep.py — deterministic, read-only sweep of everything the project
 steward must drive to zero: failing tests, stale data, broken live endpoints,
-git/worktree debris, launchd jobs, and the open [ ] items in tasks/todo.md.
+git/worktree debris, launchd jobs, the open [ ] items in tasks/todo.md, and drift between
+the Tusk model's inputs and ExchangesDash's (scripts/check_exchangesdash_parity.py).
 
 Emits one JSON object. Writes/mutates nothing (no git changes, no data writes).
 Used by the `steward-sweeper` subagent and the /project-steward orchestrator.
@@ -35,7 +36,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SOURCES = ("tests", "freshness", "api", "git", "launchd", "todo")
+SOURCES = ("tests", "freshness", "api", "git", "launchd", "todo", "parity")
 PROD_URL = os.environ.get("MCX_PROD_URL", "https://mcx-vercel.vercel.app")
 
 # GET-safe production endpoints. /api/cron is excluded (auth + writes).
@@ -357,8 +358,30 @@ def sweep_todo():
     return out
 
 
+# ── 7. ExchangesDash parity ────────────────────────────────────────────────
+def sweep_parity():
+    """The Tusk model's inputs and broker list against ExchangesDash's (report only)."""
+    rc, text = sh(python_cmd() + ["scripts/check_exchangesdash_parity.py", "--json"], timeout=120)
+    # stderr is mixed in (the calendar warning, say): the JSON is the line that parses
+    res = None
+    for line in reversed(text.splitlines()):
+        try:
+            res = json.loads(line)
+            break
+        except ValueError:
+            continue
+    if not isinstance(res, dict):
+        return [finding("parity", "ops", "run", "check_exchangesdash_parity.py failed", text[-1500:], "low", "agent")]
+    if res.get("ok") is None:
+        return [finding("parity", "ops", "unreadable", "ExchangesDash not readable for the parity check",
+                        res.get("error", ""), "low", "human")]
+    return [finding("parity", "ops", p.split(":")[0], f"Tusk model out of step with ExchangesDash: {p}",
+                    "Copy ExchangesDash's value into lib/mcx_config.py (TUSK_INPUTS / ANALYST_TARGETS / DILUTED_SHARES_CR).",
+                    "medium", "decision") for p in res.get("problems", [])]
+
+
 SWEEPS = {"tests": sweep_tests, "freshness": sweep_freshness, "api": sweep_api,
-          "git": sweep_git, "launchd": sweep_launchd, "todo": sweep_todo}
+          "git": sweep_git, "launchd": sweep_launchd, "todo": sweep_todo, "parity": sweep_parity}
 
 
 def main():

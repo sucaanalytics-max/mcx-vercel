@@ -331,15 +331,15 @@ def test_valuation_basis():
     no_ma = v.history_point({"trading_date": "2020-01-01", "close_price": 100.0})
     check("row without a 45-day MA: no fair value, no crash", no_ma["fair_base"] is None and no_ma["eps"] is None)
 
-    saved = (v._fetch_precomputed_valuations, v._fetch_latest_price, v._fetch_regression_pairs)
+    saved = (v._fetch_precomputed_valuations, v._fetch_latest_price, v._fetch_fit_series)
     try:
         older = dict(stale, trading_date="2026-11-13", ma45_rev_cr=12.82, close_price=3700.0)
         v._fetch_precomputed_valuations = lambda limit=90: [older, stale]
         v._fetch_latest_price = lambda: (3729.6, "2026-11-16")
-        v._fetch_regression_pairs = lambda: []
+        v._fetch_fit_series = lambda today: ([], [])
         r = v.generate_valuation("Max")
     finally:
-        v._fetch_precomputed_valuations, v._fetch_latest_price, v._fetch_regression_pairs = saved
+        v._fetch_precomputed_valuations, v._fetch_latest_price, v._fetch_fit_series = saved
     last = r["history"][-1]
     check("last history point equals the snapshot",
           last["eps"] == r["snapshot"]["current_eps"] and last["fair_base"] == r["snapshot"]["fair_value"]["base"],

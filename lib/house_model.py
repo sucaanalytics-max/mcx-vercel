@@ -12,14 +12,15 @@ Follows the Tusk sheet "Based on latest trend - FY2028" (user, 29 Sep 2026):
   cross-checks; they are not blended into the house view. The regression gives bear / base /
   bull (the line at today's ADR, -+1 SD of its percent miss) and a 95% band.
 
-Revenue per day uses the calendar count of 260 FY28 sessions (the user's decision; the sheet
-shows 258). Every constant below is a house input, editable on the page, not a measured figure.
+Revenue per day uses the workbook's 258 FY28 sessions, as ExchangesDash does (12 Dec 2026; it
+was the calendar count of 260 from 29 Sep). Every constant below is a house input, editable on
+the page, not a measured figure.
 """
 from datetime import date, timedelta
 import math
 
 HOUSE_ADR_FY28 = 15.00              # FY28 revenue per day, Rs Cr (house input)
-HOUSE_DAYS_FY28 = 260               # FY28 MCX sessions: 262 weekdays - 26 Jan 2028 - Muhurat-only 29 Oct 2027
+HOUSE_DAYS_FY28 = 258               # FY28 MCX sessions: the workbook's count (ExchangesDash valuation_inputs.json)
 HOUSE_DAYS = {"FY27": 256, "FY28": HOUSE_DAYS_FY28}   # FY27: 261 weekdays - 5 closures (used by Scenarios)
 NON_FO_FY26_CR = 211.06             # FY26 non-F&O operating revenue: reported 2,302 - F&O daily sum 2,091
 OTHER_INCOME_FY26_CR = 127.05       # FY26 other income (reported)

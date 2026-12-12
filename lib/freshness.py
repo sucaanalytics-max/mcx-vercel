@@ -32,6 +32,8 @@ DOMAINS = [
     {"domain": "icomdex", "table": "mcx_icomdex_daily", "date_col": "trading_date", "grace_days": 2},
     {"domain": "margins", "table": "mcx_margin_daily", "date_col": "snapshot_date", "grace_days": 2},
     {"domain": "oi", "table": "mcx_oi_participants", "date_col": "report_date", "grace_days": 1},
+    {"domain": "nse_commodity", "table": "nse_commodity_daily", "date_col": "trading_date", "grace_days": 2,
+     "monitor": False},
     {"domain": "quarterly", "cadence": "quarterly", "report_lag_days": 45},
     {"domain": "relay_coverage", "table": "mcx_snapshots", "cadence": "session", "lookback_days": 5},
     {"domain": "calendar", "cadence": "yearly"},

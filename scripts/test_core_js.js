@@ -163,7 +163,7 @@ const pyDomains = {};
 fs.readFileSync(path.join(__dirname, '..', 'lib', 'freshness.py'), 'utf8').replace(/\{"domain": "(\w+)"[^}]*?"grace_days": (\d+)/g, (m, d, g) => { pyDomains[d] = +g; });
 const jsGrace = Object.assign({}, MCX.fresh.GRACE); delete jsGrace.options;
 check('GRACE matches lib/freshness.py grace_days', jsGrace, pyDomains);
-check('lib/freshness.py was read (10 dated domains)', Object.keys(pyDomains).length, 10);
+check('lib/freshness.py was read (11 dated domains)', Object.keys(pyDomains).length, 11);
 
 const ist = (y, mo, d, hh, mm) => new Date(Date.UTC(y, mo - 1, d, hh, mm) - 330 * 60000);   // an IST wall clock
 const exp = (...a) => MCX.fresh.expectedDay(ist(...a));
