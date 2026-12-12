@@ -132,10 +132,5 @@ check("skipped counted in its period", wk["periods"][-1]["skipped"] == 1)
 check("bridges newest first", wk["prev"][0]["key"] == wk["periods"][-1]["key"])
 check("yoy rows only where a year earlier exists", m["grains"]["quarter"]["yoy"][-1]["vs"] >= "2024-07-01")
 
-# VIX averages per period
-vix = {"OVX": {"2026-12-08": 30.0, "2026-12-09": 34.0}, "GVZ": {}}
-mv = ab.model(sessions, info, vix)
-check("period VIX average", mv["grains"]["week"]["periods"][-1]["vix"] == {"OVX": 32.0, "GVZ": None})
-
 print(f"\n{failed} FAILED" if failed else "\nAll ADR bridge tests passed.")
 sys.exit(1 if failed else 0)

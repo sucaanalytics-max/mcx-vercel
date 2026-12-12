@@ -695,9 +695,24 @@
   <p class="note" id="drGroupsNote"></p>
 </section>
 <section class="sec" id="drVix" aria-labelledby="drVixTitle" hidden>
-  <div class="sec-head"><div><h2 id="drVixTitle">Commodity volatility beside it</h2><div class="sec-sub">CBOE&rsquo;s crude oil (OVX) and gold (GVZ) volatility indices, average close over each period. Not a driver: the price of options moves more or less than these</div></div></div>
+  <div class="sec-head"><div><h2 id="drVixTitle">Commodity volatility beside it</h2><div class="sec-sub">CBOE&rsquo;s crude oil (OVX) and gold (GVZ) volatility indices. Not a driver: the price of options moves more or less than these</div></div></div>
   <div id="drVixTable"></div>
-  <div id="drVixPanel"></div>
+  <div id="drVixPanel">
+    <div class="sec-head" style="margin-top:28px"><div><p class="sec-lede" id="drVixNow" style="margin:0"></p></div>
+      <div class="seg" role="group" aria-label="Index" id="drVixKey"></div></div>
+    <figure class="td-figure" style="margin-top:12px">
+      <figcaption id="drVixCap"></figcaption>
+      <div class="chart-box" id="drVixChart"></div>
+      <div class="legend"><span><i class="sw sw--line"></i>Weekly close</span><span><i class="sw sw--typical"></i>10-year mean</span><span><i class="sw sw--band"></i>One and two standard deviations</span></div>
+    </figure>
+    <h3 class="dr-h3">MCX revenue&rsquo;s sensitivity</h3>
+    <div id="drVixFit"></div>
+    <h3 class="dr-h3">Average daily revenue at other index levels</h3>
+    <div id="drVixProj"></div>
+    <h3 class="dr-h3">Low volatility and rising revenue</h3>
+    <div id="drVixLow"></div>
+    <p class="note" id="drVixNote"></p>
+  </div>
 </section>
 <section class="sec" aria-labelledby="drHistTitle">
   <div class="sec-head"><div><h2 id="drHistTitle">Every period</h2><div class="sec-sub">The change in each period and what made it; pick a period to show it above</div></div>

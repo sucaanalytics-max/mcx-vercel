@@ -59,7 +59,10 @@ check('history: the last n, oldest first', h.length === 3 && h[2].key === '2026-
 check('history: all', M.historyRows(v, null).length === v.rows.length);
 check('signed rupees use the minus sign', M.signedCr(-1.234) === '−₹1.23' && M.signedCr(0.5) === '+₹0.50');
 check('a value that rounds to zero has no sign', M.signedCr(-0.001) === '₹0.00' && M.cr(-0.001) === '₹0.00' && M.cr(-0.012) === '−₹0.01');
-check('period VIX averages carried', v.p.vix.OVX === 32 && v.p0.vix.OVX === 31);
+const vdoc = { daily_keys: ['ovx', 'gvz'], daily: [['2026-11-30', 40, 20], ['2026-12-01', 30, null], ['2026-12-09', 34, 24], ['2026-12-11', 99, 99]] };
+const pv = M.periodVix({ from: '2026-12-01', to: '2026-12-10' }, vdoc);
+check('OVX / GVZ averaged over the period\'s sessions, nulls skipped', pv.ovx === 32 && pv.gvz === 24, pv);
+check('no closes in the period: null', M.periodVix({ from: '2027-01-01', to: '2027-01-05' }, vdoc).ovx === null);
 
 if (failed) { console.log(`\n${failed} FAILED`); process.exit(1); }
 console.log('\nAll Drivers page tests passed.');

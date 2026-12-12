@@ -106,14 +106,26 @@
   // The history list: the last n rows (all when n is null), oldest first, for the chart
   const historyRows = (v, n) => (v ? (n ? v.rows.slice(0, n) : v.rows.slice()).reverse() : []);
 
-  MCX.driversModel = { DRIVERS, view, lede, steps, driverRows, groupRows, historyRows, ppn, signedCr, cr };
+  // Average OVX / GVZ close over a period's sessions (from its first to its last session date),
+  // from /api/commodities?view=vix's daily rows [[date, ovx, gvz]]: { ovx, gvz } (null when none)
+  function periodVix(p, doc) {
+    if (!p || !doc || !Array.isArray(doc.daily)) return null;
+    const keys = doc.daily_keys || ['ovx', 'gvz'], out = {};
+    keys.forEach((k, i) => {
+      const vs = doc.daily.filter(r => r[0] >= p.from && r[0] <= p.to && r[i + 1] > 0).map(r => r[i + 1]);
+      out[k] = vs.length ? vs.reduce((a, b) => a + b, 0) / vs.length : null;
+    });
+    return out;
+  }
+
+  MCX.driversModel = { DRIVERS, view, lede, steps, driverRows, groupRows, historyRows, ppn, signedCr, cr, periodVix };
   if (window.MCX_TEST) return;
 
   // ════════════════════════════════════════════════════════════════════════
   //  View
   // ════════════════════════════════════════════════════════════════════════
   const $ = id => document.getElementById(id);
-  const S = { grain: 'month', cmp: 'prev', hist: 12, pick: null, data: {}, vix: null };
+  const S = { grain: 'month', cmp: 'prev', hist: 12, pick: null, data: {}, vix: null, vixKey: 'ovx' };
   const HIST = [[12, 'Last 12'], [24, 'Last 24'], [null, 'All']];
   const url = g => `/api/commodity_dashboard?view=adr_bridge&grain=${g}`;
 
@@ -296,17 +308,81 @@
     };
   }
 
-  // OVX / GVZ over the two periods, beside the split (not a driver): filled by Step 5's view
+  // ── Commodity volatility: OVX / GVZ beside the split (not a driver) ──
+  const vixUrl = '/api/commodities?view=vix';
+  const zText = z => (z === null || z === undefined ? '—' : `${z > 0 ? '+' : z < 0 ? MINUS : ''}${num(Math.abs(z), 2)}`);
+  const share = v => (v === null || v === undefined ? '—' : `${num(v * 100, 0)}%`);
+  const fwd = v => (v === null || v === undefined ? '—' : signedPct(v * 100));
+
+  // 10-year weekly closes with the mean and ±1 / ±2 sigma bands
+  function vixSvg(w, s) {
+    const h = 220, st = s.stats, rows = s.weekly;
+    const vmax = Math.max(st.mean + 2 * st.sd, ...rows.map(r => r[1]));
+    const ticks = coverTicks(vmax, 0);
+    const f = V.frame(w, h, ticks[ticks.length - 1], [40, 12, 10, 26], 0);
+    const x = i => f.pl + f.iw * i / Math.max(rows.length - 1, 1);
+    const band = (a, b, cls) => `<rect x="${f.pl}" width="${f.iw}" y="${f.y(Math.min(b, f.vmax)).toFixed(1)}" height="${(f.y(Math.max(a, 0)) - f.y(Math.min(b, f.vmax))).toFixed(1)}" class="${cls}"/>`;
+    const out = [V.open(w, h, `${s.short}: weekly closes over 10 years with the mean and one and two standard deviations either side`),
+      band(st.mean - 2 * st.sd, st.mean + 2 * st.sd, 'c-band c-soft'), band(st.mean - st.sd, st.mean + st.sd, 'c-band'),
+      V.grid(f, ticks, v => num(v, 0)),
+      `<line x1="${f.pl}" x2="${f.w - f.pr}" y1="${f.y(st.mean).toFixed(1)}" y2="${f.y(st.mean).toFixed(1)}" class="c-typical"/>`,
+      `<path d="${rows.map((r, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${f.y(r[1]).toFixed(1)}`).join('')}" class="c-line" style="stroke-width:1.5px"/>`];
+    let lastYear = '';
+    rows.forEach((r, i) => {
+      const y = r[0].slice(0, 4);
+      if (y !== lastYear && r[0].slice(5, 7) === '01') { lastYear = y; if (+y % 2 === 0) out.push(V.text(x(i), h - 8, 'c-tick', y, 'middle')); }
+    });
+    const last = rows[rows.length - 1];
+    out.push(`<circle cx="${x(rows.length - 1).toFixed(1)}" cy="${f.y(last[1]).toFixed(1)}" r="3.5" class="c-dot c-dot--now"/>`);
+    out.push('</svg>');
+    return out.join('');
+  }
+
   function renderVix(v) {
-    const el = $('drVix');
-    if (!el) return;
-    const p = v.p, p0 = v.p0;
-    if (!p.vix || !p0.vix) { el.hidden = true; return; }
+    const el = $('drVix'), doc = S.vix;
+    if (!el || !doc || !doc.series) return;
     el.hidden = false;
-    const names = Object.keys(p.vix);
-    $('drVixTable').innerHTML = table(['Index', esc(p0.label), esc(p.label), 'Change'],
-      names.map(n => [esc(n), p0.vix[n] === null ? '—' : num(p0.vix[n], 1), p.vix[n] === null ? '—' : num(p.vix[n], 1),
-        p0.vix[n] && p.vix[n] ? signedPct(pct(p0.vix[n], p.vix[n])) : '—']));
+    const keys = Object.keys(doc.series);
+    if (v && v.p && v.p0) {
+      const a = periodVix(v.p0, doc), b = periodVix(v.p, doc);
+      $('drVixTable').innerHTML = table(['Average close', esc(v.p0.label), esc(periodName(v.p)), 'Change'],
+        keys.map(k => [esc(doc.series[k].short), a[k] === null ? '—' : num(a[k], 1), b[k] === null ? '—' : num(b[k], 1),
+          a[k] && b[k] ? signedPct(pct(a[k], b[k])) : '—']));
+    }
+    const k = S.vixKey in doc.series ? S.vixKey : keys[0], s = doc.series[k], st = s.stats;
+    seg($('drVixKey'), keys.map(x => [x, doc.series[x].short]), k, x => { S.vixKey = x; renderVix(v0); });
+    $('drVixNow').innerHTML = keys.map(x => {
+      const t = doc.series[x].stats.latest;
+      return t ? `<span><strong>${esc(doc.series[x].short)} ${num(t.vix, 2)}</strong> on ${esc(fmt.dayMonth(t.date))}, z ${zText(t.z)}</span>` : '';
+    }).join(' · ');
+    const box = $('drVixChart');
+    box.innerHTML = vixSvg(Math.round(box.clientWidth) || 800, s);
+    $('drVixCap').textContent = `${s.name} (${s.short}), weekly closes ${fmt.dayMonth(s.from)} ${s.from.slice(0, 4)} to ${fmt.dayMonth(s.to)} ${s.to.slice(0, 4)}: mean ${num(st.mean, 1)}, σ ${num(st.sd, 1)}; ${share(st.latest && st.latest.pct_below)} of closes were below the latest.`;
+    $('drVixFit').innerHTML = table(['MCX revenue against', 'Elasticity (β)', 'R² the index adds', 'Sessions'],
+      keys.map(x => { const f = doc.series[x].fit; return [`${esc(doc.series[x].short)}, previous US close`, f ? num(f.beta, 2) : '—', f ? `${num(f.r2_vix * 100, 1)}%` : '—', f ? num(f.n, 0) : '—']; }));
+    const pr = s.projection || [];
+    $('drVixProj').innerHTML = pr.length ? table([`${esc(s.short)}`, 'Against its 45-session average', 'Average daily revenue, ₹ Cr', 'Against the last 45 sessions'],
+      pr.map(r => ({ cls: r.latest ? 'row-picked' : r.outside ? 'row-sub' : '',
+        cells: [`${num(r.vix, r.latest ? 2 : 0)}${r.latest ? ' <small>latest close</small>' : r.outside ? ' <small>outside the fitted range</small>' : ''}`,
+          signedPct(r.vs_v45_pct), cr(r.adr), signedPct(r.adr_pct)] }))) : '<p class="muted">Not enough sessions to fit yet.</p>';
+    $('drVixLow').innerHTML = table(['', 'Latest session', 'Sessions flagged', 'Next 45 against last 45: flagged', 'Other sessions', 'Higher after: flagged', 'Other sessions'],
+      keys.map(x => {
+        const t = doc.series[x].low_rising;
+        if (!t || !t.now) return [esc(doc.series[x].short), '—', '—', '—', '—', '—', '—'];
+        return [esc(doc.series[x].short),
+          `${t.now.flag ? '<span class="up">Low and rising</span>' : 'No'}<small>${esc(fmt.dayMonth(t.now.date))}: z ${zText(t.now.z)}, ADR20 ${signedPct(t.now.gap * 100)} on ADR45</small>`,
+          `${num(t.flagged, 0)} of ${num(t.n, 0)}`, `${fwd(t.fwd_flag)} <small>${num(t.n_fwd_flag, 0)} sessions</small>`,
+          `${fwd(t.fwd_other)} <small>${num(t.n_fwd_other, 0)} sessions</small>`, share(t.up_flag), share(t.up_other)];
+      }));
+    $('drVixNote').textContent = `MCX trades to 23:30 IST, into the US session, so each session is paired with the previous US close. Elasticity: ln(revenue ÷ its 45-session average) on ln(index ÷ its 45-session average) with weekday dummies, sessions from ${fmt.dayMonth(doc.fit_from)} ${doc.fit_from.slice(0, 4)}; the projection is the last 45 sessions' ₹${num(doc.adr45, 2)} Cr × (index ÷ its 45-session average)^β. Low and rising: the index below its 10-year mean that day and the 20-session average at least 5% above the 45-session one; then the next 45 sessions against the 45 to that one. Descriptive, not a backtest: z uses today's 10-year mean and σ, and the 45-session windows overlap. As ExchangesDash's commodity VIX panel works them out.`;
+  }
+
+  function loadVix() {
+    fetchRanged(vixUrl).then(d => {
+      if (!d.success) throw new Error(d.error || 'No data');
+      S.vix = d;
+      renderVix(v0);
+    }).catch(e => { $('drVix').hidden = false; MCX.ui.fail($('drVixPanel'), 'OVX and GVZ', e, loadVix); });
   }
 
   function controls() {
@@ -328,6 +404,7 @@
   let resizeBound = false;
   function mount() {
     load();
+    loadVix();
     if (!resizeBound && window.ResizeObserver) {
       resizeBound = true;
       let w = 0, queued = false;

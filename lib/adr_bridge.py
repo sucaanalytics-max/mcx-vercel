@@ -252,22 +252,16 @@ def _round_tree(o, dp=4):
     return round(o, dp) if isinstance(o, float) else o
 
 
-def model(sessions, info, vix=None, grains=GRAINS):
+def model(sessions, info, grains=GRAINS):
     """The page's payload: for each grain asked for, its periods (oldest first) and, for
-    each comparison, the bridges (newest first: {key, vs, b}). vix: optional {name: {date:
-    close}}, each period then carries its average close ('vix': {name: avg}). The page asks
-    for one grain at a time: weeks alone are ~150 KB."""
+    each comparison, the bridges (newest first: {key, vs, b}). The page asks for one grain
+    at a time: weeks alone are ~150 KB. OVX / GVZ come from /api/commodities?view=vix; the
+    page averages them over each period's sessions."""
     out = {"groups": [{"key": k, "label": lab} for k, lab in GROUPS], "grains": {},
            "from": BRIDGE_FROM, "rates": {"futures": FUTURES_RATE, "options": OPTIONS_RATE},
            "sessions": len(sessions), **info, "skipped": len(info.get("skipped") or ())}
     for grain in grains:
         periods = build_periods(sessions, grain, info.get("last_revenue"), info.get("skipped") or ())
-        if vix:
-            for p in periods:
-                p["vix"] = {}
-                for name, series in vix.items():
-                    vs = [v for d, v in series.items() if p["key"] <= d <= period_end(p["key"], grain)]
-                    p["vix"][name] = sum(vs) / len(vs) if vs else None
         by = {p["key"]: p for p in periods}
         g = {"periods": periods}
         for cmp in COMPARE:
@@ -300,7 +294,7 @@ def fetch_inputs(today_iso):
     return comm, rev
 
 
-def generate(today_iso, grain="month", vix=None):
+def generate(today_iso, grain="month"):
     """/api/commodity_dashboard?view=adr_bridge&grain=week|month|quarter (default month)."""
     if grain not in GRAINS:
         grain = "month"
@@ -308,4 +302,4 @@ def generate(today_iso, grain="month", vix=None):
     sessions, info = build_sessions(comm, rev, today_iso)
     if not sessions:
         return {"success": False, "error": "no data"}
-    return {"success": True, "grain": grain, **model(sessions, info, vix, (grain,))}
+    return {"success": True, "grain": grain, **model(sessions, info, (grain,))}
