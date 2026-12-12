@@ -662,3 +662,18 @@ html.dark .td-panel { box-shadow: none; }
   /* 16px text so iOS Safari does not zoom the page when a box is focused, and a 40px box to tap */
   .hin input, .sc-slider-row .hin-box input, .cell-input { font-size: 16px; min-height: 40px; }
 }
+
+/* Revenue > Drivers (drivers.js): the four drivers of an ADR change */
+.c-drv--fut { fill: var(--mcx-fut); }
+.c-drv--vol { fill: var(--mcx-opt); }
+.c-drv--price { fill: var(--mcx-c-crude); }
+.c-drv--recon { fill: var(--mcx-c-other); }
+.sw--drv-fut { background: var(--mcx-fut); } .sw--drv-vol { background: var(--mcx-opt); }
+.sw--drv-price { background: var(--mcx-c-crude); } .sw--drv-recon { background: var(--mcx-c-other); }
+.dr-controls { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 24px; }
+.dr-hbar { cursor: pointer; }
+.dr-hbar.is-picked rect.c-drv { stroke: var(--mcx-text); stroke-width: 1px; }
+.v2-table tr.row-sub td { color: var(--mcx-text-2); }
+.v2-table tr.row-picked td { background: var(--mcx-surface-2); }
+.v2-table .sw { display: inline-block; vertical-align: -1px; margin-right: 4px; }
+.link-btn { padding: 0; border: 0; background: none; color: var(--mcx-link); font: inherit; cursor: pointer; text-decoration: underline; }

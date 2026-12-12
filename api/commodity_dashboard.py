@@ -5,7 +5,9 @@ Computes per-commodity daily revenue from mcx_commodity_daily table,
 aggregates by FY, quarter and month (the 5- and 45-day averages are in the summary matrix).
 Top 5 commodities + "OTHERS" bucket.
 
-Also serves margin data via ?view=margins (to stay within Vercel 12-function limit).
+Also serves margin data via ?view=margins, OI participants via ?view=oi_participants and
+the ADR bridge (Revenue > Drivers, lib/adr_bridge.py) via ?view=adr_bridge&grain=week|month|
+quarter (to stay within Vercel 12-function limit).
 """
 from lib.api_handler import JSONHandler, CACHE_DAILY
 from datetime import date, timedelta
@@ -19,6 +21,7 @@ from lib.mcx_config import (
 )
 from lib.margin_dashboard import generate_margin_dashboard
 from lib.oi_participants_dashboard import generate_oi_participants_dashboard, page_fields as oi_page_fields
+from lib import adr_bridge
 
 # Fee rates (SEBI Oct 2024)
 TOP_N = 5                 # Number of top commodities to show individually
@@ -303,6 +306,9 @@ class handler(JSONHandler):
                 if qs.get("fields", [None])[0] == "page":
                     result = oi_page_fields(result)
                 cache = CACHE_DAILY
+            elif view == "adr_bridge":
+                result = adr_bridge.generate(now_ist().strftime("%Y-%m-%d"), qs.get("grain", ["month"])[0])
+                cache = CACHE_DAILY      # mcx_commodity_daily: 05:30-07:00
             else:
                 result = generate_commodity_dashboard(range_key=qs.get("range", [DEFAULT_RANGE])[0])
                 cache = CACHE_DAILY      # mcx_commodity_daily: 05:30-07:00
