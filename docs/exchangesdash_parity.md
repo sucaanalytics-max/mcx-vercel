@@ -40,5 +40,8 @@ does not test a change to the writer. Set up and loaded on 12 Dec 2026 (3,021 ro
 
 - Special sessions follow `lib/calendar.py`, which also leaves out the Budget-day sessions
   of 1 Feb 2025 and 1 Feb 2026; ExchangesDash counts them in the competition averages.
+- Commodity VIX reads CBOE's own CSV (cdn.cboe.com), with FRED, ExchangesDash's source, as
+  the fallback: FRED timed out from Vercel (12 Dec 2026). The closes are identical (all 593
+  days of the fixture), but CBOE can be one US session ahead of FRED.
 - The competition page omits NSE's own commodity revenue (its fee rates live only in
   ExchangesDash's `fee_register.py`).

@@ -6,7 +6,6 @@ dashboard/js/25-vix-history.js and 21-vix.js) run on its MCX rows and its OVX / 
 12 Dec 2026 commit (scripts/fixtures/exchangesdash_cvix_20261212.json).
 Run:  python3 scripts/test_commodity_vix.py"""
 import json
-import math
 import os
 import sys
 from datetime import date, timedelta
@@ -96,12 +95,52 @@ check("view: both series, fit, test, projection", set(v["series"]) == {"ovx", "g
 check("view: daily closes from Sep 2024 for the Drivers page", v["daily"][0][0] >= "2024-09-01" and v["daily_keys"] == ["ovx", "gvz"])
 check("view: ADR45 is the last 45 sessions", close(v["adr45"], round(sum(r for _, r in REV[-45:]) / 45, 4), 1e-6))
 
-# fetch_windows refuses a short read
+# ── Sources: CBOE first, FRED as the fallback ──
+cboe_text = "DATE,OVX\n12/08/2026,38.650000\n12/09/2026,\n12/10/2026,36.710000\n12/11/2026,0\n"
+check("CBOE CSV: MM/DD/YYYY to ISO; blank and non-positive dropped",
+      cv.parse_cboe_csv(cboe_text, "OVX") == {"2026-12-08": 38.65, "2026-12-10": 36.71})
 try:
-    cv.fetch_windows(date(2026, 12, 12), fetch=lambda sid, today: {"2026-12-10": 30.0})
-    check("a short FRED read raises", False)
+    cv.parse_cboe_csv("DATE,GVZ\n12/08/2026,30\n", "OVX")
+    check("CBOE CSV without the series column raises", False)
 except ValueError:
-    check("a short FRED read raises", True)
+    check("CBOE CSV without the series column raises", True)
+
+LONG = {(date(2016, 12, 1) + timedelta(days=i)).isoformat(): 30.0 for i in range(3700)}
+calls = []
+
+
+def cboe_ok(symbol):
+    calls.append(("CBOE", symbol))
+    return LONG
+
+
+def fred_ok(sid, today):
+    calls.append(("FRED", sid))
+    return LONG
+
+
+def boom(*a):
+    raise TimeoutError("The read operation timed out")
+
+
+w, src = cv.fetch_windows(date(2026, 12, 12), cboe=cboe_ok, fred=fred_ok)
+check("CBOE answers: FRED is not asked", src == {"ovx": "CBOE", "gvz": "CBOE"} and all(c[0] == "CBOE" for c in calls), calls)
+check("CBOE symbols are OVX and GVZ", sorted(c[1] for c in calls) == ["GVZ", "OVX"], calls)
+check("the window is trimmed to 10 years", len(w["ovx"]) >= cv.MIN_ROWS and w["ovx"][0][0] > "2016-12-01")
+w, src = cv.fetch_windows(date(2026, 12, 12), cboe=boom, fred=fred_ok)
+check("CBOE times out: FRED is used and named", src == {"ovx": "FRED", "gvz": "FRED"} and len(w["gvz"]) >= cv.MIN_ROWS)
+w, src = cv.fetch_windows(date(2026, 12, 12), cboe=lambda s: {"2026-12-10": 30.0}, fred=fred_ok)
+check("a short CBOE read falls back to FRED", src["ovx"] == "FRED")
+try:
+    cv.fetch_windows(date(2026, 12, 12), cboe=boom, fred=lambda sid, today: {"2026-12-10": 30.0})
+    check("neither source full: raises", False)
+except ValueError as e:
+    check("neither source full: raises, naming both", "CBOE" in str(e) and "FRED" in str(e), str(e))
+check("source label: all CBOE", cv.source_label({"ovx": "CBOE", "gvz": "CBOE"}) == "CBOE (cdn.cboe.com): OVX, GVZ, daily close")
+check("source label: mixed names each", cv.source_label({"ovx": "CBOE", "gvz": "FRED"})
+      == "CBOE (cdn.cboe.com): OVX, daily close; FRED (St. Louis Fed): CBOE GVZCLS, daily close")
+v2 = cv.view(REV, wins, sources={"ovx": "FRED", "gvz": "CBOE"})
+check("view: source per series and in the header", v2["series"]["ovx"]["source"] == "FRED" and "GVZ" in v2["source"])
 
 print(f"\n{failed} FAILED" if failed else "\nAll commodity VIX tests passed.")
 sys.exit(1 if failed else 0)
