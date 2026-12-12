@@ -32,6 +32,10 @@ secret `MCX_SUPABASE_WRITE_KEY` holds this project's secret key. DDL and set-up 
 `scripts/sql/create_nse_commodity_daily.sql`. Freshness domain `nse_commodity` is
 report-only (monitor false, grace 2): there is no fixer here.
 
+The writer runs in ExchangesDash's `mcx-update` job, which always checks out `main`: only
+code on ExchangesDash's `main` writes the table, so a workflow run started from a branch
+does not test a change to the writer. Set up and loaded on 12 Dec 2026 (3,021 rows, 589 days).
+
 ## Known differences
 
 - Special sessions follow `lib/calendar.py`, which also leaves out the Budget-day sessions

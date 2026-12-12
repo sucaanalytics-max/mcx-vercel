@@ -422,13 +422,13 @@ snapshots stop at 23:30), so it was checked in-sample only.
 
 ## ExchangesDash parity (Tusk model, Drivers, Competition) — 2026-12-12
 
-Branch `claude/hopeful-hypatia-u3z5vc` (here and in ExchangesDash). Owed by a human:
-- [ ] Run `scripts/sql/create_nse_commodity_daily.sql` in the MCX project's SQL editor.
-- [ ] ExchangesDash GitHub settings: secret `MCX_SUPABASE_WRITE_KEY` (this project's
-      secret key), variable `ENABLE_NSE_COMMODITY_SUPABASE` = `true`; then one manual
-      "Exchange update" run, which upserts every stored NSE day (from 2 Sep 2024).
-      Until then Revenue > Competition says the data is not connected; the
-      `nse_commodity` freshness domain is report-only (monitor false).
+Branch `claude/hopeful-hypatia-u3z5vc` (here and in ExchangesDash). Set-up, done 12 Dec 2026:
+- [x] `scripts/sql/create_nse_commodity_daily.sql` run in the MCX project's SQL editor (user).
+- [x] ExchangesDash secret `MCX_SUPABASE_WRITE_KEY` and variable `ENABLE_NSE_COMMODITY_SUPABASE`
+      = `true` set (user); its mirror merged to its `main` (810e31c); run 48949481262 upserted
+      3,021 rows for 589 days (2024-09-02 → 2026-12-11). Checked: every day equals
+      ExchangesDash's `nse_commodity_daily.json`, and the competition windows (day, 20d,
+      MTD, QTD) match its tab to rounding.
 
 Found in ExchangesDash while porting; reported there, not fixed (its owner's call):
 - `scripts/signal_tree_backtest.py` still uses the ₹ ∓ SE regression band; the
