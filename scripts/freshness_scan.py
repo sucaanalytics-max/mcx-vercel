@@ -44,7 +44,7 @@ def main():
     print(f"Expected latest trading day: {result['expected_trading_day']}")
     print(f"Overall: {result['overall']}   Stale: {result['stale_domains'] or 'none'}\n")
     for d in result["domains"]:
-        mark = {"OK": "✓", "STALE": "✗", "DUE": "⏰", "EMPTY": "∅", "ERROR": "!", None: "?"}.get(d.get("status"), "?")
+        mark = {"OK": "✓", "STALE": "✗", "GAPS": "◌", "ISSUES": "✗", "FAILED": "✗", "DUE": "⏰", "EMPTY": "∅", "ERROR": "!", None: "?"}.get(d.get("status"), "?")
         latest = d.get("latest") or d.get("latest_present") or "-"
         print(f"  {mark} {d['domain']:18s} latest={str(latest):12s} status={d.get('status')}")
     print("\n" + json.dumps(result))
