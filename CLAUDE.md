@@ -20,11 +20,11 @@ functions read Supabase; a static single-page frontend (`index.html` +
 Routes live in `assets/js/shell.js`. MCX's Akamai front end blocks Vercel and
 other cloud IPs, so **every MCX fetch runs locally** (relay / scripts). Vercel
 reads Supabase (plus yfinance for the share price); its only writer is
-`/api/cron`. `/api/refresh` is GET-only: the header's refresh button re-reads
-the relay's latest snapshot; `?health=1` is the health check (`healthy` +
-`reasons`: snapshot age and heartbeat status / `last_error` while MCX trades,
-calendar; `&full=1` adds data freshness per domain), polled off-machine by
-GitHub Actions because everything else that watches runs on the relay Mac.
+`/api/cron`. `/api/refresh` is GET-only: the refresh button re-reads the
+relay's latest snapshot; `?health=1` is the health check (`healthy` +
+`reasons`: snapshot age, heartbeat status / `last_error` while MCX trades,
+calendar; `&full=1` adds freshness per domain), polled by GitHub Actions
+because all other watchers run on the relay Mac.
 
 ## Layout
 
@@ -122,14 +122,11 @@ non-transaction revenue. The booked-so-far volumes are `fut_notl_cr` /
 `opt_prem_cr`.
 
 The session closes 23:30, or 23:55 while the US is on standard time
-(`lib.calendar.session_end`). A second, old Vercel deployment (not in this
-repo's `vercel.json`; legacy anon JWT, pre-29-Sep-2026 constants) still POSTs
-`mcx_model_signals` ~20:01, `mcx_valuation` ~20:27 and
-`mcx_commodity_signals` ~20:46 UTC on weekdays. Since 17 Nov 2026 anon has
-SELECT-only policies, so every write gets 401 (42501) and changes nothing;
-rows before that were overwritten nightly and put back by the 07:00
-recompute. Never grant anon writes again; delete that Vercel project's crons
-when found (details: `tasks/todo.md`, "20:27 UTC writer").
+(`lib.calendar.session_end`). An old Vercel deployment outside this repo
+(legacy anon JWT) still POSTs `mcx_model_signals`, `mcx_valuation` and
+`mcx_commodity_signals` 20:01–20:46 UTC on weekdays; since 17 Nov 2026 anon
+is SELECT-only, so each write gets 401 (42501). Never grant anon writes
+again; delete its crons when found (`tasks/todo.md`, "20:27 UTC writer").
 
 Other tables: `nse_commodity_daily` (ExchangesDash writes it), `mcx_share_price` (price_refresh / valuation cron),
 `mcx_icomdex_daily`, `mcx_commodity_prices` (WTI / natural gas / USD-INR;
