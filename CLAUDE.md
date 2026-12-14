@@ -47,6 +47,8 @@ lib/            Shared code, imported by api/ and scripts/
   month_profile.py  volume within the month (each session / its month's median or
                   mean; by calendar range and sessions to the crude options expiry):
                   Seasonality's "Within the month"; study in research/month_profile.py
+  bullion_bridge.py gold / silver options fees split into more metal vs premium per kg
+                  (first eight full sessions of each month): Commodities' bullion table
   curl_session.py curl_cffi session with Chrome impersonation (local only)
   api_handler.py  JSONHandler: JSON + CORS + OPTIONS + no-cache-on-error
   share_price.py  yfinance → mcx_share_price rows for both price writers;
