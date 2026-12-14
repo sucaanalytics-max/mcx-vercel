@@ -129,13 +129,13 @@ is SELECT-only, so each write gets 401 (42501). Never grant anon writes
 again; delete its crons when found (`tasks/todo.md`, "20:27 UTC writer").
 
 Other tables: `nse_commodity_daily` (ExchangesDash writes it), `mcx_share_price` (price_refresh / valuation cron),
-`mcx_icomdex_daily`, `mcx_commodity_prices` (WTI / natural gas / USD-INR;
-unused since Dec 2026, left in place), `mcx_options_paper`,
-`mcx_options_feed` (options_paper), `mcx_daily_revenue_revisions` (a trigger keeps
+`mcx_icomdex_daily`, `mcx_commodity_prices` (unused since Dec 2026),
+`mcx_oi_participants_detail` (OI / turnover by category, from 2 Apr 2026),
+`mcx_options_paper` / `_feed` (options_paper), `mcx_daily_revenue_revisions` (a trigger keeps
 the old row on every real change or delete of `mcx_daily_revenue`; the view
 `mcx_daily_revenue_first_print` gives each day's first value: use it, not the
-table, for backtests; `scripts/sql/create_revenue_revisions.sql`; history starts
-when that was run). Quarterly actuals are **code**, not a table:
+table, for backtests; history starts when
+`scripts/sql/create_revenue_revisions.sql` ran). Quarterly actuals are **code**, not a table:
 `QUARTERLY_ACTUALS` in `api/quarterly.py` (process: `.claude/agents/quarterly-updater.md`).
 
 ## Rules

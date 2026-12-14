@@ -5,7 +5,11 @@ Returns current participant distribution, hedger-vs-speculator ratios,
 cross-commodity comparison, net positioning, historical trends with
 Overall (F+O) aggregation, rolling averages, and WoW/MoM/QoQ/YoY growth.
 
-Data source: mcx_oi_participants (populated by cron_oi_participants from MCX XLSX).
+Also hedgers' depth (vcp_depth): value-chain participants' open interest per
+participant and their share of each contract's OI, now and a quarter earlier.
+
+Data source: mcx_oi_participants (populated by cron_oi_participants from MCX XLSX);
+vcp_depth also reads mcx_oi_participants_detail (OI by category, from 2 Apr 2026).
 
 Served via /api/commodity_dashboard?view=oi_participants
 """
@@ -62,6 +66,81 @@ def _growth_pct(current, previous):
     if current is None or previous is None or previous == 0:
         return None
     return round((current - previous) / previous * 100, 1)
+
+
+# Hedgers' depth: compare the latest disclosure with this many disclosures earlier
+DEPTH_LOOKBACK = 63   # about a quarter of sessions
+
+
+def _depth_side(c_row, d_row, side):
+    """One side (long / short) of a contract's VCP depth. MCX withholds counts
+    under 10 (stored as -1) and may censor an OI cell (NULL, named in
+    `censored`): either leaves OI per participant empty, never zero."""
+    raw = c_row.get(f"vcp_{side}") if c_row else None
+    n = raw if raw is not None and raw >= 0 else None
+    col = f"vcp_{side}"
+    oi_v = None if col in (d_row.get("censored") or []) else d_row.get(col)
+    total = d_row.get("total")
+    return {
+        "n": n,
+        "suppressed": raw == -1,
+        "oi": oi_v,
+        "per": round(oi_v / n, 2) if oi_v is not None and n else None,
+        "share": round(oi_v / total * 100, 2) if oi_v is not None and total else None,
+    }
+
+
+def vcp_depth(counts, detail, lookback=DEPTH_LOOKBACK):
+    """Value-chain participants' (VCP) open interest per participant and their
+    share of each contract's OI, at the latest disclosure and `lookback`
+    disclosures earlier (None when the history is shorter).
+
+    counts: mcx_oi_participants rows (report_date, commodity, instrument,
+    vcp_long, vcp_short: participant counts). detail: mcx_oi_participants_detail
+    rows with measure 'oi' (unit, total, vcp_long, vcp_short in the contract's
+    unit, censored). MCX's OI table is one-sided: each side sums to `total`, so
+    a share is VCP long (or short) OI over total. Units differ by contract, so
+    nothing is added across contracts."""
+    if not detail:
+        return None
+    ren = lambda c: COMMODITY_RENAMES.get(c, c)  # noqa: E731
+    ckey = {(r["report_date"], ren(r["commodity"]), r["instrument"]): r for r in counts}
+    dkey = {(r["report_date"], ren(r["commodity"]), r["instrument"]): r for r in detail}
+    dates = sorted({r["report_date"] for r in detail})
+    latest = dates[-1]
+    prev = dates[-1 - lookback] if len(dates) > lookback else None
+
+    def at(dt, c, inst):
+        d_row = dkey.get((dt, c, inst))
+        if d_row is None:
+            return None
+        c_row = ckey.get((dt, c, inst))
+        return {s: _depth_side(c_row, d_row, s) for s in ("long", "short")}
+
+    rows = []
+    for (dt, c, inst), d_row in sorted(dkey.items()):
+        if dt != latest:
+            continue
+        rows.append({"commodity": c, "instrument": inst, "unit": d_row.get("unit"),
+                     "now": at(latest, c, inst), "prev": at(prev, c, inst) if prev else None})
+    return {"as_of": latest, "prev_date": prev, "lookback": lookback, "since": dates[0], "rows": rows}
+
+
+def _read_vcp_depth(counts):
+    """vcp_depth from the stored detail; None when it cannot be read, so the
+    rest of the page still renders."""
+    try:
+        detail = supabase_read_all(
+            "mcx_oi_participants_detail",
+            "?select=report_date,commodity,instrument,unit,total,vcp_long,vcp_short,censored"
+            "&measure=eq.oi&order=report_date.asc",
+            max_rows=50000,
+            newest_first=True,
+        )
+        return vcp_depth(counts, detail or [])
+    except Exception as e:
+        print(f"vcp_depth: detail read failed: {e}")
+        return None
 
 
 def generate_oi_participants_dashboard():
@@ -352,6 +431,7 @@ def generate_oi_participants_dashboard():
         "monthly_growth": monthly_growth,
         "commodities": sorted(set(f"{c}_{i}" for c, i in pairs)),
         "unique_commodities": unique_commodities,
+        "vcp_depth": _read_vcp_depth(rows),
     }
 
 
@@ -369,6 +449,7 @@ def page_fields(payload):
         "participants": payload.get("participants"),
         "growth": payload.get("growth"),
         "growth_overall": payload.get("growth_overall"),
+        "vcp_depth": payload.get("vcp_depth"),
         "trend": {
             "dates": trend.get("dates"),
             **{k: {"total": trend[k].get("total")} for k in ("ALL_Futures", "ALL_Options") if k in trend},

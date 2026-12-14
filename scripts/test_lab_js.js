@@ -64,6 +64,16 @@ const silver = { fpo_long: 0, fpo_short: 0, vcp_long: 690, vcp_short: 159, prop_
 const mx = M.mix(silver);
 check('mix: shares of all long and short participants', mx.parts.map(x => [x.key, Math.round(x.share * 10) / 10]), [['hedgers', 1.5], ['prop', 0.3], ['inst', 0], ['others', 98.2]]);
 check('a suppressed count (−1) is flagged and counted as zero', [mx.suppressed, mx.parts[2].n], [true, 14]);
+// Hedgers' depth (vcp_depth rows): gold futures, 11 Dec against 14 Sep 2026
+const gd = M.depth({ commodity: 'GOLD', instrument: 'Futures', unit: 'KGS',
+  now: { short: { n: 208, suppressed: false, oi: 6882.66, per: 33.09, share: 31.37 }, long: { n: 568, suppressed: false, oi: 3207.2, per: 5.65, share: 14.62 } },
+  prev: { short: { n: 198, suppressed: false, oi: 6088.5, per: 30.75, share: 23.65 }, long: { n: 540, suppressed: false, oi: 3000, per: 5.56, share: 13.9 } } });
+check('depth: short count change', gd.short.nCh, 10);
+check('depth: OI per participant change, %', Math.round(gd.short.perCh * 10) / 10, 7.6);
+check('depth: share change, points', Math.round(gd.short.shareCh * 100) / 100, 7.72);
+const wd = M.depth({ now: { short: { n: null, suppressed: true, oi: 30, per: null, share: 42.86 }, long: {} }, prev: null });
+check('depth: withheld count and no earlier disclosure leave the changes empty',
+  [wd.short.suppressed, wd.short.nCh, wd.short.perCh, wd.short.shareCh, wd.long.n], [true, null, null, null, undefined]);
 
 // Margins: rises in contracts now carrying a tender margin are the expiry cycle
 const changes = [{ date: '2026-09-29', symbol: 'ALUMINIUM', old_total: 16.34, new_total: 24.68, change: 8.34 },

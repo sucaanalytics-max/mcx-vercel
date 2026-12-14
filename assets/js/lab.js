@@ -80,6 +80,22 @@
     return { parts, suppressed: Object.keys(p).some(k => /_(long|short)$/.test(k) && p[k] === -1) };
   }
 
+  // Hedgers' depth (vcp_depth): value-chain participants' open interest per participant and
+  // their share of the contract's OI, with the change since the earlier disclosure. A count
+  // MCX withholds (under 10) or a censored OI cell leaves the value and its change empty.
+  function depth(r) {
+    const side = k => {
+      const s = (r.now || {})[k] || {}, p = (r.prev || {})[k] || {};
+      return {
+        n: s.n, suppressed: !!s.suppressed, per: s.per, share: s.share,
+        nCh: s.n != null && p.n != null ? s.n - p.n : null,
+        perCh: s.per != null && p.per ? (s.per / p.per - 1) * 100 : null,
+        shareCh: s.share != null && p.share != null ? s.share - p.share : null,
+      };
+    };
+    return { short: side('short'), long: side('long') };
+  }
+
   // Margins: the latest snapshot's changes. Total margin includes the tender margin MCX adds as a
   // contract nears expiry, so a rise in a contract now carrying one is the expiry cycle, not a risk call.
   const WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve'];
@@ -117,7 +133,7 @@
     return `${num(m.in_sample_days)} of the ${num(m.evaluated_days)} days are inside the ${num(m.curve_training_days)}-day window the intraday curve is fitted on, so on those days the projections are in-sample and flatter the result.`;
   }
 
-  MCX.labModel = { diagLede, corr, posLede, mix, marginLede, pretty, signed, hourlyInSampleNote };
+  MCX.labModel = { diagLede, corr, posLede, mix, depth, marginLede, pretty, signed, hourlyInSampleNote };
   if (window.MCX_TEST) return;
 
   // ════════════════════════════════════════════════════════════════════════
@@ -391,9 +407,39 @@
     $('psMixLegend').innerHTML = CATS.map(([k, lab]) => `<span><i class="sw ps-${k}"></i>${lab}</span>`).join('');
     $('psMixBasis').innerHTML = INFO + '<span>Each category’s long and short participants as a share of all of them in the contract. Hedgers are value-chain participants and farmer producer organisations; institutions are domestic financial institutions and foreign participants. '
       + (supp ? 'MCX withholds counts under 10; those count as zero here. ' : '') + 'A participant holding both long and short positions appears on both sides.</span>';
+    renderPsDepth();
     const gr = (d.growth || []).filter(r => r.instrument === inst).sort((a, b) => b.current - a.current);
     $('psGrowth').innerHTML = table(['Contract', 'Participants', 'Week', 'Month', 'Quarter', 'Year'],
       gr.map(r => [esc(pretty(r.commodity)), num(r.current), pctCell(r.wow_pct), pctCell(r.mom_pct), pctCell(r.qoq_pct), pctCell(r.yoy_pct)]), 'ps-table');
+  }
+
+  // Hedgers' open interest per participant, for the instrument chosen above
+  const UNITS = { KGS: 'kg', BBL: 'barrels', MMBTU: 'mmBtu', MWH: 'MWh', BALES: 'bales', UNIT: 'units' };
+  function renderPsDepth() {
+    const v = PS.data.vcp_depth, box = $('psDepth');
+    if (!v || !v.rows) { box.innerHTML = '<p class="note">Open interest by category is not available.</p>'; $('psDepthBasis').innerHTML = ''; return; }
+    const prev = v.prev_date;
+    $('psDepthSub').textContent = `Value-chain participants (VCPs), the main hedger category, on ${fmt.dayMonth(v.as_of)}`
+      + (prev ? `; the grey line is the change since ${fmt.dayMonth(prev)}` : '') + '. For the instrument chosen above';
+    const ch = (x, f) => x == null ? '' : `<small>${f(x)}</small>`;
+    const per = x => x == null ? '—' : num(x, x < 10 ? 1 : 0);
+    const share = x => x == null ? '—' : `${num(x, x < 1 ? 2 : 1)}%`;
+    const cells = s => [
+      (s.suppressed ? '<span class="muted">under 10</span>' : s.n == null ? '—' : num(s.n)) + ch(s.nCh, x => signed(x, 0)),
+      per(s.per) + ch(s.perCh, x => `${signed(x, 0)}%`),
+      share(s.share) + ch(s.shareCh, x => `${signed(x, x !== 0 && Math.abs(x) < 1 ? 2 : 1)} pts`),
+    ];
+    // Same order as "Who holds the positions": most participants first
+    const npart = {};
+    (PS.data.participants || []).forEach(p => { npart[`${p.commodity}|${p.instrument}`] = p.total_participation || 0; });
+    const rows = v.rows.filter(r => r.instrument === PS.inst).map(r => ({ r, m: depth(r) }))
+      .sort((a, b) => (npart[`${b.r.commodity}|${b.r.instrument}`] || 0) - (npart[`${a.r.commodity}|${a.r.instrument}`] || 0));
+    box.innerHTML = !rows.length ? '<p class="note">No contracts.</p>' : table(
+      ['Contract', 'Unit', 'Short VCPs', 'OI per short VCP', 'Share of short OI', 'Long VCPs', 'OI per long VCP', 'Share of long OI'],
+      rows.map(({ r, m }) => [esc(pretty(r.commodity)), esc(UNITS[r.unit] || String(r.unit || '').toLowerCase()), ...cells(m.short), ...cells(m.long)]), 'ps-table ps-depth');
+    $('psDepthBasis').innerHTML = INFO + '<span>Open interest held by VCPs on one side, divided by the number of VCPs on that side, in the contract’s own unit; the share is their open interest over the contract’s, which MCX counts once per side. '
+      + 'More short VCPs holding less each would mean hedging is spreading to smaller holders; fewer holding more, that it is concentrating. Units differ, so contracts are not added up. '
+      + `MCX withholds counts under 10, and those rows have no figure per participant. The open interest history starts on ${fmt.dayMonth(v.since)} ${v.since.slice(0, 4)}: MCX no longer serves its earlier workbooks.</span>`;
   }
 
   makeRangeToggle({ key: 'oipHero', containerId: 'psRange', ranges: ['Q', '1Y', '2Y', 'Max'], defaultRange: '1Y', labelIds: ['psRangeLabel'], onChange: () => PS.data && renderPsChart() });
