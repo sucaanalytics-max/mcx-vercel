@@ -694,6 +694,31 @@
     $('cmQtrRange').hidden = !isQ; $('cmMonthRange').hidden = isQ;
   }
 
+  // Gold and silver options: quantity vs premium per kg (lib/bullion_bridge.py)
+  const effect = v => {
+    if (v === null || v === undefined) return '<span class="muted">—</span>';
+    if (Math.abs(v) < 0.005) return '₹0.00';
+    return `<span class="${v > 0 ? 'up' : 'down'}">${v < 0 ? '−' : '+'}₹${num(Math.abs(v), 2)}</span>`;
+  };
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function renderBullion() {
+    const b = (CM.dash || {}).bullion_bridge, box = $('cmBullion');
+    const ms = ((b && b.months) || []).slice().reverse();
+    if (!ms.length) { box.innerHTML = '<p class="muted">No gold or silver options premium in this window.</p>'; return; }
+    const yoy = ms.filter(m => m.vs_year_ago);
+    const qtyLed = yoy.filter(m => Math.abs(m.vs_year_ago.quantity_cr) > Math.abs(m.vs_year_ago.premium_cr)).length;
+    $('cmBulSub').textContent = yoy.length
+      ? `Against a year earlier, more metal traded did more of the change than premium per kg in ${qtyLed} of ${yoy.length} months. ₹ crore of fees per session`
+      : 'First eight full sessions of each month; ₹ crore of fees per session';
+    const lab = m => `<span class="nowrap">${MON[+m.slice(5, 7) - 1]} ${m.slice(2, 4)}</span>`;
+    const ef = (e, k) => (e ? effect(e[k]) : '<span class="muted">—</span>');
+    box.innerHTML = table(['Month', 'Sessions', 'Fees per session', 'Gold kg', 'Gold ₹ per kg', 'Silver tonnes', 'Silver ₹ per kg',
+      'vs month before: more metal', 'higher premium', 'vs a year ago: more metal', 'higher premium'],
+      ms.map(m => [lab(m.month), String(m.sessions) + (m.sessions < 8 ? ' <span class="muted">so far</span>' : ''),
+        cr(m.fee_cr), num(m.gold_kg, 0), '₹' + num(m.gold_inr_kg, 0), num(m.silver_kg / 1000, 0), '₹' + num(m.silver_inr_kg, 0),
+        ef(m.vs_prev_month, 'quantity_cr'), ef(m.vs_prev_month, 'premium_cr'), ef(m.vs_year_ago, 'quantity_cr'), ef(m.vs_year_ago, 'premium_cr')]));
+  }
+
   function renderSignals() {
     const d = CM.sig;
     if (!d) return;
@@ -805,8 +830,8 @@
       const l = cmdLede(d.summary_matrix);
       $('cmHead').textContent = l ? l.head : 'No commodity data yet.';
       $('cmDeck').textContent = l ? l.deck : '';
-      renderCmdChart(); renderCmdTables();
-    }).catch(e => MCX.ui.failPage('cm', { title: 'Revenue by commodity', box: $('cmChart'), what: 'revenue by commodity', err: e, retry: loadDash }));
+      renderCmdChart(); renderCmdTables(); renderBullion();
+    }).catch(e => { MCX.ui.failPage('cm', { title: 'Revenue by commodity', box: $('cmChart'), what: 'revenue by commodity', err: e, retry: loadDash }); $('cmBullion').innerHTML = ''; });
   }
   function loadSig() {
     fetchRanged(sigUrl('sectorRot')).then(d => { if (!d.success) throw new Error(d.error || 'No data'); CM.sig = d; renderSignals(); })

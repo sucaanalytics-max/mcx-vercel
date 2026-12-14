@@ -26,74 +26,32 @@ first eight sessions against the rest of each month.
 Not pre-registered and descriptive: it says what moved, not why. Option volume
 is a flow for the whole market, not commercial exposure or a client count.
 
+The method lives in lib/bullion_bridge.py (also behind Revenue > Commodities).
+
 Read-only (Supabase reads). Usage:
   scripts/mcx_uv.sh python -I research/bullion_bridge_history.py [--to 2026-12-10]
 """
 import os, sys, argparse
-from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from lib.mcx_config import supabase_read_all, OPTIONS_RATE  # noqa: E402
-from lib.calendar import is_full_session  # noqa: E402
-
-FEE = 2 * OPTIONS_RATE / 1e7          # 0.000836 per crore of premium
-KG = {"GOLD": 1.0, "GOLDM": 0.1, "SILVER": 30.0, "SILVERM": 5.0}
-METAL = {"GOLD": "gold", "GOLDM": "gold", "SILVER": "silver", "SILVERM": "silver"}
+from lib.mcx_config import supabase_read_all  # noqa: E402
+from lib.bullion_bridge import daily_bullion, month_windows, bridge, shift_month as shift, FEE  # noqa: E402
 
 
 def load(start, end):
     rows = supabase_read_all(
         "mcx_commodity_daily",
-        "select=trading_date,commodity,contracts,premium_turnover_cr"
+        "select=trading_date,commodity,instrument_type,contracts,premium_turnover_cr"
         "&instrument_type=eq.OPTFUT&commodity=in.(GOLD,GOLDM,SILVER,SILVERM)"
         f"&trading_date=gte.{start}&trading_date=lte.{end}&order=trading_date.asc",
         max_rows=20000)
-    days = defaultdict(lambda: {"n_prem": 0, "gold": [0.0, 0.0], "silver": [0.0, 0.0]})
-    for r in rows:
-        d = days[r["trading_date"]]
-        if r["premium_turnover_cr"] is None:
-            continue
-        d["n_prem"] += 1
-        m = METAL[r["commodity"]]
-        d[m][0] += float(r["premium_turnover_cr"])
-        d[m][1] += float(r["contracts"] or 0) * KG[r["commodity"]]
-    keep = {k: v for k, v in days.items() if v["n_prem"] == 4 and is_full_session(k)}
-    dropped = sorted(set(days) - set(keep))
-    return keep, dropped
+    days = daily_bullion(rows)
+    dropped = sorted({r["trading_date"] for r in rows} - set(days))
+    return days, dropped
 
 
 def windows(days):
-    by_month = defaultdict(list)
-    for k in sorted(days):
-        by_month[k[:7]].append(k)
-    out = {}
-    for m, ds in by_month.items():
-        for ph, sel in (("all", ds), ("early", ds[:8]), ("rest", ds[8:])):
-            if not sel:
-                continue
-            w = {"n": len(sel)}
-            for met in ("gold", "silver"):
-                w[met] = [sum(days[d][met][0] for d in sel), sum(days[d][met][1] for d in sel)]
-            out[m, ph] = w
-    return out, sorted(by_month)
-
-
-def bridge(a, b):
-    q = p = 0.0
-    detail = {}
-    for met in ("gold", "silver"):
-        (pa, ka), (pb, kb) = a[met], b[met]
-        kda, kdb, ra, rb = ka / a["n"], kb / b["n"], pa / ka, pb / kb
-        q += (kdb - kda) * ra * FEE
-        p += kdb * (rb - ra) * FEE
-        detail[met] = (kdb / kda - 1, rb / ra - 1)
-    return q, p, detail
-
-
-def shift(m, k):
-    y, mo = map(int, m.split("-"))
-    t = y * 12 + mo - 1 + k
-    return f"{t // 12}-{t % 12 + 1:02d}"
+    return month_windows(days)
 
 
 def table(title, pairs, ph, w):

@@ -18,6 +18,7 @@ from lib.mcx_config import (
     BOUNDED_RANGE_DAYS as RANGE_DAYS, DEFAULT_RANGE,
 )
 from lib.margin_dashboard import generate_margin_dashboard
+from lib.bullion_bridge import bullion_bridge_view
 from lib.oi_participants_dashboard import generate_oi_participants_dashboard, page_fields as oi_page_fields
 
 # Fee rates (SEBI Oct 2024)
@@ -68,7 +69,7 @@ def generate_commodity_dashboard(range_key=DEFAULT_RANGE):
 
     rows = supabase_read_all(
         "mcx_commodity_daily",
-        f"?select=trading_date,commodity,instrument_type,turnover_cr,premium_turnover_cr"
+        f"?select=trading_date,commodity,instrument_type,turnover_cr,premium_turnover_cr,contracts"
         f"&trading_date=gte.{start_date.isoformat()}"
         f"&order=trading_date.asc",
         # The window is ~800 calendar days (~550 sessions) at ~42 rows/session
@@ -283,6 +284,8 @@ def generate_commodity_dashboard(range_key=DEFAULT_RANGE):
         "quarterly": quarterly,
         "monthly": monthly,
         "daily_trend": daily_trend,
+        # Gold and silver options: quantity vs premium per kg (lib/bullion_bridge.py)
+        "bullion_bridge": bullion_bridge_view(rows),
     }
 
 

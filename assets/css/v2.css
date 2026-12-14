@@ -15,7 +15,7 @@
 .v2 .up { color: var(--mcx-up); font-weight: 600; }
 .v2 .down { color: var(--mcx-down); font-weight: 600; }
 /* A change figure ("▲ 107%") stays on one line in a narrow table cell. */
-.v2-table span.up, .v2-table span.down { white-space: nowrap; }
+.v2-table span.up, .v2-table span.down, .v2-table span.nowrap { white-space: nowrap; }
 .phone-only { display: none; }
 
 /* ── Lede ───────────────────────────────────────────────────────────────── */

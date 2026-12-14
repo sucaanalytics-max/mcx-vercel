@@ -129,3 +129,13 @@ needs the user's approval):
 
 Adoption (sections 2 and 3), earnings and valuation are kept separate.
 None of this changes the house forecast.
+
+## 6. Status (14 Dec 2026, this PR)
+
+| Action | State |
+|---|---|
+| 1. Part B storage | Code done: `parse_participant_detail` in `lib/cron_oi_participants.py`, called by the relay after the counts and by `backfill_oi_participants.py`. The table (`scripts/sql/create_oi_participants_detail.sql`) is **not created yet**; it needs the user's approval. The backfill runs on the relay Mac after a reference check (`--check-reference scripts/fixtures/oi_detail_reference_2026-11.csv`) against the handover's 24 parsed workbooks. |
+| 2. Participant gaps | Root cause found: the old backfill's hand-written 2024–25 holiday list held 15 days MCX traded. It now uses `lib.calendar.session_weight`. `--dates` retries named days. A day MCX never published goes to `not_published`, kept apart from failures. Retry not yet run (relay Mac). |
+| 3. 23 Jun 2026 product file | Not yet run (relay Mac, `bhav_refresh.py`). |
+| 8. Bullion panel | Done: `lib/bullion_bridge.py` → `commodity_dashboard.bullion_bridge` → the Commodities table. It reproduces the handover's Nov → Dec 2026 bridge in `scripts/test_bullion_bridge.py`. |
+| 4–7, 9–10 | Open. |
