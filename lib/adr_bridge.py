@@ -24,6 +24,16 @@ own figures; the groups add up to the futures and options totals exactly, and th
 effects differ from the total's by the mix (a shift of notional between groups whose premium
 per notional differs), which is shown, not hidden.
 
+A period still trading (a month, week or quarter to date) is compared like for like: with
+the first as many sessions of the period it is compared with, not the whole of it (`base` on
+the bridge row). Options notional piles up in the sessions before each expiry at a fraction
+of the premium (crude options expire mid-month, bullion's near the month end), so a month
+to date before its expiries against a whole month that had them shows a large fall in
+volume and an offsetting rise in price that is only the expiry cycle (1-11 Dec 2026 against
+all of Nov: notional -62%, premium per Rs 100 of notional +109%; against Nov's first 9
+sessions: -10% and +1%). The same cycle moves the split between whole weeks (one with an
+expiry against one without) and, less, between months; see the page's note.
+
 Left out: sessions before BRIDGE_FROM (the Jan 2022 - Aug 2024 revenue rows are modelled,
 lib/revenue_pit.py), Muhurat and other special sessions, and sessions whose commodity report
 is missing or incomplete (counted as `skipped`; the latest session waits for the report,
@@ -33,7 +43,7 @@ import math
 from collections import defaultdict
 from datetime import date, timedelta
 
-from lib.calendar import MCX_SPECIAL_SESSIONS, quarter_label
+from lib.calendar import MCX_SPECIAL_SESSIONS, is_trading_day, quarter_label
 from lib.mcx_config import (COMMODITY_HEAD, FINAL_ROW_SOURCES, FUTURES_RATE, OPTIONS_RATE,
                             consolidate_commodity)
 
@@ -157,6 +167,17 @@ def period_end(key, grain):
     return (_add_months(d, 1 if grain == "month" else 3) - timedelta(days=1)).isoformat()
 
 
+def period_last_session(key, grain):
+    """The period's last regular MCX session: its last weekday that is not a full-day
+    holiday (Friday for most weeks; Thursday when Friday is a holiday). A period whose last
+    session has reported is complete, even before its calendar end (a week on its Friday
+    evening, a month that ends on a Saturday)."""
+    d, start = _d(period_end(key, grain)), _d(key)
+    while d > start and not is_trading_day(d):
+        d -= timedelta(days=1)
+    return d.isoformat()
+
+
 def compare_key(key, grain, cmp):
     """The period compared with: the one before, or the same one a year earlier (52 weeks
     for a week, so Monday stays Monday)."""
@@ -176,39 +197,62 @@ def period_label(key, grain):
     return quarter_label(d)
 
 
+def _average(key, ss, grain, partial, skipped):
+    """One period's session averages (build_periods' entry) over the sessions ss."""
+    n = len(ss)
+    g = {}
+    for k in _GROUP_KEYS:
+        f = sum(s["g"][k]["f"] for s in ss) / n
+        nn = sum(s["g"][k]["n"] for s in ss) / n
+        p = sum(s["g"][k]["p"] for s in ss) / n
+        g[k] = {"fut": fut_rev(f), "opt": opt_rev(p), "notl": nn, "prem": p}
+    fut = sum(x["fut"] for x in g.values())
+    opt = sum(x["opt"] for x in g.values())
+    adr = sum(s["rev"] for s in ss) / n
+    return {
+        "key": key, "label": period_label(key, grain), "from": ss[0]["date"], "to": ss[-1]["date"],
+        "sessions": n, "partial": partial, "skipped": skipped,
+        "adr": adr, "report": fut + opt, "recon": adr - fut - opt, "fut": fut, "opt": opt,
+        "notl": sum(x["notl"] for x in g.values()), "prem": sum(x["prem"] for x in g.values()), "g": g,
+    }
+
+
+def _by_period(sessions, grain):
+    by = defaultdict(list)
+    for s in sessions:
+        by[period_key(s["date"], grain)].append(s)
+    return by
+
+
 def build_periods(sessions, grain, last_date=None, skipped=()):
     """Session averages per period, oldest first: {key, label, from, to, sessions, partial,
     skipped, adr (reported), report (the report's revenue at today's rates), recon (adr -
     report), fut, opt (revenue), notl (options notional), prem (options premium), g: {group:
-    {fut, opt, notl, prem}}}. partial: the period is still trading (it ends after last_date,
-    the latest reported session)."""
-    by = defaultdict(list)
-    for s in sessions:
-        by[period_key(s["date"], grain)].append(s)
+    {fut, opt, notl, prem}}}. partial: the period is not all in yet (its last session,
+    period_last_session, is after last_date: model passes the latest session with a
+    commodity report, so a week whose Friday waits for its report is still to date)."""
+    by = _by_period(sessions, grain)
     skip = defaultdict(int)
     for d in skipped:
         skip[period_key(d, grain)] += 1
     last = last_date or (sessions[-1]["date"] if sessions else None)
-    out = []
-    for key in sorted(by):
-        ss = by[key]
-        n = len(ss)
-        g = {}
-        for k in _GROUP_KEYS:
-            f = sum(s["g"][k]["f"] for s in ss) / n
-            nn = sum(s["g"][k]["n"] for s in ss) / n
-            p = sum(s["g"][k]["p"] for s in ss) / n
-            g[k] = {"fut": fut_rev(f), "opt": opt_rev(p), "notl": nn, "prem": p}
-        fut = sum(x["fut"] for x in g.values())
-        opt = sum(x["opt"] for x in g.values())
-        adr = sum(s["rev"] for s in ss) / n
-        out.append({
-            "key": key, "label": period_label(key, grain), "from": ss[0]["date"], "to": ss[-1]["date"],
-            "sessions": n, "partial": bool(last and period_end(key, grain) > last), "skipped": skip.get(key, 0),
-            "adr": adr, "report": fut + opt, "recon": adr - fut - opt, "fut": fut, "opt": opt,
-            "notl": sum(x["notl"] for x in g.values()), "prem": sum(x["prem"] for x in g.values()), "g": g,
-        })
-    return out
+    return [_average(key, by[key], grain, bool(last and period_last_session(key, grain) > last), skip.get(key, 0))
+            for key in sorted(by)]
+
+
+def like_for_like(p, p0, compare_sessions, grain, skipped=()):
+    """The base a period still trading is compared with: the first p's-sessions-many sessions
+    of p0 (compare_sessions: p0's sessions, oldest first), marked like_for_like with `of` =
+    p0's session count. None when p is complete or p0 has no more sessions than p (the
+    whole of p0 is then already like for like)."""
+    n = p["sessions"]
+    if not p["partial"] or len(compare_sessions) <= n:
+        return None
+    ss = compare_sessions[:n]
+    lo, hi = ss[0]["date"], ss[-1]["date"]
+    base = _average(p0["key"], ss, grain, False, sum(1 for d in skipped if lo <= d <= hi))
+    base.update(like_for_like=True, of=len(compare_sessions))
+    return base
 
 
 # ─── The bridge ────────────────────────────────────────────────────────────
@@ -254,22 +298,29 @@ def _round_tree(o, dp=4):
 
 def model(sessions, info, grains=GRAINS):
     """The page's payload: for each grain asked for, its periods (oldest first) and, for
-    each comparison, the bridges (newest first: {key, vs, b}). The page asks for one grain
+    each comparison, the bridges (newest first: {key, vs, b}, plus base, the like-for-like
+    part of the period vs, when key is still trading). The page asks for one grain
     at a time: weeks alone are ~150 KB. OVX / GVZ come from /api/commodities?view=vix; the
     page averages them over each period's sessions."""
     out = {"groups": [{"key": k, "label": lab} for k, lab in GROUPS], "grains": {},
            "from": BRIDGE_FROM, "rates": {"futures": FUTURES_RATE, "options": OPTIONS_RATE},
            "sessions": len(sessions), **info, "skipped": len(info.get("skipped") or ())}
+    skipped = info.get("skipped") or ()
     for grain in grains:
-        periods = build_periods(sessions, grain, info.get("last_revenue"), info.get("skipped") or ())
+        periods = build_periods(sessions, grain, info.get("last_report"), skipped)
         by = {p["key"]: p for p in periods}
+        sess = _by_period(sessions, grain)
         g = {"periods": periods}
         for cmp in COMPARE:
             rows = []
             for p in periods:
                 p0 = by.get(compare_key(p["key"], grain, cmp))
                 if p0:
-                    rows.append({"key": p["key"], "vs": p0["key"], "b": bridge(p0, p)})
+                    base = like_for_like(p, p0, sess[p0["key"]], grain, skipped)
+                    row = {"key": p["key"], "vs": p0["key"], "b": bridge(base or p0, p)}
+                    if base:
+                        row["base"] = base
+                    rows.append(row)
             g[cmp] = rows[::-1]
         out["grains"][grain] = g
     return _round_tree(out)
