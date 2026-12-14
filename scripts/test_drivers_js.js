@@ -27,12 +27,18 @@ const close = (a, b, tol = 5e-4) => Math.abs(a - b) <= tol;
 const v = M.view(D, 'month', 'prev', null);
 check('the latest period is shown by default', v.row.key === '2026-12-01' && v.p.partial === true, v.row.key);
 check('compared with the month before', v.p0.key === '2026-11-01');
+check('a month to date is compared like for like: the first as many sessions', v.p0.like_for_like === true && v.p0.sessions === v.p.sessions && v.p0.of === 21, [v.p0.sessions, v.p0.of]);
+check('a complete month is compared with the whole month before', !M.view(D, 'month', 'prev', '2026-11-01').p0.like_for_like);
+check('short name for heads', M.shortName(v.p0) === 'Nov 2026, first 8' && M.shortName(M.view(D, 'month', 'prev', '2026-11-01').p0) === 'Oct 2026');
+check('compare names', M.compareName(v.p0, 'month', 'prev') === 'the first 8 sessions of Nov 2026'
+  && M.compareName(v.p0, 'month', 'yoy') === 'the first 8 sessions of Nov 2026, a year earlier');
 check('a picked period is shown', M.view(D, 'month', 'prev', '2026-09-01').row.key === '2026-09-01');
 check('an unknown pick falls back to the latest', M.view(D, 'month', 'prev', '2020-01-01').row.key === '2026-12-01');
 check('no grain: null', M.view(D, 'week', 'prev', null) === null);
 
 const st = M.steps(v, 'month', 'prev');
 check('waterfall: start, four drivers, end', st.map(s => s.key).join() === 'start,fut,vol,price,recon,end');
+check('waterfall starts at the like-for-like base', close(st[0].to, v.p0.adr, 1e-12) && st[0].sub === 'first 8 sessions', st[0]);
 check('waterfall ends where the period is', close(st[4].to, v.p.adr), [st[4].to, v.p.adr]);
 check('each step starts where the last ended', st.slice(2, 5).every((s, i) => close(s.from, st[i + 1].to, 1e-12)));
 
@@ -49,8 +55,12 @@ check('groups add to futures + options', close(gr.all.total, v.row.b.fut + v.row
 check('groups\' volume = total volume + mix', close(gr.all.vol, gr.vol + gr.mix));
 
 const l = M.lede(v, 'month', 'prev');
-check('headline names the period to date and the comparison', /^Revenue averaged ₹[\d.,]+ Cr a session in Dec 2026 to date, (up|down) ₹[\d.,]+ Cr on Nov 2026\.$/.test(l.head), l.head);
+check('headline names the period to date and the comparison', /^Revenue averaged ₹[\d.,]+ Cr a session in Dec 2026 to date, (up|down) ₹[\d.,]+ Cr on the first 8 sessions of Nov 2026\.$/.test(l.head), l.head);
 check('deck lists the three drivers, largest first', /^[A-Z][^,]+ (added|took off) ₹[\d.,]+ Cr, .+ and .+\. An option cost ₹[\d.]+ per ₹100 of notional, against ₹[\d.]+\./.test(l.deck), l.deck);
+check('deck says the comparison is like for like', l.deck.includes('Like for like: the 8 sessions so far against the first 8 of the 21 in Nov 2026, so the expiries still to come count on neither side.'), l.deck);
+const lf = M.lede(M.view(D, 'month', 'prev', '2026-11-01'), 'month', 'prev');
+check('a complete month: plain comparison, no like-for-like line', /in Nov 2026, (up|down) ₹[\d.,]+ Cr on Oct 2026\.$/.test(lf.head) && !lf.deck.includes('Like for like'), lf);
+check('weeks carry the expiry-cycle caveat; months do not', M.lede(v, 'week', 'prev').deck.includes('read them together') && !l.deck.includes('read them together'));
 const ly = M.lede(M.view(D, 'month', 'yoy', null), 'month', 'yoy');
 check('year-earlier comparisons need a year of data (none in this fixture)', ly === null);
 

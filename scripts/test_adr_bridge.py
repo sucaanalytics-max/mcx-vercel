@@ -41,6 +41,13 @@ check("compare keys", [ab.compare_key("2026-12-07", "week", "prev"), ab.compare_
                        ab.compare_key("2026-01-01", "month", "prev"), ab.compare_key("2026-01-01", "quarter", "prev"),
                        ab.compare_key("2026-10-01", "quarter", "yoy")]
       == ["2026-11-30", "2025-12-08", "2025-12-01", "2025-10-01", "2025-10-01"])
+check("last sessions: Friday ends the week; a holiday Friday, Thursday; a Saturday month end, its Friday",
+      [ab.period_last_session("2026-12-07", "week"), ab.period_last_session("2026-12-21", "week"),
+       ab.period_last_session("2026-10-01", "month"), ab.period_last_session("2026-10-01", "quarter")]
+      == ["2026-12-11", "2026-12-24", "2026-10-30", "2026-12-31"])
+ss_w = [{"date": f"2026-12-{d:02d}", "rev": 1.0, "g": {k: {"f": 1.0, "n": 1.0, "p": 0.01} for k in ab._GROUP_KEYS}} for d in (7, 8, 9, 10, 11)]
+check("a week is complete once its Friday has reported, to date before",
+      [ab.build_periods(ss_w, "week", "2026-12-11")[0]["partial"], ab.build_periods(ss_w[:4], "week", "2026-12-10")[0]["partial"]] == [False, True])
 check("week a year earlier is a Monday", date.fromisoformat(ab.compare_key("2026-12-07", "week", "yoy")).weekday() == 0)
 check("labels", [ab.period_label("2026-12-07", "week"), ab.period_label("2026-11-01", "month"), ab.period_label("2026-10-01", "quarter")]
       == ["w/c 7 Dec 2026", "Nov 2026", "Q3 FY27"])
@@ -102,7 +109,7 @@ for grain in ab.GRAINS:
         for row in g[cmp]:
             nrows += 1
             b = row["b"]
-            p1, p0 = per[row["key"]], per[row["vs"]]
+            p1, p0 = per[row["key"]], row.get("base") or per[row["vs"]]
             worst = max(worst, abs(b["fut"] + b["vol"] + b["price"] + b["recon"] - b["total"]),
                         abs(b["total"] - (p1["adr"] - p0["adr"])),
                         abs(b["vol"] + b["price"] - b["opt"]),
@@ -131,6 +138,38 @@ check("the latest week is to date", wk["periods"][-1]["partial"] is True and wk[
 check("skipped counted in its period", wk["periods"][-1]["skipped"] == 1)
 check("bridges newest first", wk["prev"][0]["key"] == wk["periods"][-1]["key"])
 check("yoy rows only where a year earlier exists", m["grains"]["quarter"]["yoy"][-1]["vs"] >= "2024-07-01")
+
+# A period still trading is compared like for like: with the first as many sessions of the other
+for grain in ab.GRAINS:
+    for cmp in ab.COMPARE:
+        g = m["grains"][grain]
+        per = {p["key"]: p for p in g["periods"]}
+        rows = g[cmp]
+        if not rows:
+            continue
+        row, p = rows[0], per[rows[0]["key"]]
+        full = [s for s in sessions if ab.period_key(s["date"], grain) == row["vs"]]
+        base = row.get("base")
+        check(f"{grain} {cmp}: the period to date has a like-for-like base",
+              p["partial"] and base is not None and base["like_for_like"] is True and base["key"] == row["vs"], row.get("base"))
+        if not base:
+            continue
+        n = p["sessions"]
+        check(f"{grain} {cmp}: base = the first {n} of the {len(full)} sessions",
+              base["sessions"] == n and base["of"] == len(full) and base["from"] == full[0]["date"] and base["to"] == full[n - 1]["date"],
+              (base["sessions"], base["of"], base["to"]))
+        check(f"{grain} {cmp}: base ADR is those sessions' average",
+              abs(base["adr"] - round(sum(s["rev"] for s in full[:n]) / n, 4)) < 1e-9, base["adr"])
+        check(f"{grain} {cmp}: bridged from the base, not the whole period",
+              abs(row["b"]["total"] - (p["adr"] - base["adr"])) < 5e-4, row["b"]["total"])
+        check(f"{grain} {cmp}: complete periods have no base", all("base" not in r for r in rows[1:]))
+
+# like_for_like: none for a complete period, or when the other has no more sessions
+P = ab.build_periods(sessions, "month", info["last_revenue"], info["skipped"])
+by_m = {k: v for k, v in ab._by_period(sessions, "month").items()}
+check("like_for_like: none for a complete period", ab.like_for_like(P[-2], P[-3], by_m[P[-3]["key"]], "month") is None)
+short = dict(P[-1], sessions=len(by_m[P[-2]["key"]]))
+check("like_for_like: none when the other period is no longer", ab.like_for_like(short, P[-2], by_m[P[-2]["key"]], "month") is None)
 
 print(f"\n{failed} FAILED" if failed else "\nAll ADR bridge tests passed.")
 sys.exit(1 if failed else 0)
