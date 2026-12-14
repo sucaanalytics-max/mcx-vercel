@@ -137,6 +137,7 @@ PAGINATION_KEYS = {
     "mcx_valuation": ("trading_date",),
     "mcx_share_price": ("trading_date",),
     "mcx_oi_participants": ("report_date", "commodity", "instrument"),
+    "mcx_oi_participants_detail": ("report_date", "commodity", "instrument", "measure"),
     "mcx_options_paper": ("id",),
 }
 _FLIP = {"asc": "desc", "desc": "asc"}

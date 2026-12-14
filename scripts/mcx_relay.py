@@ -68,6 +68,8 @@ try:
         _build_url as oi_build_url,
         _parse_participants as oi_parse_participants,
         sb_upsert as oi_upsert,
+        parse_participant_detail as oi_parse_detail,
+        upsert_participant_detail as oi_upsert_detail,
     )
     _HAS_OI = True
 except ImportError:
@@ -587,8 +589,25 @@ def refresh_oi_participants_local():
             print(f"  · OI participants {report_date}: already stored, nothing written")
         else:
             print(f"  ✓ OI participants upserted: {report_date} ({len(rows) - skipped} rows)")
+        _refresh_oi_detail(xlsx_bytes)
     except Exception as e:
         print(f"  ✗ OI participants refresh failed: {e}")
+
+
+def _refresh_oi_detail(xlsx_bytes):
+    """OI and turnover by category (mcx_oi_participants_detail) from the same
+    workbook. Separate from the counts so a layout change here never stops them."""
+    try:
+        report_date, rows, warnings = oi_parse_detail(xlsx_bytes)
+        for w in warnings[:5]:
+            print(f"  ⚠ OI detail: {w}")
+        errors = oi_upsert_detail(rows)
+        if errors:
+            print(f"  ⚠ OI detail upsert errors: {errors[:2]}")
+        else:
+            print(f"  ✓ OI detail upserted: {report_date} ({len(rows)} rows)")
+    except Exception as e:
+        print(f"  ✗ OI detail (OI / turnover by category) failed: {e}")
 
 
 # ── System sleep ─────────────────────────────────────────────────────────────
