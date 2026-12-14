@@ -130,12 +130,14 @@ needs the user's approval):
 Adoption (sections 2 and 3), earnings and valuation are kept separate.
 None of this changes the house forecast.
 
-## 6. Status (14 Dec 2026, this PR)
+## 6. Status (14 Dec 2026)
 
 | Action | State |
 |---|---|
-| 1. Part B storage | Code done: `parse_participant_detail` in `lib/cron_oi_participants.py`, called by the relay after the counts and by `backfill_oi_participants.py`. The table (`scripts/sql/create_oi_participants_detail.sql`) is **not created yet**; it needs the user's approval. The backfill runs on the relay Mac after a reference check (`--check-reference scripts/fixtures/oi_detail_reference_2026-11.csv`) against the handover's 24 parsed workbooks. |
-| 2. Participant gaps | Root cause found: the old backfill's hand-written 2024–25 holiday list held 15 days MCX traded. It now uses `lib.calendar.session_weight`. `--dates` retries named days. A day MCX never published goes to `not_published`, kept apart from failures. Retry not yet run (relay Mac). |
-| 3. 23 Jun 2026 product file | Not yet run (relay Mac, `bhav_refresh.py`). |
+| 1. Part B storage | Done for 2 Apr–11 Dec 2026. The table exists; the relay adds each day after the counts. The reference check passed (960 values over 24 workbooks, 0 mismatches) and the backfill from 2 Sep 2024 stored 177 dates (6,508 rows). MCX's workbooks before 2 Apr 2026, and for 27–29 May 2026, return 404, and the Sitefinity archive now returns 401 to every query, so the earlier history cannot be fetched. |
+| 2. Participant gaps | Root cause found: the old backfill's hand-written 2024–25 holiday list held 15 days MCX traded. It now uses `lib.calendar.session_weight`. The 14 Dec backfill retried every date; the gaps are all before 2 Apr 2026, where MCX's files are gone (`not_published`). |
+| 3. 23 Jun 2026 product file | Done 14 Dec: options premium filled (₹7,368.50 Cr over 10 traded option rows); contracts, lots and turnover unchanged. `bhav_refresh.py --commodity` skips a stored date, so the refetch called `commodity_breakdown(date)` directly. |
+| 4. Archive depth | Answered: no participant workbooks before 2 Apr 2026 are reachable. Product premium not probed. |
 | 8. Bullion panel | Done: `lib/bullion_bridge.py` → `commodity_dashboard.bullion_bridge` → the Commodities table. It reproduces the handover's Nov → Dec 2026 bridge in `scripts/test_bullion_bridge.py`. |
-| 4–7, 9–10 | Open. |
+| 9. VCP depth on Positioning | Done: `vcp_depth` in `lib/oi_participants_dashboard.py` → Lab › Positioning, "Hedgers' open interest per participant": VCP count, OI per participant and share of OI, long and short, against 63 disclosures earlier. History from 2 Apr 2026 only, so H2 is testable over months, not years. |
+| 5–7, 10 | Open. |

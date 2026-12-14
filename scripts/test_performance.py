@@ -303,10 +303,11 @@ def test_page_fields():
           "net_positioning": {"dates": dates, "GOLD_Futures": {"hedger_net": [1, 2, 3]}},
           "growth": [{"commodity": "GOLD", "instrument": "Futures", "current": 9, "wow_pct": 1.0}],
           "growth_overall": {"Overall": {"current": 9}, "Futures": {"current": 5}, "Options": {"current": 4}},
-          "monthly_growth": {"months": []}, "commodities": [], "unique_commodities": []}
+          "monthly_growth": {"months": []}, "commodities": [], "unique_commodities": [],
+          "vcp_depth": {"as_of": "2026-11-17", "prev_date": None, "lookback": 63, "since": "2026-11-13", "rows": []}}
     slim = oi_page(oi)
     check("OI: a sub-tree of the full payload", subtree(slim, oi) is None, subtree(slim, oi))
-    need = [("as_of",), ("participants",), ("growth",), ("growth_overall",), ("trend", "dates"),
+    need = [("as_of",), ("participants",), ("growth",), ("growth_overall",), ("vcp_depth",), ("trend", "dates"),
             ("trend", "ALL_Futures", "total"), ("trend", "ALL_Options", "total")]
 
     def has(d, p):
