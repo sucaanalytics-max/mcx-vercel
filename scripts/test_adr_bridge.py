@@ -41,6 +41,13 @@ check("compare keys", [ab.compare_key("2026-12-07", "week", "prev"), ab.compare_
                        ab.compare_key("2026-01-01", "month", "prev"), ab.compare_key("2026-01-01", "quarter", "prev"),
                        ab.compare_key("2026-10-01", "quarter", "yoy")]
       == ["2026-11-30", "2025-12-08", "2025-12-01", "2025-10-01", "2025-10-01"])
+check("last sessions: Friday ends the week; a holiday Friday, Thursday; a Saturday month end, its Friday",
+      [ab.period_last_session("2026-12-07", "week"), ab.period_last_session("2026-12-21", "week"),
+       ab.period_last_session("2026-10-01", "month"), ab.period_last_session("2026-10-01", "quarter")]
+      == ["2026-12-11", "2026-12-24", "2026-10-30", "2026-12-31"])
+ss_w = [{"date": f"2026-12-{d:02d}", "rev": 1.0, "g": {k: {"f": 1.0, "n": 1.0, "p": 0.01} for k in ab._GROUP_KEYS}} for d in (7, 8, 9, 10, 11)]
+check("a week is complete once its Friday has reported, to date before",
+      [ab.build_periods(ss_w, "week", "2026-12-11")[0]["partial"], ab.build_periods(ss_w[:4], "week", "2026-12-10")[0]["partial"]] == [False, True])
 check("week a year earlier is a Monday", date.fromisoformat(ab.compare_key("2026-12-07", "week", "yoy")).weekday() == 0)
 check("labels", [ab.period_label("2026-12-07", "week"), ab.period_label("2026-11-01", "month"), ab.period_label("2026-10-01", "quarter")]
       == ["w/c 7 Dec 2026", "Nov 2026", "Q3 FY27"])

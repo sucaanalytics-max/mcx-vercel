@@ -43,7 +43,7 @@ import math
 from collections import defaultdict
 from datetime import date, timedelta
 
-from lib.calendar import MCX_SPECIAL_SESSIONS, quarter_label
+from lib.calendar import MCX_SPECIAL_SESSIONS, is_trading_day, quarter_label
 from lib.mcx_config import (COMMODITY_HEAD, FINAL_ROW_SOURCES, FUTURES_RATE, OPTIONS_RATE,
                             consolidate_commodity)
 
@@ -167,6 +167,17 @@ def period_end(key, grain):
     return (_add_months(d, 1 if grain == "month" else 3) - timedelta(days=1)).isoformat()
 
 
+def period_last_session(key, grain):
+    """The period's last regular MCX session: its last weekday that is not a full-day
+    holiday (Friday for most weeks; Thursday when Friday is a holiday). A period whose last
+    session has reported is complete, even before its calendar end (a week on its Friday
+    evening, a month that ends on a Saturday)."""
+    d, start = _d(period_end(key, grain)), _d(key)
+    while d > start and not is_trading_day(d):
+        d -= timedelta(days=1)
+    return d.isoformat()
+
+
 def compare_key(key, grain, cmp):
     """The period compared with: the one before, or the same one a year earlier (52 weeks
     for a week, so Monday stays Monday)."""
@@ -217,14 +228,15 @@ def build_periods(sessions, grain, last_date=None, skipped=()):
     """Session averages per period, oldest first: {key, label, from, to, sessions, partial,
     skipped, adr (reported), report (the report's revenue at today's rates), recon (adr -
     report), fut, opt (revenue), notl (options notional), prem (options premium), g: {group:
-    {fut, opt, notl, prem}}}. partial: the period is still trading (it ends after last_date,
-    the latest reported session)."""
+    {fut, opt, notl, prem}}}. partial: the period is not all in yet (its last session,
+    period_last_session, is after last_date: model passes the latest session with a
+    commodity report, so a week whose Friday waits for its report is still to date)."""
     by = _by_period(sessions, grain)
     skip = defaultdict(int)
     for d in skipped:
         skip[period_key(d, grain)] += 1
     last = last_date or (sessions[-1]["date"] if sessions else None)
-    return [_average(key, by[key], grain, bool(last and period_end(key, grain) > last), skip.get(key, 0))
+    return [_average(key, by[key], grain, bool(last and period_last_session(key, grain) > last), skip.get(key, 0))
             for key in sorted(by)]
 
 
@@ -295,7 +307,7 @@ def model(sessions, info, grains=GRAINS):
            "sessions": len(sessions), **info, "skipped": len(info.get("skipped") or ())}
     skipped = info.get("skipped") or ()
     for grain in grains:
-        periods = build_periods(sessions, grain, info.get("last_revenue"), skipped)
+        periods = build_periods(sessions, grain, info.get("last_report"), skipped)
         by = {p["key"]: p for p in periods}
         sess = _by_period(sessions, grain)
         g = {"periods": periods}
