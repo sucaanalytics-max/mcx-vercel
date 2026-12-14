@@ -35,16 +35,24 @@
     if (!g) return null;
     const by = {};
     g.periods.forEach(p => { by[p.key] = p; });
-    const rows = (g[cmp] || []).map(r => ({ ...r, p: by[r.key], p0: by[r.vs] }));
+    // a period still trading is compared with the same number of sessions at the start of
+    // the other (row.base, lib/adr_bridge.like_for_like), not the whole of it
+    const rows = (g[cmp] || []).map(r => ({ ...r, p: by[r.key], p0: r.base || by[r.vs] }));
     const row = rows.find(r => r.key === pick) || rows[0] || null;
     return { by, rows, row, p: row && row.p, p0: row && row.p0 };
   }
 
-  // "Nov 2026" or "Dec 2026 to date"; "the same month a year earlier, Dec 2025"
+  // "Nov 2026" or "Dec 2026 to date"; "Dec 2025, a year earlier"; like for like,
+  // "the first 9 sessions of Nov 2026"
   const periodName = p => (p.partial ? `${p.label} to date` : p.label);
   function compareName(p0, grain, cmp) {
-    return cmp === 'yoy' ? `${p0.label}, a year earlier` : p0.label;
+    const name = p0.like_for_like ? `the first ${p0.sessions} sessions of ${p0.label}` : p0.label;
+    return cmp === 'yoy' ? `${name}, a year earlier` : name;
   }
+  // For table heads and chart labels: "Nov 2026" or "Nov 2026, first 9"
+  const shortName = p0 => (p0.like_for_like ? `${p0.label}, first ${p0.sessions}` : p0.label);
+  // Weeks: the expiry cycle moves notional between weeks at a fraction of the premium
+  const WEEK_CAVEAT = 'Between weeks the volume and price effects mostly offset: options notional piles up in the sessions before each expiry at a fraction of the premium, so read them together.';
 
   // The headline and deck: the change, then the drivers that made it, largest first
   function lede(v, grain, cmp) {
@@ -61,6 +69,8 @@
     const pp0 = ppn(p0), pp1 = ppn(p);
     if (pp0 && pp1) deck += ` An option cost ₹${num(pp1, 2)} per ₹100 of notional, against ₹${num(pp0, 2)}.`;
     if (Math.abs(b.recon) >= 0.05) deck += ` ${signedCr(b.recon)} Cr is revenue the commodity report does not carry.`;
+    if (p0.like_for_like) deck += ` Like for like: the ${p.sessions} sessions so far against the first ${p0.sessions} of the ${p0.of} in ${p0.label}, so the expiries still to come count on neither side.`;
+    if (grain === 'week') deck += ` ${WEEK_CAVEAT}`;
     return { head, deck };
   }
 
@@ -68,7 +78,8 @@
   function steps(v, grain, cmp) {
     if (!v || !v.row) return [];
     const { p, p0, row } = v, b = row.b;
-    const out = [{ key: 'start', label: p0.label, sub: cmp === 'yoy' ? 'a year earlier' : 'period before', value: p0.adr, from: 0, to: p0.adr, total: true }];
+    const sub = p0.like_for_like ? `first ${p0.sessions} sessions${cmp === 'yoy' ? ', a year earlier' : ''}` : cmp === 'yoy' ? 'a year earlier' : 'period before';
+    const out = [{ key: 'start', label: p0.label, sub, value: p0.adr, from: 0, to: p0.adr, total: true }];
     let run = p0.adr;
     DRIVERS.forEach(([k, label]) => {
       out.push({ key: k, label, value: b[k], from: run, to: run + b[k] });
@@ -118,7 +129,7 @@
     return out;
   }
 
-  MCX.driversModel = { DRIVERS, view, lede, steps, driverRows, groupRows, historyRows, ppn, signedCr, cr, periodVix };
+  MCX.driversModel = { DRIVERS, view, lede, steps, driverRows, groupRows, historyRows, ppn, signedCr, cr, periodVix, compareName, shortName };
   if (window.MCX_TEST) return;
 
   // ════════════════════════════════════════════════════════════════════════
@@ -262,7 +273,7 @@
     $('drLegend').innerHTML = DRIVERS.map(([k, label]) => `<span><i class="sw sw--drv-${k}"></i>${esc(label)}</span>`).join('') + '<span><i class="sw sw--bar"></i>Average daily revenue</span>';
 
     const dr = driverRows(v);
-    $('drTable').innerHTML = table(['Driver', esc(v.p0.label), esc(v.p.label), 'Change', 'Effect on ADR, ₹ Cr', 'Share of the change'],
+    $('drTable').innerHTML = table(['Driver', esc(shortName(v.p0)), esc(periodName(v.p)), 'Change', 'Effect on ADR, ₹ Cr', 'Share of the change'],
       dr.map(r => ({ cls: r.total ? 'total' : r.sub ? 'row-sub' : '',
         cells: [`${esc(r.label)}<small>${esc(r.unit)}</small>`, level(r.l0, r.fmt), level(r.l1, r.fmt), signedPct(r.chg),
           eff(r.effect), r.share === null ? '—' : `${num(r.share, 0)}%`] })));
@@ -286,7 +297,7 @@
     box.querySelectorAll('.dr-hbar').forEach(g => g.addEventListener('click', () => { S.pick = g.dataset.key; render(); }));
     V.hover(box, hs.f, hs.xs, i => {
       const r = list[i];
-      return `<strong>${esc(periodName(r.p))}</strong> against ${esc(r.p0.label)}<br>`
+      return `<strong>${esc(periodName(r.p))}</strong> against ${esc(shortName(r.p0))}<br>`
         + DRIVERS.map(([k, label]) => `${esc(label)} ${signedCr(r.b[k])}`).join('<br>')
         + `<br><strong>Change ${signedCr(r.b.total)} Cr</strong><br><span class="c-tip-sub">Click to show this period</span>`;
     });
@@ -345,7 +356,7 @@
     const keys = Object.keys(doc.series);
     if (v && v.p && v.p0) {
       const a = periodVix(v.p0, doc), b = periodVix(v.p, doc);
-      $('drVixTable').innerHTML = table(['Average close', esc(v.p0.label), esc(periodName(v.p)), 'Change'],
+      $('drVixTable').innerHTML = table(['Average close', esc(shortName(v.p0)), esc(periodName(v.p)), 'Change'],
         keys.map(k => [esc(doc.series[k].short), a[k] === null ? '—' : num(a[k], 1), b[k] === null ? '—' : num(b[k], 1),
           a[k] && b[k] ? signedPct(pct(a[k], b[k])) : '—']));
     }
