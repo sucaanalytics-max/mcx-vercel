@@ -283,9 +283,10 @@
   }
 
   // Revenue and profit for the last seven reported quarters, then this quarter's model (hatched)
-  function panelSvg(w, labels, vals, uid, title) {
+  // range: { lo, hi } draws the last bar's likely range as a whisker
+  function panelSvg(w, labels, vals, uid, title, range) {
     const h = 170, n = vals.length;
-    const vmax = Math.max(...vals.filter(v => v !== null && v !== undefined)) * 1.2;
+    const vmax = Math.max(...vals.concat(range ? range.hi : 0).filter(v => v !== null && v !== undefined)) * 1.2;
     const f = V.frame(w, h, vmax, [4, 4, 22, 24]);
     const bw = f.iw / n, wid = Math.min(bw * 0.55, 40);
     const s = [V.open(w, h, `${title} by quarter: ` + labels.map((l, i) => `${l} ${vals[i] === null ? 'n/a' : '₹' + num(vals[i], 0) + ' crore'}`).join(', ')), `<defs>${V.hatch(uid)}</defs>`];
@@ -294,7 +295,11 @@
       const cx = f.pl + bw * i + bw / 2, x0 = cx - wid / 2, proj = i === n - 1;
       if (v !== null && v !== undefined) {
         s.push(`<path d="${V.barPath(x0, f.y(v), f.y(0), wid, 3)}" ${proj ? `fill="url(#${uid})" class="c-proj"` : 'class="c-bar"'}><title>${esc(labels[i])}: ₹${num(v, 1)} Cr${proj ? ' (model)' : ''}</title></path>`);
-        s.push(V.text(cx, f.y(v) - 6, proj ? 'c-label' : 'c-label2', num(v, 0), 'middle'));
+        if (proj && range) {
+          const a = f.y(range.lo).toFixed(1), b = f.y(range.hi).toFixed(1), x = cx.toFixed(1), l = (cx - 6).toFixed(1), r = (cx + 6).toFixed(1);
+          s.push(`<path d="M${x},${a}V${b}M${l},${a}H${r}M${l},${b}H${r}" class="c-whisk"><title>Likely range ₹${num(range.lo, 0)} to ${num(range.hi, 0)} Cr</title></path>`);
+        }
+        s.push(V.text(cx, (proj && range ? f.y(range.hi) : f.y(v)) - 6, proj ? 'c-label' : 'c-label2', num(v, 0), 'middle'));
       } else {
         s.push(V.text(cx, f.y(0) - 6, 'c-label3', 'n/a', 'middle'));
       }
@@ -965,6 +970,7 @@
     if (MCX.router.current() === 'val-scen') renderScenarios();
   });
 
+  MCX.valueView = { panelSvg };
   MCX.value = { quarter: { mount: mountQuarter, refresh: refreshQuarter }, fairValue: { mount: mountFairValue },
                 scenarios: { mount: mountScenarios, refresh: refreshScenarios } };
 })();
