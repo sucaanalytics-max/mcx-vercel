@@ -249,7 +249,11 @@ html.dark .c-soft { opacity: 0.72; }
 .c-open { fill: var(--mcx-surface) !important; stroke-width: 2px; }
 .c-trade { fill: var(--mcx-bar); } .c-prem { fill: var(--mcx-opt); }
 .sw--trade { background: var(--mcx-bar); } .sw--prem { background: var(--mcx-opt); }
-#cmWhere .sec { margin-top: 20px; } #cmWhere .td-figure { margin: 0; }
+.ev-static .sec { margin-top: 20px; } .ev-static .td-figure { margin: 0; }
+.sv-ev .trail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 14px; }
+.sv-ev .trail-grid .avg:nth-child(odd) { border-left: 0; padding-left: 0; }
+.c-halo { paint-order: stroke; stroke: var(--mcx-surface); stroke-width: 4px; stroke-linejoin: round; }
+.nw { white-space: nowrap; }
 .sv-gap { stroke: var(--mcx-border-strong); stroke-width: 2px; }
 .c-whisk { stroke: var(--mcx-text); stroke-width: 1.5px; fill: none; }
 @media (max-width: 1023px) {

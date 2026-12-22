@@ -114,5 +114,22 @@ w3 = mp.page_profile(rows_ + late[:-1], date(2026, 12, 21), exps)["window"]
 check("on E+3 the window is still the current one", w3[-1] == {"bucket": "E+3", "date": "2026-12-21"}, w3[-2:])
 check("under 6 complete months gives None", mp.page_profile(rows_[-90:], date(2026, 12, 9), exps) is None)
 
+# the calendar's own gap between the last 10 sessions and the last 45 (the Revenue page)
+prof = {"expiry": [{"bucket": "E-1", "mean": 1.2}, {"bucket": "E0", "mean": 1.1}],
+        "cal": [{"bucket": b, "mean": 1.0} for b in mp.CAL_BUCKETS]}
+stored = [d for d in weekdays(date(2026, 9, 1), date(2026, 12, 18)) if is_trading_day(d)]
+nov = [x for x in stored if x <= date(2026, 11, 30)]
+g = mp.calendar_gap(stored, stored, prof, date(2026, 12, 21), expiries=["2026-12-16"])
+# 15 Dec (1.2) and 16 Dec (1.1) are in both windows: (10.3 / 10) / (45.3 / 45) - 1
+check("calendar gap by hand", g == round((1.03 / (45.3 / 45) - 1) * 100, 1), g)
+check("an even month explains nothing", mp.calendar_gap(nov, nov, prof, date(2026, 12, 1), expiries=["2027-01-15"]) == 0)
+# 14 and 15 Dec: the 16 Dec expiry is still to come, and is counted from the calendar
+up = [x for x in stored if x <= date(2026, 12, 15)]
+check("an expiry still to come is placed", mp.calendar_gap(up, up, prof, date(2026, 12, 16), expiries=["2026-12-16"]) == round((1.02 / (45.2 / 45) - 1) * 100, 1))
+check("a skipped session keeps its place but not its weight", mp.calendar_gap([x for x in stored if x != date(2026, 12, 15)], stored, prof, date(2026, 12, 21), expiries=["2026-12-16"])
+      == round((1.01 / (45.1 / 45) - 1) * 100, 1))
+check("no profile, or under 45 sessions: None", mp.calendar_gap(stored, stored, None, date(2026, 12, 21)) is None
+      and mp.calendar_gap(stored[-44:], stored, prof, date(2026, 12, 21)) is None)
+
 print(f"\n{'ALL PASS' if not failed else f'{failed} FAILED'}")
 sys.exit(1 if failed else 0)

@@ -20,11 +20,11 @@
 <script defer src="/_vercel/insights/script.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400&family=Source+Serif+4:opsz,wght@8..60,600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/assets/css/tokens.css?v=67046400">
-<link rel="stylesheet" href="/assets/css/base.css?v=67046400">
-<link rel="stylesheet" href="/assets/css/components.css?v=67046400">
-<link rel="stylesheet" href="/assets/css/shell.css?v=67046400">
-<link rel="stylesheet" href="/assets/css/v2.css?v=67046400">
+<link rel="stylesheet" href="/assets/css/tokens.css?v=67046403">
+<link rel="stylesheet" href="/assets/css/base.css?v=67046403">
+<link rel="stylesheet" href="/assets/css/components.css?v=67046403">
+<link rel="stylesheet" href="/assets/css/shell.css?v=67046403">
+<link rel="stylesheet" href="/assets/css/v2.css?v=67046403">
 </head>
 <body>
 
@@ -566,7 +566,7 @@
 <div class="sv-flow" id="cmFlow">
   <div class="sv-chain sv-chain--plain" id="cmCards" role="tablist" aria-label="Four questions about MCX&rsquo;s commodities: choose one to see its evidence"><span class="skel"></span></div>
   <div class="sv-panel" id="cmPanel" role="tabpanel">
-    <div id="cmWhere" hidden>
+    <div id="cmWhere" class="ev-static" hidden>
 <h2>Where does revenue come from?</h2>
 <p class="sv-text" id="cmWhereText"></p>
 <figure class="td-figure">
@@ -708,19 +708,29 @@
   <h1 class="headline" id="trHead">Loading&hellip;</h1>
   <p class="deck" id="trDeck"></p>
 </header>
-<figure class="td-figure" style="margin-top:32px">
+<div class="sv-flow" id="trFlow">
+  <div class="sv-chain sv-chain--plain" id="trCards" role="tablist" aria-label="Four questions about MCX&rsquo;s revenue: choose one to see its evidence"><span class="skel"></span></div>
+  <div class="sv-panel" id="trPanel" role="tabpanel">
+    <div id="trGrowth" class="ev-static" hidden>
+<h2>How fast is it growing?</h2>
+<p class="sv-text" id="trGrowthText"></p>
+<figure class="td-figure">
   <figcaption><strong>Revenue per day</strong> · 20-session average, ₹ crore, <span id="trRangeLabel">last 12 months</span></figcaption>
   <div class="chart-box" id="trChart"><div class="skel skel--block"></div></div>
   <div class="fig-foot"><div class="legend"><span><i class="sw sw--fut"></i>Futures</span><span><i class="sw sw--opt"></i>Options</span><span><i class="sw sw--line"></i>Total</span></div><span id="trRange"></span></div>
 </figure>
 <section class="sec" aria-labelledby="trPeriodTitle">
-  <div class="sec-head"><div><h2 id="trPeriodTitle">By period</h2><div class="sec-sub">Average revenue per session, ₹ crore</div></div>
+  <div class="sec-head"><div><h3 id="trPeriodTitle">By period</h3><div class="sec-sub">Average revenue per session, ₹ crore</div></div>
     <div class="seg" role="group" aria-label="Period" id="trSeg"><button type="button" data-period="year" aria-pressed="false">Year</button><button type="button" data-period="quarter" aria-pressed="false">Quarter</button><button type="button" data-period="month" aria-pressed="false">Month</button><button type="button" data-period="week" aria-pressed="false">Week</button></div></div>
   <div id="trPeriod"></div>
 </section>
-<section class="sec" aria-labelledby="trTrailTitle">
-  <div class="sec-head"><div><h2 id="trTrailTitle">Trailing averages</h2><div class="sec-sub">Each window against the same number of sessions just before it</div></div></div>
-  <div class="trail-grid" id="trTrail"></div>
+    </div>
+    <div id="trEv"><span class="skel"></span></div>
+  </div>
+</div>
+<section class="sec" id="trLevelsSec" aria-labelledby="trLevelsTitle" hidden>
+  <div class="sec-head"><div><h2 id="trLevelsTitle">Levels to watch</h2><div class="sec-sub">What would change an answer above, and the dates ahead</div></div></div>
+  <div id="trLevels"></div>
 </section>
 </div>
 </div><!-- /tabExchange -->
@@ -1197,15 +1207,15 @@ ratio:    z = (ln(close &divide; fit) &minus; mean) &divide; SD of that log rati
 </dialog>
 
 <!-- ═══ JAVASCRIPT ═══════════════════════════════════════════════════════════ -->
-<script src="/assets/js/core.js?v=67046400"></script>
-<script src="/assets/js/today.js?v=67046400"></script>
-<script src="/assets/js/revenue.js?v=67046400"></script>
-<script src="/assets/js/drivers.js?v=67046400"></script>
-<script src="/assets/js/competition.js?v=67046400"></script>
-<script src="/assets/js/value_tusk.js?v=67046400"></script>
-<script src="/assets/js/value.js?v=67046400"></script>
-<script src="/assets/js/lab.js?v=67046400"></script>
-<script src="/assets/js/signals.js?v=67046400"></script>
-<script src="/assets/js/shell.js?v=67046400"></script>
+<script src="/assets/js/core.js?v=67046403"></script>
+<script src="/assets/js/today.js?v=67046403"></script>
+<script src="/assets/js/revenue.js?v=67046403"></script>
+<script src="/assets/js/drivers.js?v=67046403"></script>
+<script src="/assets/js/competition.js?v=67046403"></script>
+<script src="/assets/js/value_tusk.js?v=67046403"></script>
+<script src="/assets/js/value.js?v=67046403"></script>
+<script src="/assets/js/lab.js?v=67046403"></script>
+<script src="/assets/js/signals.js?v=67046403"></script>
+<script src="/assets/js/shell.js?v=67046403"></script>
 </body>
 </html>

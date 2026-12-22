@@ -76,6 +76,74 @@ check('fastest grower ignores tiny commodities; biggest recent shift', c.deck,
   'Gold is growing fastest this year, 3.5 times its level a year ago. Over the last five days natural gas ran 63% above its 45-day average.');
 check('names', ['CRUDEOIL', 'NATURALGAS', 'ZINC', 'SILVER100'].map(M.cname), ['Crude oil', 'Natural gas', 'Zinc', 'Silver 100']);
 
+// Revenue: the four questions
+{
+  const qs = (cur, next, days = 57, more = {}) => [
+    Object.assign({ quarter: 'Q3 FY27', trading_days: days, avg_total: 13.97, qoq_total: 24, yoy_total: 45 }, more),
+    { quarter: 'Q2 FY27', trading_days: 66, avg_total: 11.23, qoq_total: 11, yoy_total: 117 }, { quarter: 'Q1 FY27', trading_days: 64, avg_total: 10.09, qoq_total: -21, yoy_total: 92 },
+    { quarter: 'Q4 FY26', trading_days: 63, avg_total: next, qoq_total: 33, yoy_total: 224 }, { quarter: 'Q3 FY26', trading_days: 63, avg_total: cur, qoq_total: 86, yoy_total: 129 },
+    { quarter: 'Q2 FY26', trading_days: 65, avg_total: 5.18, qoq_total: -1, yoy_total: 37 }];
+  const LIVE = qs(9.62, 12.76), g = M.growthOf(LIVE);
+  check('growth: 21 Dec 2026', [g.q, g.avg, g.answer, g.prev, g.qoq], ['Q3 FY27', 13.97, '45% above a year ago', 'Q2 FY27', 24]);
+  check('growth: wording', [100, 99.6, 0.4, -0.4, -12].map(v => M.growthOf(qs(9, 9, 57, { yoy_total: v })).answer), ['2.0 times a year ago', '100% above a year ago', 'Level with a year ago', 'Level with a year ago', '12% below a year ago']);
+  check('growth: under 5 sessions in, the quarter before', [M.growthOf(qs(9, 9, 4)).q, M.growthOf(qs(9, 9, 5)).q], ['Q2 FY27', 'Q3 FY27']);
+  check('growth: no data', [M.growthOf([]), M.growthOf(undefined), M.growthOf([{ quarter: 'Q1 FY20', trading_days: 60, avg_total: 1 }])], [null, null, null]);
+  check('next quarter', ['Q3 FY27', 'Q4 FY27', 'Q4 FY09'].map(M.nextQuarter), ['Q4 FY27', 'Q1 FY28', 'Q1 FY10']);
+
+  // n flat days at `a`, then 20 at `b`, then 10 at `c`
+  const day = (i, total, o) => Object.assign({ date: new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10), fut: 0, opt: total, total }, o);
+  const run = (a, b, c) => [...Array(70).fill(a), ...Array(20).fill(b), ...Array(10).fill(c)].map((v, i) => day(i, v));
+  const p = M.paceOf(run(10, 20, 14), 1.9);
+  check('pace: averages by hand', [p.a10, +p.a45.toFixed(4), +p.gap.toFixed(2), p.key, p.answer], [14, +((15 * 10 + 20 * 20 + 10 * 14) / 45).toFixed(4), -8.7, 'COOLING', 'Yes, but cooling']);
+  check('pace: the four answers', [run(10, 20, 25), run(10, 20, 14), run(20, 10, 15), run(20, 10, 9)].map(r => M.paceOf(r).answer), ['Yes', 'Yes, but cooling', 'No, but picking up', 'No']);
+  const sp = run(10, 20, 14); sp.splice(95, 0, day(500, 0.35, { special: 'Muhurat' }));
+  check('pace: a special session is left out', [M.paceOf(sp).a10, M.paceOf(sp).a45], [p.a10, p.a45]);
+  check('pace: needs 65 sessions', [M.paceOf(run(10, 20, 14).slice(0, 64)), M.paceOf([]), M.paceOf(run(10, 20, 14).slice(0, 65)) !== null], [null, null, true]);
+  const cal = (gap, c) => M.calendarText({ gap, calendar: c });
+  check('calendar: 21 Dec 2026', cal(-14.2, 1.9), 'The calendar does not explain it: at this point in the month, revenue usually runs about 2% above the 45-day average.');
+  check('calendar: a third is part of it, two thirds most of it', [[-9, -2.9], [-9, -3], [-9, -5.9], [-9, -6], [9, 6]].map(x => cal(...x).split(':')[0]), ['The calendar does not explain it', 'The calendar explains part of it', 'The calendar explains part of it', 'The calendar explains most of it', 'The calendar explains most of it']);
+  check('calendar: silent under a 5% gap, or without the pattern', [cal(-4.9, 2), cal(5, 0) !== '', cal(-14, null), M.calendarText(null)], ['', true, '', '']);
+
+  const G = [{ key: 'GOLD', label: 'Gold' }], per = (key, label, sessions, adr) => ({ key, label, sessions, adr, partial: true, g: { GOLD: { fut: 1, opt: adr - 1 } } });
+  const br = (vol, price, fut, sessions = 57) => ({ groups: G, grains: { quarter: { periods: [per('b', 'Q3 FY26', 63, 9.62), per('a0', 'Q2 FY26', 65, 5.2), per('c', 'Q2 FY27', 66, 11.2), per('d', 'Q3 FY27', sessions, 13.97)],
+    yoy: [{ key: 'd', vs: 'b', base: Object.assign(per('b', 'Q3 FY26', 57, 9.27), { like_for_like: true }), b: { total: vol + price + fut, vol, price, fut, g: { GOLD: { vol, price, fut, total: vol + price + fut } } } },
+      { key: 'c', vs: 'a0', b: { total: 6, vol: 6, price: 0, fut: 0, g: { GOLD: { vol: 6, price: 0, fut: 0, total: 6 } } } }] } } });
+  const d = M.driveOf(br(7.58, -2.0, -0.86));
+  check('drive: 21 Dec 2026, like for like', [d.answer, d.top.k, d.rest.map(x => x.k), d.then.adr, d.then.sessions], ['More trading', 'vol', ['price', 'fut'], 9.27, 57]);
+  check('drive: every single cause', [[1, 0, 0], [0, 1, 0], [0, 0, 1], [-1, 0, 0], [0, -1, 0], [0, 0, -1]].map(x => M.driveOf(br(...x)).answer), ['More trading', 'Richer premium', 'Futures', 'Less trading', 'Thinner premium', 'Futures']);
+  check('drive: over half the largest, same direction, names both', [M.driveOf(br(1, 0.51, 0)).answer, M.driveOf(br(1, 0.5, 0)).answer, M.driveOf(br(1, -0.8, 0)).answer], ['Trading and premium', 'More trading', 'More trading']);
+  check('drive: names a cause in the direction of the change, not the largest against it', [M.driveOf(br(-2, 1.5, 1.4)).answer, M.driveOf(br(-2, 1.5, 1.4)).up], ['Premium and futures', true]);
+  check('drive: under ₹0.10 Cr a day is little change', [M.driveOf(br(3, -2.95, 0)).answer, M.driveOf(br(0.11, 0, 0)).answer], ['Little change', 'More trading']);
+  check('drive: a quarter under 5 sessions old gives way to the one before', [M.driveOf(br(1, 0, 0, 4)).now.label, M.driveOf(br(1, 0, 0, 5)).now.label], ['Q2 FY27', 'Q3 FY27']);
+  check('drive: no data', [M.driveOf(null), M.driveOf({ groups: G, grains: { quarter: { periods: [], yoy: [] } } })], [null, null]);
+
+  const b = M.baseOf(LIVE, { a45: 14.62, a10: 12.54 });
+  check('comparison: 21 Dec 2026', [b.answer, b.rows.map(r => [r.q, r.vs, r.base, Math.round(r.at45), Math.round(r.at10)])], ['Yes, next quarter', [['Q4 FY27', 'Q4 FY26', 12.76, 15, -2], ['Q1 FY28', 'Q1 FY27', 10.09, 45, 24], ['Q2 FY28', 'Q2 FY27', 11.23, 30, 12]]]);
+  check('comparison: 5% either way is about the same', [10.5, 10.51, 9.5, 9.49].map(v => M.baseOf(qs(10, v), null).key), ['SAME', 'HARDER', 'SAME', 'EASIER']);
+  const y = M.baseOf(qs(9.62, 12.76, 3), null);
+  check('comparison: in a new quarter\'s first days, speaks about that quarter', [y.cur.q, y.next.q, y.next.vs, y.key], ['Q2 FY27', 'Q3 FY27', 'Q3 FY26', 'HARDER']);
+  check('comparison: a quarter still trading is never a base', y.rows.every(r => r.vs !== 'Q3 FY27'), true);
+  check('comparison: no data', [M.baseOf([], null), M.baseOf(LIVE.slice(0, 2), null)], [null, null]);
+
+  const head = (yoy, key, base) => M.trendsHead(M.growthOf(qs(9.62, 12.76, 57, { yoy_total: yoy })), key && { key, a10: 12.54, a45: 14.62, gap: -14.2 }, base).head;
+  check('headline: 21 Dec 2026', M.trendsHead(g, { key: 'COOLING', a10: 12.54, a45: 14.62, gap: -14.2 }, b), { head: 'MCX’s revenue is 45% above a year ago, but the last 10 days have cooled.',
+    deck: 'This quarter is averaging ₹13.97 Cr a day, 24% above Q2 FY27. The last 10 trading days averaged ₹12.54 Cr, 14% below the 45-day average of ₹14.62 Cr. Q4 FY27 will be measured against a higher ₹12.76 Cr.' });
+  const K = ['RISING', 'COOLING', 'RECOVERING', 'FALLING'];
+  check('headline: up on the year', K.map(k => head(45, k).slice(37)), [' and still growing.', ', but the last 10 days have cooled.', ', and a recent fall is easing.', ', but its trend is falling.']);
+  check('headline: down on the year', K.map(k => head(-10, k).slice(37)), [', but its trend is rising.', ', and a recent rise has cooled.', ', but the last 10 days have picked up.', ' and still falling.']);
+  check('headline: level on the year, and no trend yet', [head(0, 'FALLING'), head(45, null)], ['MCX’s revenue is level with a year ago and its trend is falling.', 'MCX’s revenue is 45% above a year ago.']);
+  check('headline: nothing to say', M.trendsHead(null, p, b), null);
+
+  const prof = { today: '2026-12-22', next_expiry: '2027-01-15', expiry: [{ bucket: 'E-2', mean: 1.08, lo: 1.01 }, { bucket: 'E-1', mean: 1.11, lo: 1.02 }, { bucket: 'E0', mean: 1.04, lo: 0.97 }], window: [{ bucket: 'E-2', date: '2027-01-13' }, { bucket: 'E-1', date: '2027-01-14' }, { bucket: 'E0', date: '2027-01-15' }] };
+  const lv = M.trendsLevels(p, prof);
+  check('levels', lv.map(x => [x.what, x.now]), [['The cooling ends', '₹1.33 Cr a day short'], ['Revenue trend turns down', `Rising for ${p.days} trading days`], ['Next busy stretch', '13 Jan to 14 Jan']]);
+  check('levels: the trend row is Signals\' own wording', lv[1].level, MCX.trend.turnText(p.turns));
+  check('levels: turn dates', [MCX.trend.turnText({ a10: 11, a45: 23 }), MCX.trend.turnText({ a10: null, a45: 23 }), MCX.trend.turnText({ a10: null, a45: null })],
+    ['About 11 trading days at the 10-day pace, about 23 at the 45-day pace', 'Not within 60 trading days at the 10-day pace, about 23 at the 45-day pace', 'Not within 60 trading days at either pace']);
+  check('levels: inside the stretch, only the days left', M.trendsLevels(null, Object.assign({}, prof, { today: '2027-01-14' })).map(x => x.now), ['14 Jan']);
+  check('levels: nothing without data', M.trendsLevels(null, null), []);
+}
+
 // Commodities: the four questions
 {
   const KEYS = ['CRUDEOIL', 'GOLD', 'SILVER', 'OTHERS'];

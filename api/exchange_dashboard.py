@@ -17,7 +17,7 @@ from lib.mcx_config import (
 
 # ─── Date helpers ───────────────────────────────────────────────────────────
 # FY / quarter labels come from lib.calendar (one copy for every dashboard).
-from lib.month_profile import page_profile as month_profile  # noqa: E402
+from lib.month_profile import calendar_gap, page_profile as month_profile  # noqa: E402
 from lib.calendar import (  # noqa: E402
     fy_label as _fy_label, quarter_label, prev_quarter as _prev_quarter,
     yoy_quarter as _yoy_quarter,
@@ -389,6 +389,7 @@ def generate_exchange_dashboard(today=None):
     last_45 = data[-45:] if len(data) >= 45 else data
     avg_45d = _group_stats(last_45)
 
+    profile = month_profile(rows, today)
     return {
         "success": True,
         "as_of": now_ist().strftime("%Y-%m-%d %H:%M IST"),
@@ -406,7 +407,10 @@ def generate_exchange_dashboard(today=None):
         "daily_trend": daily_trend,
         # Seasonality's "Within the month": revenue by calendar-day range and by
         # sessions to the crude oil options expiry (lib/month_profile.py)
-        "month_profile": month_profile(rows, today),
+        "month_profile": profile,
+        # Revenue's "Is it still growing?": where the month's usual pattern alone would put
+        # the last 10 sessions against the last 45, in %
+        "calendar_10v45": calendar_gap([r["date"] for r in data], [r["date"] for r in all_days], profile, today),
     }
 
 
@@ -437,7 +441,7 @@ def page_fields(payload):
     which revenue.js expandDaily turns back into the same rows."""
     if not payload.get("success"):
         return payload
-    out = {k: payload.get(k) for k in ("success", "current_fy", "current_quarter", "month_profile")}
+    out = {k: payload.get(k) for k in ("success", "current_fy", "current_quarter", "month_profile", "calendar_10v45")}
     out["latest_day"] = {"date": (payload.get("latest_day") or {}).get("date")}
     out["avg_45d"] = {"avg_total": (payload.get("avg_45d") or {}).get("avg_total")}
     for sec, keys in PAGE_KEYS.items():

@@ -1,4 +1,4 @@
-/* MCX Revenue Monitor: the Revenue pages — Trends, Seasonality and Commodities.
+/* MCX Revenue Monitor: the Revenue page, Seasonality and Commodities.
    Data: /api/exchange_dashboard?fields=page (daily revenue by segment and its period summaries),
    /api/commodity_dashboard (revenue by commodity; ?view=competition for NSE's share), /api/commodities?view=signals and
    ?view=icomdex. Charts are SVG coloured by CSS variables (v2.css). */
@@ -236,14 +236,103 @@
   }
 
 
-  // ── The Commodities page: four questions (scripts/test_revenue_js.js) ──
-  // Windows are the Signals page's: the last 45 sessions against the 45 ending 20 sessions earlier.
-  const CMD_N = 45, CMD_LAG = 20, CMD_MOVE = 0.10, NSE_MOVE = 0.01;      // ₹ crore a day; share of premium (1 point)
+  // ── The Revenue page: four questions (scripts/test_revenue_js.js) ──
   const isNum = v => typeof v === 'number' && isFinite(v);
   const near0 = v => Math.abs(v) < 0.005;
   const sgn = v => (near0(v) ? '₹0.00' : `${v < 0 ? '−' : '+'}₹${num(Math.abs(v), 2)}`);
-  const lower = k => cname(k).toLowerCase();
   const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
+  const YOUNG = 5, BASE_MOVE = 0.05, GAP_SHOWN = 5;      // sessions; a quarter's base 5% off another's; % from the 45-day average
+  const nextQuarter = q => q.replace(/Q(\d) FY(\d+)/, (_, n, y) => (+n === 4 ? `Q1 FY${String(+y + 1).padStart(2, '0')}` : `Q${+n + 1} FY${y}`));
+  const growthPct = v => (Math.abs(v) < 0.5 ? 'level' : `${v < 0 ? '−' : '+'}${pctText(v)}`);
+  // "24% above Q2 FY27"; "level with Q2 FY27"; past double, "2.2 times Q2 FY26"
+  const versus = (v, what) => (Math.abs(v) < 0.5 ? `level with ${what}` : v >= 100 ? `${num(1 + v / 100, 1)} times ${what}` : `${pctText(v)} ${v > 0 ? 'above' : 'below'} ${what}`);
+
+  // This quarter against a year ago; under 5 sessions in, the quarter before, as trendsLede does
+  function growthOf(quarterly) {
+    if (!quarterly || !quarterly.length) return null;
+    const young = quarterly[0].trading_days < YOUNG && quarterly.length > 1, q = quarterly[young ? 1 : 0];
+    if (!isNum(q.yoy_total)) return null;
+    const prev = quarterly[quarterly.indexOf(q) + 1];
+    return { q: q.quarter, young, avg: q.avg_total, yoy: q.yoy_total, qoq: prev && isNum(q.qoq_total) ? q.qoq_total : null, prev: prev ? prev.quarter : null,
+             answer: Math.abs(q.yoy_total) < 0.5 ? 'Level with a year ago' : q.yoy_total >= 100 ? `${num(1 + q.yoy_total / 100, 1)} times a year ago` : `${pctText(q.yoy_total)} ${q.yoy_total > 0 ? 'above' : 'below'} a year ago` };
+  }
+  // The daily rows as MCX.trend reads them: 45- and 10-day averages, short special sessions left out
+  function trendRows(daily) {
+    const rows = (daily || []).filter(r => !r.special), at = (n, i) => (i < n - 1 ? null : rows.slice(i - n + 1, i + 1).reduce((a, r) => a + r.total, 0) / n);
+    return rows.map((r, i) => ({ date: r.date, rev_cr: r.total, adr45: at(45, i), adr10: at(10, i) }));
+  }
+  function paceOf(daily, calendar) {
+    const rows = trendRows(daily).filter(r => r.adr45 !== null), t = MCX.trend.of(rows);
+    if (!t) return null;
+    const last = rows[rows.length - 1];
+    return Object.assign(t, { rows, a10: last.adr10, a45: last.adr45, gap: (last.adr10 / last.adr45 - 1) * 100, calendar: isNum(calendar) ? calendar : null, answer: MCX.trend.ANSWER[t.key],
+      turns: { a10: MCX.trend.turnsIn(rows, last.adr10), a45: MCX.trend.turnsIn(rows, last.adr45) } });
+  }
+  // Does the month's usual pattern explain the gap between 10 and 45 days? Said only when the gap is 5% or more
+  function calendarText(p) {
+    if (!p || p.calendar === null || Math.abs(p.gap) < GAP_SHOWN) return '';
+    const s = p.calendar / p.gap, c = p.calendar;
+    return `The calendar ${s >= 2 / 3 ? 'explains most of it' : s >= 1 / 3 ? 'explains part of it' : 'does not explain it'}: at this point in the month, revenue usually runs ${
+      Math.abs(c) < 0.5 ? 'level with' : `about ${pctText(c)} ${c > 0 ? 'above' : 'below'}`} the 45-day average.`;
+  }
+  // What moved revenue over the year (lib/adr_bridge.py, like for like): the largest effect in the direction of the change
+  const DRIVE = { vol: ['More trading', 'Less trading', 'trading'], price: ['Richer premium', 'Thinner premium', 'premium'], fut: ['Futures', 'Futures', 'futures'] };
+  function driveOf(d) {
+    const g = d && d.grains && d.grains.quarter, by = {};
+    if (!g || !g.yoy || !g.yoy.length) return null;
+    g.periods.forEach(p => { by[p.key] = p; });
+    const row = g.yoy.find(r => by[r.key] && by[r.key].sessions >= YOUNG);
+    if (!row) return null;
+    const b = row.b, now = by[row.key], then = row.base || by[row.vs], T = b.total, up = T > 0;
+    const all = ['vol', 'price', 'fut'].map(k => ({ k, v: b[k] })).sort((x, y) => Math.abs(y.v) - Math.abs(x.v));
+    const same = all.filter(x => (x.v > 0) === up && !near0(x.v)), flat = Math.abs(T) < 0.10 || !same.length, both = same.length > 1 && Math.abs(same[1].v) > Math.abs(same[0].v) / 2;
+    const top = flat ? all[0] : same[0];
+    return { up, flat, now, then, total: T, vol: b.vol, price: b.price, fut: b.fut, top, rest: all.filter(x => x !== top), groups: d.groups.map(x => Object.assign({ key: x.key, label: x.label, now: now.g[x.key].fut + now.g[x.key].opt, then: then.g[x.key].fut + then.g[x.key].opt }, b.g[x.key])),
+             answer: flat ? 'Little change' : both ? cap(`${DRIVE[same[0].k][2]} and ${DRIVE[same[1].k][2]}`) : DRIVE[same[0].k][up ? 0 : 1] };
+  }
+  // The growth rate still to come: what each of the next three quarters is measured against, and what today's
+  // two paces would make of it. Arithmetic, not a forecast.
+  function baseOf(quarterly, pace) {
+    const g = growthOf(quarterly);
+    if (!g) return null;
+    const of = q => quarterly.find(r => r.quarter === q), cur = of(lastYear(g.q)), rows = [];
+    for (let q = nextQuarter(g.q), i = 0; i < 3; i++, q = nextQuarter(q)) {
+      const b = of(lastYear(q));
+      if (b && b.trading_days >= YOUNG && b.quarter !== quarterly[0].quarter) rows.push({ q, vs: b.quarter, base: b.avg_total, at45: pace ? (pace.a45 / b.avg_total - 1) * 100 : null, at10: pace ? (pace.a10 / b.avg_total - 1) * 100 : null });
+    }
+    if (!cur || !rows.length) return null;
+    const next = rows[0], r = next.base / cur.avg_total - 1, key = r > BASE_MOVE + 1e-9 ? 'HARDER' : r < -BASE_MOVE - 1e-9 ? 'EASIER' : 'SAME';
+    return { key, next, cur: { q: g.q, vs: cur.quarter, base: cur.avg_total, yoy: g.yoy }, rows, answer: { HARDER: 'Yes, next quarter', EASIER: 'No, it gets easier', SAME: 'About the same' }[key] };
+  }
+  function trendsHead(g, p, base) {
+    if (!g) return null;
+    const lead = `MCX’s revenue is ${versus(g.yoy, 'a year ago')}`, good = g.yoy >= 0.5, bad = g.yoy <= -0.5;
+    const tail = !p ? '' : { RISING: bad ? ', but its trend is rising' : ' and still growing', COOLING: bad ? ', and a recent rise has cooled' : ', but the last 10 days have cooled',
+      RECOVERING: bad ? ', but the last 10 days have picked up' : ', and a recent fall is easing', FALLING: good ? ', but its trend is falling' : bad ? ' and still falling' : ' and its trend is falling' }[p.key];
+    const deck = [`${g.young ? g.q : 'This quarter'} ${g.young ? 'averaged' : 'is averaging'} ₹${num(g.avg, 2)} Cr a day${g.qoq === null ? '' : `, ${versus(g.qoq, g.prev)}`}.`];
+    if (p) deck.push(`The last 10 trading days averaged ₹${num(p.a10, 2)} Cr, ${versus(p.gap, 'the 45-day average')} of ₹${num(p.a45, 2)} Cr.`);
+    if (base && base.key !== 'SAME') deck.push(`${base.next.q} will be measured against a ${base.key === 'HARDER' ? 'higher' : 'lower'} ₹${num(base.next.base, 2)} Cr.`);
+    return { head: lead + tail + '.', deck: deck.join(' ') };
+  }
+  // [{what, now, level}]
+  function trendsLevels(p, profile) {
+    const out = [];
+    if (p) {
+      const over = p.a10 >= p.a45, name = { RISING: 'Growth starts to cool', COOLING: 'The cooling ends', RECOVERING: 'The pick-up fades', FALLING: 'The last 10 days pick up' }[p.key];
+      out.push({ what: name, now: `₹${num(Math.abs(p.a10 - p.a45), 2)} Cr a day ${over ? 'above' : 'short'}`, level: `10-day average ${over ? 'below' : 'above'} the 45-day one, ₹${num(p.a45, 2)} Cr` });
+      out.push({ what: `Revenue trend turns ${p.up ? 'down' : 'up'}`, now: `${p.up ? 'Rising' : 'Falling'} for ${p.capped ? 'more than ' : ''}${p.days} trading day${p.days === 1 ? '' : 's'}`, level: MCX.trend.turnText(p.turns) });
+    }
+    const busy = ((profile && profile.expiry) || []).filter(r => isNum(r.lo) && r.lo > 1), win = (profile && profile.window) || [];
+    const ds = busy.map(r => (win.find(w => w.bucket === r.bucket) || {}).date).filter(d => d && d >= profile.today).sort();
+    if (ds.length) out.push({ what: 'Next busy stretch', now: ds.length === 1 ? fmt.dayMonth(ds[0]) : `${fmt.dayMonth(ds[0])} to ${fmt.dayMonth(ds[ds.length - 1])}`,
+      level: `Before crude oil options expire${profile.next_expiry ? ` on ${fmt.dayMonth(profile.next_expiry)}` : ''}; these days usually run ${stretchValue(busy).pct} against the month’s average` });
+    return out;
+  }
+
+  // ── The Commodities page: four questions (scripts/test_revenue_js.js) ──
+  // Windows are the Signals page's: the last 45 sessions against the 45 ending 20 sessions earlier.
+  const CMD_N = 45, CMD_LAG = 20, CMD_MOVE = 0.10, NSE_MOVE = 0.01;      // ₹ crore a day; share of premium (1 point)
+  const lower = k => cname(k).toLowerCase();
   const pc1 = v => `${num(v * 100, 1)}%`;
 
   // Each commodity's 45-day revenue now and 20 sessions ago; the largest rise and fall of ₹0.10 Cr a day or more
@@ -346,7 +435,7 @@
     return out;
   }
 
-  MCX.revenueModel = { changeOf, whereOf, splitOf, nseOf, cmdHead, windowNotes, cmdLevels, expandDaily, cmdTrendRows, trendsLede, rollingSplit, seasonLede, monthModel, lastSessions, cmdLede, signalPill, cname, lastYear, monthLabel, monthlyRows };
+  MCX.revenueModel = { growthOf, paceOf, calendarText, driveOf, baseOf, trendsHead, trendsLevels, nextQuarter, changeOf, whereOf, splitOf, nseOf, cmdHead, windowNotes, cmdLevels, expandDaily, cmdTrendRows, trendsLede, rollingSplit, seasonLede, monthModel, lastSessions, cmdLede, signalPill, cname, lastYear, monthLabel, monthlyRows };
   if (window.MCX_TEST) return;
 
   // ════════════════════════════════════════════════════════════════════════
@@ -375,6 +464,15 @@
     $(prefix + 'Head').textContent = l ? l.head : 'No data yet.';
     $(prefix + 'Deck').textContent = l ? l.deck : '';
   }
+  // Shared by the Revenue and Commodities pages: a question card, its evidence table, the levels table.
+  // facts: [answer, key figure, compared with]
+  const cardHtml = (Q, facts, err, loaded) => `<span class="sv-c-k">${Q.name}</span><span class="sv-c-q">${Q.q}</span>` + (facts
+    ? `<span class="sv-c-a">${facts[0]}</span><span class="sv-c-f">${facts[1]}</span><span class="sv-c-s">${facts[2]}</span>`
+    : `<span class="sv-c-a sv-c-a--none">${err ? 'Could not load' : loaded ? 'No reading yet' : 'Loading…'}</span>`);
+  const evTable = (head, rows) => `<div class="table-scroll"><table class="v2-table sv-rec"><thead><tr>${head.map(h => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>`
+    + rows.map(r => `<tr${r.cls ? ` class="${r.cls}"` : ''}><th scope="row">${r.cells[0]}</th>${r.cells.slice(1).map(c => `<td>${c}</td>`).join('')}</tr>`).join('') + '</tbody></table></div>';
+  const levelsHtml = lv => '<div class="table-scroll"><table class="v2-table sv-levels"><thead><tr><th scope="col">What would change</th><th scope="col">Now</th><th scope="col">Level</th></tr></thead><tbody>'
+    + lv.map(r => `<tr><th scope="row">${esc(r.what)}</th><td>${esc(r.now)}</td><td>${esc(r.level)}</td></tr>`).join('') + '</tbody></table></div>';
   function onResize(el, fn) {
     if (!window.ResizeObserver) return;
     let w = 0, queued = false;
@@ -427,6 +525,8 @@
       date in sp ? { special: sp[date] } : {}));
   }
 
+  const okay = d => { if (!d.success) throw new Error(d.error || 'No data'); return d; };
+  const DRIVE_URL = '/api/commodity_dashboard?view=adr_bridge&grain=quarter';      // the feed Drivers reads
   let EX = null, exLoading = null;
   function loadEx() {
     if (EX) return Promise.resolve(EX);
@@ -512,19 +612,125 @@
     const m = $('trMore'); if (m) m.addEventListener('click', () => { TR.all = !TR.all; renderPeriod(); });
   }
 
-  function renderTrends() {
-    const ex = EX;
-    const l = trendsLede(ex.quarterly);
-    ledeInto('tr', 'Revenue trends', l, ex.latest_day && ex.latest_day.date);
-    renderTrendsChart();
-    renderPeriod();
-    $('trTrail').innerHTML = (ex.trailing || []).map(r => `<div class="avg"><div class="avg-label">Last ${r.trading_days} sessions</div>`
+  // ── The page: four question cards, the evidence for one, and the levels to watch ──
+  const RV = { sel: 'pace', ex: null, drv: null, err: {}, q: {} };
+  const RVQ = {
+    growth: { name: 'Growth', q: 'How fast is it growing?', feed: 'ex' },
+    pace: { name: 'Pace', q: 'Is it still growing?', feed: 'ex' },
+    drive: { name: 'Source', q: 'What made it grow?', feed: 'drv' },
+    base: { name: 'Comparison', q: 'Does the comparison get harder?', feed: 'ex' },
+  };
+  const rvCards = MCX.ui.tabCards({ list: 'trCards', panel: 'trPanel', flow: 'trFlow', prefix: 'trTab-', ids: Object.keys(RVQ), pick: id => { RV.sel = id; renderRvCards(); renderRvPanel(); } });
+  const rvQuestion = id => (id === 'drive' && RV.q.drive && !RV.q.drive.up && !RV.q.drive.flat ? 'What pulled it down?' : RVQ[id].q);
+  const RVCARD = {
+    growth: g => [g.answer, `₹${num(g.avg, 2)} Cr a day ${g.young ? `in ${esc(g.q)}` : 'this quarter'}`, g.qoq === null ? '' : cap(versus(g.qoq, esc(g.prev)))],
+    pace: p => [p.answer, `₹${num(p.a10, 2)} Cr a day, last 10 days`, `45-day average ₹${num(p.a45, 2)} Cr`],
+    drive: d => [d.answer, `${cap(DRIVE[d.top.k][2])} ${sgn(d.top.v)} Cr a day`, cap(d.rest.map(x => `${DRIVE[x.k][2]} ${sgn(x.v)} Cr`).join(', '))],
+    base: b => [b.answer, `${esc(b.next.vs)} averaged ₹${num(b.next.base, 2)} Cr`, `${esc(b.cur.vs)} was ₹${num(b.cur.base, 2)} Cr` + (b.next.at45 === null ? '' : `. Growth would be ${growthPct(b.next.at45)} at the 45-day pace, ${growthPct(b.next.at10)} at the 10-day pace`)],
+  };
+  const renderRvCards = () => rvCards.draw(RV.sel, id => cardHtml(Object.assign({}, RVQ[id], { q: rvQuestion(id) }), RV.q[id] && RVCARD[id](RV.q[id]), RV.err[RVQ[id].feed], RV[RVQ[id].feed]));
+
+  const trailHtml = ex => (ex.trailing || []).map(r => `<div class="avg"><div class="avg-label">Last ${r.trading_days} sessions</div>`
       + `<div class="avg-value">${cr(r.avg_total)}<small>Cr</small></div><div class="avg-meta">${chg(r.chg_total, ` vs the ${r.trading_days} before`)}</div>`
       + `<div class="avg-base">Options ${share(r).toFixed(0)}% of revenue</div></div>`).join('');
+  // [what it reads, under the chart, beside it]
+  const RVP = {
+    pace(p) {
+      const up = p.chg >= 0;
+      return [`The 45-day average is <strong>₹${num(p.a45, 2)} Cr</strong> a day, ${num(Math.abs(p.chg), 1)}% ${up ? 'above' : 'below'} 20 trading days ago. The last 10 days averaged ₹${num(p.a10, 2)} Cr, ${versus(p.gap, 'the 45-day average')}. ${calendarText(p)}`,
+        '<div class="legend"><span><i class="sw sw--line"></i>45-day average</span><span><i class="sw sw--typical"></i>10-day average</span><span><i class="sw sw--band"></i>Trend falling</span></div>'
+        + '<p class="note">Rising means the 45-day average is above its level 20 trading days ago, the rule <a href="#/signals/overview">Signals</a> uses. The usual pattern within a month is in <a href="#/revenue/seasonality">Seasonality</a>.</p>',
+        `<h3 id="trTrailTitle">Trailing averages</h3><p class="sec-sub">Each window against the same number of sessions just before it</p><div class="trail-grid" id="trTrail">${trailHtml(RV.ex)}</div>`];
+    },
+    drive(d) {
+      const verb = v => (near0(v) ? 'made no difference' : `${v > 0 ? 'added' : 'took off'} <strong>₹${num(Math.abs(v), 2)} Cr</strong>`);
+      const part = d.then.like_for_like, vol = d.groups.reduce((a, r) => a + r.vol, 0), price = d.groups.reduce((a, r) => a + r.price, 0), g = RV.q.growth;
+      const sameQ = g && g.q === d.now.label;
+      return [`Revenue is ₹${num(Math.abs(d.total), 2)} Cr a day ${d.total >= 0 ? 'higher' : 'lower'} than a year ago. ${d.vol >= 0 ? 'More' : 'Less'} options trading ${verb(d.vol)}, ${d.price >= 0 ? 'richer' : 'thinner'} premium ${verb(d.price)} and futures ${verb(d.fut)}.`,
+        '<div class="legend"><span><i class="sw sw--trade"></i>Trading</span><span><i class="sw sw--prem"></i>Premium</span><span><i class="sw sw--fut"></i>Futures</span></div><p class="note">Effect on average daily revenue, ₹ crore. Trading is the contract value of options traded; premium is what an option costs for each rupee of it. <a href="#/revenue/drivers">Drivers</a> has every week, month and quarter.</p>',
+        `<h3>By commodity</h3><p class="sec-sub">Average daily revenue, ₹ crore: ${esc(d.now.label)}${d.now.partial ? ' to date' : ''} against ${part ? `the first ${d.then.sessions} sessions of ` : ''}${esc(d.then.label)}</p>`
+        + evTable(['Commodity', 'A year ago', 'Now', 'Change'], d.groups.map(r => ({ cells: [esc(r.label), num(r.then, 2), num(r.now, 2), sgn(r.total)] }))
+          .concat({ cls: 'total', cells: ['All revenue', num(d.then.adr, 2), num(d.now.adr, 2), sgn(d.total)] }))
+        + `<p class="note">${part && sameQ ? `<strong>Like for like.</strong> This compares the first ${d.then.sessions} sessions of each quarter, ${growthPct((d.now.adr / d.then.adr - 1) * 100)}. The Growth card’s ${growthPct(g.yoy)} is against the whole of ${esc(d.then.label)}. ` : ''}`
+        + `The bars’ trading effects add up to <span class="nw">${sgn(vol)} Cr</span> and premium to <span class="nw">${sgn(price)} Cr</span>. The rest of the totals is trading moving between commodities whose options cost differently.</p>`];
+    },
+    base(b) {
+      const n = b.next, paceText = n.at45 === null ? '' : ` If revenue held at the last 45 days’ pace, growth on a year ago would be <strong>${growthPct(n.at45)}</strong> in ${esc(n.q)}; at the last 10 days’ pace, <strong>${growthPct(n.at10)}</strong>.`;
+      return [`${esc(b.cur.q)} is measured against ₹${num(b.cur.base, 2)} Cr a day. ${esc(n.q)} will be measured against ${esc(n.vs)}, which averaged ₹${num(n.base, 2)} Cr.${paceText}`,
+        `<div class="legend"><span><i class="sw sw--bar"></i>Quarter average</span><span><i class="sw sw--prem"></i>Next quarter’s base</span>${n.at45 === null ? '' : '<span><i class="sw sw--line"></i>45-day pace</span><span><i class="sw sw--typical"></i>10-day pace</span>'}</div><p class="note">Average daily revenue by quarter, ₹ crore. The latest is to date.</p>`,
+        '<h3>What each quarter is measured against</h3><p class="sec-sub">Growth on a year ago if revenue held at today’s pace</p>'
+        + evTable(['Quarter', 'A year earlier', 'At 45-day pace', 'At 10-day pace'], [{ cells: [`${esc(b.cur.q)}<small>so far</small>`, `₹${num(b.cur.base, 2)}`, `${growthPct(b.cur.yoy)}<small>actual</small>`, '—'] }]
+          .concat(b.rows.map(r => ({ cells: [esc(r.q), `₹${num(r.base, 2)}`, r.at45 === null ? '—' : growthPct(r.at45), r.at10 === null ? '—' : growthPct(r.at10)] }))))
+        + '<p class="note"><strong>Arithmetic, not a forecast.</strong> It sets today’s averages against known quarters, to show how much of a change in the growth rate would come from the comparison alone.</p>'];
+    },
+  };
+  function renderRvPanel() {
+    const id = RV.sel, Q = RVQ[id], d = RV.q[id], ev = $('trEv'), own = id === 'growth' && !!d;
+    $('trPanel').setAttribute('aria-labelledby', 'trTab-' + id);
+    $('trGrowth').hidden = !own;
+    ev.hidden = own;
+    if (own) {
+      const l = trendsLede(RV.ex.quarterly);
+      $('trGrowthText').textContent = l ? `${l.head} ${l.deck}` : '';
+      renderTrendsChart(); renderPeriod();
+    } else if (!d) {
+      ev.innerHTML = `<h2>${rvQuestion(id)}</h2><div id="trEvFail"></div>`;
+      if (RV.err[Q.feed]) MCX.ui.fail($('trEvFail'), Q.feed === 'drv' ? 'what moved revenue' : 'revenue', RV.err[Q.feed], mountTrends);
+      else $('trEvFail').innerHTML = `<p class="note">${RV[Q.feed] ? 'There is not enough data for this yet.' : 'Loading…'}</p>`;
+    } else {
+      const [text, under, side] = RVP[id](d);
+      ev.innerHTML = `<div class="sv-ev"><div><h2>${rvQuestion(id)}</h2><p class="sv-text">${text}</p><div class="chart-box" id="trEvChart"></div>${under}</div><div>${side}</div></div>`;
+      drawRvEv();
+    }
+  }
+  function drawRvEv() {
+    const box = $('trEvChart'), id = RV.sel, d = RV.q[id];
+    if (!box || !box.clientWidth || !d) return;
+    const w = Math.round(box.clientWidth);
+    if (id === 'pace') MCX.trend.chart(box, w, d.rows);
+    else if (id === 'drive') box.innerHTML = effectBars(w, d.groups.filter(r => Math.max(Math.abs(r.vol), Math.abs(r.price), Math.abs(r.fut)) >= 0.05).map(r => ({ name: r.label, vals: [[r.vol, 'c-trade'], [r.price, 'c-prem'], [r.fut, 'c-fut']] })),
+      'Effect on average daily revenue against a year ago, by commodity, ₹ crore', ['trading', 'premium', 'futures']);
+    else if (id === 'base') box.innerHTML = baseSvg(w, RV.ex.quarterly.slice(0, 8).reverse(), d, RV.q.pace);
+  }
+  // The last eight quarters, next quarter's base picked out, and today's two paces across them
+  function baseSvg(w, qs, b, p) {
+    const h = 230, compact = w < 440, max = Math.max(...qs.map(q => q.avg_total), p ? p.a45 : 0, p ? p.a10 : 0), f = V.frame(w, h, max * 1.12, [36, compact || !p ? 8 : 100, 12, 40]);
+    const step = f.iw / qs.length, bw = Math.min(44, step * 0.66), vals = [], s = [V.open(w, h, `Average daily revenue by quarter, ₹ crore: ${qs.map(q => `${q.quarter} ${num(q.avg_total, 2)}`).join(', ')}. Next quarter is measured against ${b.next.vs}`)];
+    s.push(V.grid(f, V.niceTicks(max * 1.12, 4), v => `₹${num(v, 0)}`));
+    qs.forEach((q, i) => {
+      const x = f.pl + step * i + step / 2, y = f.y(q.avg_total), [a, c] = q.quarter.split(' ');
+      s.push(`<rect x="${(x - bw / 2).toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${(f.y(0) - y).toFixed(1)}" rx="2" class="${q.quarter === b.next.vs ? 'c-prem' : 'c-bar'}"/>`);
+      vals.push(V.text(x, y - 5, 'c-tick c-halo', num(q.avg_total, 1), 'middle'));
+      s.push(V.text(x, h - 22, 'c-tick', a, 'middle'), V.text(x, h - 8, 'c-tick', c, 'middle'));
+    });
+    if (p) {
+      const lines = [[p.a45, 'c-line', `45-day ₹${num(p.a45, 1)}`, 'c-label'], [p.a10, 'c-typical', `10-day ₹${num(p.a10, 1)}`, 'c-label2']];
+      lines.forEach(l => s.push(`<line x1="${f.pl}" x2="${f.w - f.pr}" y1="${f.y(l[0]).toFixed(1)}" y2="${f.y(l[0]).toFixed(1)}" class="${l[1]}"/>`));
+      if (!compact) V.spread(lines.map(l => ({ y: f.y(l[0]) + 4, s: l[2], cls: l[3] })), 15, f.pt + 4, f.y(0)).forEach(t => s.push(V.text(f.w - f.pr + 8, t.y, t.cls, t.s)));
+    }
+    return s.concat(vals).join('') + '</svg>';      // values last, so the pace lines never cross them
   }
 
+  function readRv() {
+    const x = RV.ex, pace = x ? paceOf(x.daily_trend, x.calendar_10v45) : null;
+    RV.q = { growth: x ? growthOf(x.quarterly) : null, pace, drive: RV.drv ? driveOf(RV.drv) : null, base: x ? baseOf(x.quarterly, pace) : null };
+  }
+  function renderRvHead() {
+    const x = RV.ex, { growth, pace, base } = RV.q, l = trendsHead(growth, pace, base) || (x && trendsLede(x.quarterly));
+    if (x) MCX.fresh.kicker($('trKicker'), 'Revenue', 'revenue', x.latest_day && x.latest_day.date); else $('trKicker').textContent = 'Revenue';
+    $('trHead').textContent = l ? l.head : RV.err.ex ? 'Revenue could not be loaded.' : 'No revenue data yet.';
+    $('trDeck').textContent = l ? l.deck : '';
+    const lv = x ? trendsLevels(pace, x.month_profile) : [];
+    $('trLevelsSec').hidden = !lv.length;
+    $('trLevels').innerHTML = levelsHtml(lv);
+  }
+  // Two feeds: revenue fills the headline, three cards and the levels; the yearly drivers fill one card
   function mountTrends() {
-    loadEx().then(renderTrends).catch(e => MCX.ui.failPage('tr', { title: 'Revenue trends', box: $('trChart'), what: 'revenue trends', err: e, retry: mountTrends }));
+    const again = Object.keys(RV.err).length > 0;
+    RV.err = {};
+    if (again) { renderRvCards(); renderRvPanel(); }      // Retry: “Loading…” at once, not the old error
+    const part = (k, pr, done) => pr.then(d => { RV[k] = d; }).catch(e => { RV[k] = null; RV.err[k] = e.message || String(e); }).then(() => { readRv(); renderRvCards(); renderRvPanel(); if (done) done(); });
+    return Promise.all([part('ex', loadEx(), renderRvHead), part('drv', fetchRanged(DRIVE_URL).then(okay))]);
   }
 
   // ════════════════════════════════════════════════════════════════════════
@@ -950,14 +1156,10 @@
   function renderCmdCards() {
     cmCards.draw(CM.sel, id => {
       const Q = CMQ[id], d = CM.q[id];
-      const body = d ? (([ans, fig, sub]) => `<span class="sv-c-a">${ans}</span><span class="sv-c-f">${fig}</span><span class="sv-c-s">${sub}</span>`)(CARD[id](d))
-        : `<span class="sv-c-a sv-c-a--none">${CM.err[Q.feed] ? 'Could not load' : CM[Q.feed] ? 'No reading yet' : 'Loading…'}</span>`;
-      return `<span class="sv-c-k">${Q.name}</span><span class="sv-c-q">${Q.q}</span>${body}`;
+      return cardHtml(Q, d && CARD[id](d), CM.err[Q.feed], CM[Q.feed]);
     });
   }
 
-  const evTable = (head, rows) => `<div class="table-scroll"><table class="v2-table sv-rec"><thead><tr>${head.map(h => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>`
-    + rows.map(r => `<tr${r.cls ? ` class="${r.cls}"` : ''}><th scope="row">${r.cells[0]}</th>${r.cells.slice(1).map(c => `<td>${c}</td>`).join('')}</tr>`).join('') + '</tbody></table></div>';
   const rate = v => (isNum(v) ? `${num(v, 2)}%` : '—');
   const notes = () => windowNotes(CM.dash && CM.dash.options_yield).join(' ');
   const stackOrder = keys => STACK.filter(k => keys.includes(k));
@@ -1074,7 +1276,6 @@
 
   const NSE_URL = '/api/commodity_dashboard?view=competition';
   const lastDay = d => (d && d.daily_trend && d.daily_trend.length ? d.daily_trend[d.daily_trend.length - 1].date : null);
-  const okay = d => { if (!d.success) throw new Error(d.error || 'No data'); return d; };
   const getDash = () => fetchRanged(dashUrl()).then(d => { CM.dash = okay(d); return d; });
   function readCmd() {
     const d = CM.dash;
@@ -1098,8 +1299,7 @@
   function renderCmdLevels() {
     const lv = cmdLevels(CM.q.where, CM.q.nse, CM.dash && CM.dash.options_yield);
     $('cmLevelsSec').hidden = !lv.length;
-    $('cmLevels').innerHTML = '<div class="table-scroll"><table class="v2-table sv-levels"><thead><tr><th scope="col">What would change</th><th scope="col">Now</th><th scope="col">Level</th></tr></thead><tbody>'
-      + lv.map(r => `<tr><th scope="row">${esc(r.what)}</th><td>${esc(r.now)}</td><td>${esc(r.level)}</td></tr>`).join('') + '</tbody></table></div>';
+    $('cmLevels').innerHTML = levelsHtml(lv);
   }
 
   // ── Its sections: by period, gold and silver options, activity, sectors and iCOMDEX ──
@@ -1156,7 +1356,7 @@
     MCX.storage.set('mcx.cmd.table', CM.table);
     renderPeriodByCommodity();
   });
-  onResize($('trends'), () => EX && renderTrendsChart());
+  onResize($('trends'), () => { if (RV.sel === 'growth') renderTrendsChart(); else drawRvEv(); });
   onResize($('season'), () => EX && renderSeason());
   onResize($('commodities'), () => { if (CM.sel === 'where') renderCmdChart(); else drawCmdEv(); });
   onResize($('cmdSectors'), () => { renderRotation(); renderIco(); });

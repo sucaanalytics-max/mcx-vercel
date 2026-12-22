@@ -380,6 +380,7 @@ def test_page_fields():
           == {r["date"]: r["special"] for r in full["daily_trend"] if "special" in r}, cols["special"])
     check("exchange: drops the unread keys", "daily_trend" not in slim and "as_of" not in slim
           and "of_ratio" not in slim["quarterly"][0] and "mom_fut" not in slim["monthly"][0])
+    check("exchange: the calendar's gap goes out with the page fields", "calendar_10v45" in slim and isinstance(full["calendar_10v45"], float), full["calendar_10v45"])
     import json as _json
     small, big = len(_json.dumps(ex.page_fields(full))), len(_json.dumps(full))
     check("exchange: page payload at most 60% of the full one", small <= 0.6 * big, f"{small} / {big}")
@@ -392,8 +393,9 @@ def test_page_fields():
     kept = set().union(*ex.PAGE_KEYS.values()) | set(slim) | {"daily_trend"}
     read = set()
     for a, b in (("function trendsLede", "// Rolling n-session"), ("function seasonLede", "// Within the month (p:"),
-                 ("function periodRows", "function mountTrends"), ("function renderSeason", "// Within the month: % above")):
-        read |= set(_re.findall(r"\b(?:r|q|prev|ly|hi|lo|top|ex|EX|rows\[0\])\.(\w+)", js[js.index(a):js.index(b)]))
+                 ("function periodRows", "// ── The page: four question cards"), ("function growthOf", "// The daily rows as MCX.trend"),
+                 ("function baseOf", "function trendsHead"), ("const trailHtml", "// [what it reads"), ("function readRv", "// Two feeds"), ("function renderSeason", "// Within the month: % above")):
+        read |= set(_re.findall(r"\b(?:r|q|x|prev|ly|hi|lo|top|ex|EX|rows\[0\])\.(\w+)", js[js.index(a):js.index(b)]))
     read -= {"length", "map", "filter", "reduce", "slice", "find", "indexOf"}
     check("exchange: projection keeps every period-row key revenue.js reads", read <= kept, sorted(read - kept))
 

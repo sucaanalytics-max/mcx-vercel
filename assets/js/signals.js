@@ -521,38 +521,16 @@
   // book's 45-day trend (today against 20 sessions earlier) and the bands' own ±1 SD. Nothing here is fitted.
   // They were combined on 22 Dec 2026 after looking at the history, so only signal days from then on are a fair test.
   const VIEW_RULES_FIXED = '2026-12-22', VIEW_RULES_FIXED_TEXT = '22 December 2026';
-  const TREND_LAG = 20, VIEW_H = 20, ADR_N = 45, STRETCH = 1;
-  const trendUp = (rows, i) => (i < TREND_LAG || !(rows[i].adr45 > 0) || !(rows[i - TREND_LAG].adr45 > 0) ? null : rows[i].adr45 > rows[i - TREND_LAG].adr45);
+  const VIEW_H = 20, STRETCH = 1, { up: trendUp, of: trendOf, turnsIn } = MCX.trend;      // the trend rule: core.js
   const VTREND = { RISING: ['up', '▲', 'Rising'], COOLING: ['', '▲', 'Rising, cooling'], FALLING: ['down', '▼', 'Falling'], RECOVERING: ['', '▼', 'Falling, picking up'] };
   const VPRICE = { STRETCHED: ['caution', '!', 'Stretched'], NEAR: ['', '■', 'Just short of stretched'], NORMAL: ['', '■', 'Not stretched'], LOW: ['', '■', 'Low for its revenue'] };
 
-  function trendOf(rows) {
-    const n = rows.length - 1, up = n < 0 ? null : trendUp(rows, n);
-    if (up === null) return null;
-    let i = n;
-    while (trendUp(rows, i - 1) === up) i--;
-    const t = rows[n], ratio = t.adr10 / t.adr45;
-    return { up, chg: (t.adr45 / rows[n - TREND_LAG].adr45 - 1) * 100, ratio, days: n - i + 1, start: rows[i].date, capped: trendUp(rows, i - 1) === null,
-             key: up ? (ratio < 1 ? 'COOLING' : 'RISING') : (ratio > 1 ? 'RECOVERING' : 'FALLING') };
-  }
   // room: how far the price is below the stretched level (today's +1 SD), in % of the price
   function stretchOf(t) {
     if (!t || t.z === null || t.z === undefined) return null;
     const room = (t.hi1 / t.close - 1) * 100;
     return { room, level: t.hi1, gap: (t.close / t.line - 1) * 100, z: t.z,
              key: t.z >= STRETCH ? 'STRETCHED' : t.z <= -STRETCH ? 'LOW' : room <= 2 ? 'NEAR' : 'NORMAL' };
-  }
-  // Sessions until the trend changes sign if every coming session earned `pace`; null if not within `max`.
-  // Arithmetic on known days, not a forecast: each new session replaces the one 45 back.
-  function turnsIn(rows, pace, max = 60) {
-    const up = trendUp(rows, rows.length - 1), rev = rows.map(r => r.rev_cr), adr = rows.map(r => r.adr45);
-    if (up === null || rev.length < ADR_N || !(pace > 0) || rev.slice(-ADR_N).some(v => v === null || v === undefined)) return null;
-    for (let k = 1; k <= max; k++) {
-      rev.push(pace);
-      adr.push(rev.slice(-ADR_N).reduce((a, b) => a + b, 0) / ADR_N);
-      if ((adr[adr.length - 1] > adr[adr.length - 1 - TREND_LAG]) !== up) return k;
-    }
-    return null;
   }
   // What followed each combination: the share from the next close over 20 sessions (forward()), the next 20
   // sessions' revenue against that day's 45-day average, and how many separate spells the days come from.
@@ -579,7 +557,7 @@
   // [how weak the link is, 0-3; the answer]
   const LINKS = ['revenue', 'profit', 'value', 'price'];
   const ANSWERS = {
-    revenue: { RISING: [0, 'Yes'], COOLING: [1, 'Yes, but cooling'], RECOVERING: [2, 'No, but picking up'], FALLING: [3, 'No'] },
+    revenue: Object.fromEntries(['RISING', 'COOLING', 'RECOVERING', 'FALLING'].map((k, i) => [k, [i, MCX.trend.ANSWER[k]]])),
     profit: { YES: [0, 'Yes'], CLOSE: [2, 'Too close to call'], NO: [3, 'No'] },
     value: { YES: [0, 'Yes'], NOT_QUITE: [2, 'Not quite'], NO: [3, 'No'] },
     price: { NORMAL: [0, 'Yes'], LOW: [0, 'Yes'], NEAR: [2, 'Barely'], STRETCHED: [3, 'No'] },
@@ -691,9 +669,7 @@
     if (v.key) out.push(v.key === 'YES' ? { what: 'Price gets ahead of today’s revenue', level: `Above ${r0(v.d.fair)}`, dist: away(v.d.fair, v.d.price) }
       : { what: 'Price is back within 5% of fair value', level: `${r0(v.d.fair)} or below`, dist: away(v.d.fair, v.d.price) });
     if (t.key && turns) {
-      const at = n => (n === null ? 'not within 60' : `about ${n}`);
-      out.push({ what: `Revenue trend turns ${t.d.up ? 'down' : 'up'}`, level: turns.a10 === null && turns.a45 === null ? 'Not within 60 trading days at either pace'
-        : `${turns.a10 === null ? 'Not within 60' : `About ${turns.a10}`} trading days at the 10-day pace, ${at(turns.a45)} at the 45-day pace`,
+      out.push({ what: `Revenue trend turns ${t.d.up ? 'down' : 'up'}`, level: MCX.trend.turnText(turns),
         dist: `${t.d.up ? 'Rising' : 'Falling'} for ${t.d.capped ? 'more than ' : ''}${dayWord(t.d.days)}` });
     }
     if (p.key) out.push({ what: `${qName(p.d.quarter)} ends`, level: p.d.left > 0 ? `${p.d.left} session${p.d.left === 1 ? '' : 's'} left` : 'Trading complete', dist: `Likely profit ₹${num(p.d.lo, 0)} to ${num(p.d.hi, 0)} Cr` });
@@ -1740,5 +1716,6 @@
     }).observe($('bands'));
   }
 
+  MCX.trend.chart = revChart;      // the Revenue page draws the same chart
   MCX.signals = { view: { mount: loadView }, records: { mount: loadRecords }, momentum: { mount: loadMomentum }, ensemble: { mount: loadModels }, options: { mount: loadOptions }, bands: { mount: loadBands } };
 })();
