@@ -1,4 +1,4 @@
-/* MCX Revenue Monitor: the Signals pages — Momentum and Model ensemble.
+/* MCX Revenue Monitor: the Signals page (its scoreboard) and its sections.
    Data: /api/models?view=momentum (lib/cron_momentum.py: revenue regime + price overlay) and
    /api/models (lib/cron_models.py: price-gap ECM + multi-factor + their blend).
    Every rule and weight stated on the page is the one in those two jobs.
@@ -517,7 +517,78 @@
     });
   }
 
-  MCX.signalsModel = { HOT, COLD, W, streak, cushion, changes, momLede, overlayText, forward, contributions, ensLede, ecmText, pill,
+  // ── The scoreboard: one row per signal, from the same payloads and rules as its section ──
+  // dir: +1 positive for the share, −1 negative, 0 neutral. There is no combined score: the four share an input.
+  const DIR = { STRONG_BUY: 1, BUY: 1, SELL: -1, STRONG_SELL: -1 };
+  function sinceText(rows, key, name) {
+    const st = streak(rows, key);
+    if (!st) return '';
+    if (st.capped) return `More than ${dayWord(st.n)}`;
+    return `${dayWord(st.n)}, from ${fmt.dayMonth(st.start)}; was ${name(rows[st.startIdx - 1][key]).toLowerCase()}`;
+  }
+  // The share price after days that read as today does, against all days (the section's own table)
+  function readingRecord(rows, key, now, priceKey, keep) {
+    const ev = forward(rows, key, [now], 10, priceKey, 1, keep), r = ev.rows[0];
+    return r && ev.all ? `After ${num(r.n)} ${label(COMPOSITE, now).toLowerCase()} day${r.n === 1 ? '' : 's'}, the share moved ${signed(r.avg)}% on average over 10 trading days; after all days, ${signed(ev.all.avg)}%` : 'No earlier days like today’s yet';
+  }
+  function scoreMomentum(d) {
+    const s = d.snapshot, h = d.history || [], cv = momCaveat(h);
+    return { id: 'mom', name: 'Momentum', to: '/signals/momentum', reads: 'The last 10 days of revenue against the last 45', date: s.date,
+      pill: pill(COMPOSITE, s.composite_signal), dir: DIR[s.composite_signal] || 0, since: sinceText(h, 'composite_signal', k => label(COMPOSITE, k)),
+      detail: `10-day average ${crs(s.ma10_rev_cr)}, ${num(s.ratio_10d_45d, 2)}× the 45-day`,
+      record: readingRecord(h, 'composite_signal', s.composite_signal, 'close_price', afterRules),
+      proof: cv && cv.broken ? ['caution', 'Has not held up'] : ['', 'Thin evidence'], proofSub: `Out of sample, since ${MOM_RULES_FIXED_TEXT}` };
+  }
+  function scoreEnsemble(d, all) {
+    const s = d.snapshot, e = s.ensemble || {}, h = (all || d).history || [];
+    return { id: 'ens', name: 'Model ensemble', to: '/signals/ensemble', reads: 'Revenue, turnover and the price gap to fair value, each against its last 60 days', date: s.date,
+      pill: pill(COMPOSITE, e.signal), dir: DIR[e.signal] || 0, since: sinceText(h, 'ensemble_signal', k => label(COMPOSITE, k)),
+      detail: e.score === null || e.score === undefined ? '' : `Score ${signed(e.score, 2)}; neutral is −0.5 to +0.5`,
+      record: all ? readingRecord(h, 'ensemble_signal', e.signal, 'price', null) : null,
+      proof: ['', 'In-sample only'], proofSub: 'Its weights were chosen on this same history' };
+  }
+  function scoreOptions(d) {
+    if (!d.success || !d.latest) return { id: 'opt', name: 'Options', to: '/signals/options', reads: 'The paper-trading book', error: 'The paper trader has not published yet' };
+    const f = d.latest, sig = f.signals || {}, bulls = g => Object.keys(VARIANT).filter(k => isBull((g || {})[k])).length, n = bulls(sig);
+    const word = k => ['Not bullish', 'Half bullish', 'Bullish'][k], h = (d.history || []).map(r => ({ date: r.date, bulls: bulls(r.signals) }));
+    const track = trackRows(d.track, d.backtest, d.trades), closed = track.reduce((a, t) => a + t.n, 0);
+    const mean = track.reduce((a, t) => a + t.n * t.mean_ret, 0) / closed, wins = Math.round(track.reduce((a, t) => a + t.n * t.hit, 0));
+    const held = mergeVariants((f.positions || []).filter(p => !p.shadow), posKey).length;
+    const ch = k => (sig[k] ? `${signed(sig[k].signal * 100)}%` : '—');
+    return { id: 'opt', name: 'Options', to: '/signals/options', reads: 'The 45- and 60-day average revenue against 20 and 40 days before', date: f.trading_date,
+      pill: n === 2 ? pill(TREND, 'BULL') : `<span class="pill">${word(n)}</span>`, dir: n === 2 ? 1 : 0, since: sinceText(h, 'bulls', word),
+      detail: `The averages moved ${ch('v45_20')} and ${ch('v60_40')}` + `; ${held ? `holding ${held} paper spread${held === 1 ? '' : 's'} to ${fmt.dayMonth(f.exit_date)}` : 'no paper position open'}`,
+      record: closed ? `${num(closed)} closed paper trade${closed === 1 ? '' : 's'}: ${signed(mean * 100)}% on capital at risk on average, ${num(wins)} won` : 'No closed paper trades yet',
+      proof: ['', 'Too early to judge'], proofSub: 'Live paper trades; reviewed after six series' };
+  }
+  function scoreBands(d) {
+    const base = { id: 'bands', name: 'ADR bands', to: '/signals/bands', reads: 'The share price against the level its 45-day revenue implies' };
+    const m = (d.stocks || []).find(x => x.name === 'MCX');
+    if (!m || !m.available || !m.today || !fitOk(m)) return { ...base, error: 'No band for MCX today' };
+    const t = m.today, v = name => (((d.verdict || {}).rules || []).find(r => r.rule === name) || {}).verdict;
+    const others = okStocks(d.stocks).filter(x => x.name !== 'MCX' && bandCounted(x) && x.today.state !== 'IN BAND').map(x => `${x.name} ${label(BAND, x.today.state).toLowerCase()}`);
+    const edge = v('Trade at ±2 SD'), turn = v('Turning up');
+    return { ...base, date: t.date, pill: pill(BAND, t.state), dir: isBuy(t.state) ? 1 : isExit(t.state) ? -1 : 0, since: sinceText(m.history || [], 'state', k => label(BAND, k)),
+      detail: `Price ${num(Math.abs(t.close / t.line - 1) * 100, 0)}% ${t.close >= t.line ? 'above' : 'below'} its line, ${sdTxt(t.z)} SD${others.length ? `. Elsewhere: ${others.join(', ')}` : ''}`,
+      record: edge && turn ? `Trading at ±2 SD: ${edge[0].toLowerCase()}${edge.slice(1)}. Turning up: ${turn[0].toLowerCase()}${turn.slice(1)}` : 'No test result available',
+      proof: ['caution', 'Not proven for MCX'], proofSub: d.verdict && d.verdict.tested ? `Tested ${fmt.dayMonth(d.verdict.tested)} ${d.verdict.tested.slice(0, 4)}` : '' };
+  }
+  // Headline and deck once every row has arrived. A row that failed is left out and counted.
+  function scoreLede(rows) {
+    const ok = rows.filter(r => !r.error), N = ['No', 'One', 'Two', 'Three', 'All four'];
+    if (!ok.length) return { head: 'The signals could not be loaded.', deck: '' };
+    const names = x => { const l = ok.filter(r => r.dir === x).map(r => r.name); return l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}`; };
+    const dn = names(-1), up = names(1), flat = names(0);
+    const parts = [dn && `negative on ${dn}`, up && `positive on ${up}`, flat && `neutral on ${flat}`].filter(Boolean);
+    const head = parts.length === 1 ? (ok.length === 4 ? `All four signals are ${parts[0].split(' ')[0]}.` : `${N[ok.length]} signal${ok.length === 1 ? ' is' : 's are'} ${parts[0].split(' ')[0]}; the rest did not load.`)
+      : `${dn && up ? 'The signals disagree' : 'The signals are mixed'}: ${parts.join(', ')}.`;
+    const get = id => ok.find(r => r.id === id), m = get('mom'), o = get('opt');
+    const why = m && o && m.dir < 0 && o.dir > 0 ? ' Momentum is negative because the last 10 days run below the 45-day average; Options is positive because the longer averages are still above where they stood 20 and 40 days before.'
+      : m && o && m.dir > 0 && o.dir === 0 ? ' Momentum looks at the last 10 days; Options looks at longer averages, which turn later.' : '';
+    return { head, deck: `All of them start from MCX’s own revenue, read over different windows, so agreement would not be independent confirmation.${why} None has a proven record on data it was not built on.` };
+  }
+
+  MCX.signalsModel = { scoreMomentum, scoreEnsemble, scoreOptions, scoreBands, scoreLede, HOT, COLD, W, streak, cushion, changes, momLede, overlayText, forward, contributions, ensLede, ecmText, pill,
                        MOM_RULES_FIXED, afterRules, inStudy, tradeBacktest, momCaveat,
                        COMPOSITE, REGIME, OVERLAY, ECM, ACTIVITY, optLede, legsText, trackRows, mergeVariants, recKey, posKey, variantText, eventStat, BOOK, BAND, bandHead, snapRow, fitOk, turnUpText,
                        gaugeX, stateRuns, calcLine, bandMethodText, BAND_VIEWS, viewRows, bandThrough, bandDateText,
@@ -603,6 +674,48 @@
   }
   const fetchKey = r => (r === '2Y' || r === 'Max' ? r : '1Y');
   const n0 = r => RANGE_TRADING_DAYS[r];
+
+  // ════════════════════════════════════════════════════════════════════════
+  //  Scoreboard: the Signals page
+  // ════════════════════════════════════════════════════════════════════════
+  // Each row draws when its data arrives. The full histories are the requests the sections make for
+  // "What followed each signal", so a row's record and its section's table are the same figures.
+  const SB = { rows: {} };
+  const SB_ORDER = [['mom', 'Momentum', '/signals/momentum'], ['ens', 'Model ensemble', '/signals/ensemble'], ['opt', 'Options', '/signals/options'], ['bands', 'ADR bands', '/signals/bands']];
+  function loadScoreboard() {
+    const put = (id, make) => d => { if (d.success === false && id !== 'opt') throw new Error(d.error || 'No data'); SB.rows[id] = make(d); renderScoreboard(); return d; };
+    const fail = id => e => {
+      console.warn('Scoreboard,', id, e);
+      const [, name, to] = SB_ORDER.find(r => r[0] === id);
+      if (!SB.rows[id]) { SB.rows[id] = { id, name, to, reads: '', error: 'Could not be loaded' }; renderScoreboard(); }
+    };
+    renderScoreboard();
+    return Promise.all([
+      fetchRanged(MO_ALL).then(put('mom', scoreMomentum)).catch(fail('mom')),
+      fetchRanged('/api/models?range=60D').then(put('ens', d => scoreEnsemble(d, null)))
+        .then(d => fetchRanged('/api/models?range=Max').then(put('ens', all => scoreEnsemble(d, all)))).catch(fail('ens')),
+      fetchRanged('/api/models?view=options').then(put('opt', scoreOptions)).catch(fail('opt')),
+      fetchRanged('/api/models?view=bands&range=30D').then(put('bands', scoreBands)).catch(fail('bands')),
+    ]);
+  }
+  function renderScoreboard() {
+    const rows = SB_ORDER.map(([id, name, to]) => SB.rows[id] || { id, name, to, reads: '', wait: true });
+    const box = $('sbBoard'), had = box.contains(document.activeElement) ? document.activeElement.getAttribute('href') : null;
+    const skel = '<span class="skel"></span>';
+    box.innerHTML = '<table class="v2-table sb"><thead><tr><th scope="col">Signal</th><th scope="col">Today</th><th scope="col">Track record</th><th scope="col">On unseen data</th></tr></thead><tbody>'
+      + rows.map(r => `<tr class="row-link"><th scope="row"><a href="#${r.to}">${esc(r.name)}</a><small>${esc(r.reads)}</small></th>`
+        + (r.error ? `<td colspan="3">${esc(r.error)}</td>` : r.wait ? `<td>${skel}</td><td>${skel}</td><td>${skel}</td>`
+          : `<td>${r.pill}<small>${esc(r.since)}</small><small>${esc(r.detail)}</small></td><td>${r.record === null ? skel : esc(r.record)}</td>`
+            + `<td><span class="pill${r.proof[0] ? ' pill--' + r.proof[0] : ''}">${esc(r.proof[1])}</span><small>${esc(r.proofSub)}</small></td>`)
+        + '</tr>').join('') + '</tbody></table>';
+    const again = had && box.querySelector(`a[href="${had}"]`);     // a redraw keeps the keyboard focus
+    if (again) again.focus({ preventScroll: true });
+    if (rows.some(r => r.wait)) return;
+    const l = scoreLede(rows), at = rows.filter(r => r.id !== 'opt' && r.date).map(r => r.date).sort()[0];
+    MCX.fresh.kicker($('sbKicker'), 'Signals · end of day', 'momentum', at);
+    $('sbHead').textContent = l.head;
+    $('sbDeck').textContent = l.deck;
+  }
 
   // ════════════════════════════════════════════════════════════════════════
   //  Momentum
@@ -816,7 +929,7 @@
     renderEnHist();
     $('enEcmPill').innerHTML = pill(ECM, ecm.signal);
     $('enEcm').innerHTML = `<p class="sg-para">${esc(ecmText(s, last.ecm_band_mean))}</p>`
-      + '<p class="note">Fair value here is the data-driven base on the Fair value page. The gap’s z-score uses the last 60 trading days (at least 30).</p>';
+      + '<p class="note">Fair value here is the data-driven base on Valuation. The gap’s z-score uses the last 60 trading days (at least 30).</p>';
     $('enMfPill').innerHTML = pill(ACTIVITY, mf.signal);
     $('enMf').innerHTML = factorsHtml(mf);
     $('enFoot').textContent = `Computed after each close by the model job, after the fair-value job; data through ${fmt.day(s.date)}.`;
@@ -1302,5 +1415,5 @@
     }).observe($('bands'));
   }
 
-  MCX.signals = { momentum: { mount: loadMomentum }, ensemble: { mount: loadModels }, options: { mount: loadOptions }, bands: { mount: loadBands } };
+  MCX.signals = { scoreboard: { mount: loadScoreboard }, momentum: { mount: loadMomentum }, ensemble: { mount: loadModels }, options: { mount: loadOptions }, bands: { mount: loadBands } };
 })();

@@ -20,11 +20,11 @@
 <script defer src="/_vercel/insights/script.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400&family=Source+Serif+4:opsz,wght@8..60,600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/assets/css/tokens.css?v=67046394">
-<link rel="stylesheet" href="/assets/css/base.css?v=67046394">
-<link rel="stylesheet" href="/assets/css/components.css?v=67046394">
-<link rel="stylesheet" href="/assets/css/shell.css?v=67046394">
-<link rel="stylesheet" href="/assets/css/v2.css?v=67046394">
+<link rel="stylesheet" href="/assets/css/tokens.css?v=67046395">
+<link rel="stylesheet" href="/assets/css/base.css?v=67046395">
+<link rel="stylesheet" href="/assets/css/components.css?v=67046395">
+<link rel="stylesheet" href="/assets/css/shell.css?v=67046395">
+<link rel="stylesheet" href="/assets/css/v2.css?v=67046395">
 </head>
 <body>
 
@@ -41,7 +41,7 @@
       <a class="rail-link" href="#/revenue/commodities" data-section="commodities"><svg class="rail-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg>Commodities</a>
       <a class="rail-link" href="#/value/quarter" data-section="quarter"><svg class="rail-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10"/></svg>Quarter</a>
       <a class="rail-link" href="#/value/fair-value" data-section="value"><svg class="rail-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M7 21h10"/><path d="M5 7h14"/><path d="M5 7l-3 7a3 3 0 0 0 6 0z"/><path d="M19 7l-3 7a3 3 0 0 0 6 0z"/></svg>Valuation</a>
-      <a class="rail-link" href="#/signals/momentum" data-section="signals"><svg class="rail-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18a8 8 0 1 1 16 0"/><path d="M12 18l4-6"/></svg>Signals</a>
+      <a class="rail-link" href="#/signals/scoreboard" data-section="signals"><svg class="rail-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18a8 8 0 1 1 16 0"/><path d="M12 18l4-6"/></svg>Signals</a>
     </div>
   </nav>
   <div class="rail-credit" role="img" aria-label="by Tusk Investments">
@@ -858,12 +858,28 @@
 </div>
 </div><!-- /tabMargins -->
 
+<!-- ═══ SIGNALS: the scoreboard ═══════════════════════════════════════════ -->
+<div id="pageSignals" class="page page--v2" hidden>
+<div class="v2">
+<header class="lede">
+  <div class="kicker" id="sbKicker"><span class="skel"></span></div>
+  <h1 class="headline" id="sbHead">Loading the signals&hellip;</h1>
+  <p class="deck" id="sbDeck"></p>
+</header>
+<section class="sec" aria-labelledby="sbTitle" style="margin-top:36px">
+  <div class="sec-head"><div><h2 id="sbTitle">Scoreboard</h2><div class="sec-sub">What each signal reads today and how it has done. Open a row for its workings. There is no combined score</div></div></div>
+  <div id="sbBoard"></div>
+</section>
+</div>
+</div><!-- /pageSignals -->
+
+
 
 <div id="tabMomentum" class="page page--v2" hidden>
 <div class="v2" id="momentum">
 <header class="lede">
   <div class="kicker" id="moKicker"><span class="skel"></span></div>
-  <h1 class="headline" id="moHead">Loading momentum&hellip;</h1>
+  <h2 class="headline" id="moHead">Loading momentum&hellip;</h2>
   <p class="deck" id="moDeck"></p>
   <p class="note mo-caveat" id="moCaveat" role="note" hidden></p>
 </header>
@@ -961,7 +977,7 @@
   <a class="bb-link" href="#/today" data-section="today"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg><span>Today</span></a>
   <a class="bb-link" href="#/revenue/trends" data-section="revenue"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Revenue</span></a>
   <a class="bb-link" href="#/value/fair-value" data-section="value"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h12M6 9h12M6 4h4a5 5 0 0 1 0 10H6l8 7"/></svg><span>Valuation</span></a>
-  <a class="bb-link" href="#/signals/momentum" data-section="signals"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg><span>Signals</span></a>
+  <a class="bb-link" href="#/signals/scoreboard" data-section="signals"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg><span>Signals</span></a>
   <button type="button" class="bb-link" id="moreBtn" data-section="more" data-action="more" aria-haspopup="dialog" aria-expanded="false" aria-controls="moreSheet"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg><span>More</span></button>
 </nav>
 <dialog class="sheet" id="moreSheet" aria-label="More">
@@ -1106,15 +1122,15 @@ ratio:    z = (ln(close &divide; fit) &minus; mean) &divide; SD of that log rati
 </dialog>
 
 <!-- ═══ JAVASCRIPT ═══════════════════════════════════════════════════════════ -->
-<script src="/assets/js/core.js?v=67046394"></script>
-<script src="/assets/js/today.js?v=67046394"></script>
-<script src="/assets/js/revenue.js?v=67046394"></script>
-<script src="/assets/js/drivers.js?v=67046394"></script>
-<script src="/assets/js/competition.js?v=67046394"></script>
-<script src="/assets/js/value_tusk.js?v=67046394"></script>
-<script src="/assets/js/value.js?v=67046394"></script>
-<script src="/assets/js/lab.js?v=67046394"></script>
-<script src="/assets/js/signals.js?v=67046394"></script>
-<script src="/assets/js/shell.js?v=67046394"></script>
+<script src="/assets/js/core.js?v=67046395"></script>
+<script src="/assets/js/today.js?v=67046395"></script>
+<script src="/assets/js/revenue.js?v=67046395"></script>
+<script src="/assets/js/drivers.js?v=67046395"></script>
+<script src="/assets/js/competition.js?v=67046395"></script>
+<script src="/assets/js/value_tusk.js?v=67046395"></script>
+<script src="/assets/js/value.js?v=67046395"></script>
+<script src="/assets/js/lab.js?v=67046395"></script>
+<script src="/assets/js/signals.js?v=67046395"></script>
+<script src="/assets/js/shell.js?v=67046395"></script>
 </body>
 </html>

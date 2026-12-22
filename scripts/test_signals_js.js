@@ -348,5 +348,44 @@ check('signals: trend never on in range', M.signalRows({ name: 'MCX', today: mcx
 check('signals: the rules match lib/strategy_bands.py FLAG_TESTS', M.SIGNAL_RULES.filter(r => r.key !== 'trend').every(r => bSrc.includes(`("${r.key}"`)), true);
 check('signals: verdict names exist in lib/strategy_bands.py', M.SIGNAL_RULES.every(r => bSrc.includes(`"rule": "${r.verdict}"`)), true);
 
+// ── The scoreboard ──
+{
+  const strip = h => h.replace(/<[^>]+>/g, '');
+  const day = i => new Date(Date.UTC(2026, 2, 12 + i)).toISOString().slice(0, 10);          // 12 March on: after the rules were set
+  const mk = (key, price, sigs) => sigs.map((x, i) => ({ date: day(i), [key]: x, [price]: 100 + i, regime: 'COLD' }));
+  const sigs = [...Array(4).fill('HOLD'), ...Array(14).fill('SELL'), ...Array(3).fill('HOLD'), ...Array(3).fill('SELL')];
+  const mom = M.scoreMomentum({ snapshot: { date: day(23), composite_signal: 'SELL', ma10_rev_cr: 12.54, ratio_10d_45d: 0.8541 }, history: mk('composite_signal', 'close_price', sigs) });
+  check('scoreboard momentum: reading, run and what it was', [strip(mom.pill), mom.dir, mom.since, mom.detail], ['▼Sell', -1, `3 trading days, from ${MCX.fmt.dayMonth(day(21))}; was hold`, '10-day average ₹12.54 Cr, 0.85× the 45-day']);
+  const ev = M.forward(mk('composite_signal', 'close_price', sigs), 'composite_signal', ['SELL'], 10, 'close_price', 1, M.afterRules);
+  check('scoreboard momentum: the record is the section\'s own figure', mom.record, `After ${ev.rows[0].n} sell days, the share moved +${ev.rows[0].avg.toFixed(1)}% on average over 10 trading days; after all days, +${ev.all.avg.toFixed(1)}%`);
+  const all = { history: mk('ensemble_signal', 'price', sigs) }, snap = { snapshot: { date: day(23), ensemble: { signal: 'SELL', score: -0.709 } }, history: all.history.slice(-2) };
+  check('scoreboard ensemble: the run is capped, and the record waits, until the full history arrives', [M.scoreEnsemble(snap, null).since, M.scoreEnsemble(snap, null).record], ['More than 2 trading days', null]);
+  check('scoreboard ensemble: with it', [M.scoreEnsemble(snap, all).since.split(',')[0], M.scoreEnsemble(snap, all).detail, /^After \d+ sell days/.test(M.scoreEnsemble(snap, all).record)], ['3 trading days', 'Score −0.71; neutral is −0.5 to +0.5', true]);
+  const sg = (a, b) => ({ v45_20: { signal: a }, v60_40: { signal: b } });
+  const tr = (variant, book, r, h) => ({ variant, book, n: 1, mean_ret: r, hit: h }), leg = { qty: 1, type: 'CE', strike: 4000, fill: 10 };
+  const closed = (variant, book, ret) => ({ variant, book, ret, status: 'closed', expiry: 'x', entry_date: 'y', legs: [leg] });
+  const opt = { success: true, latest: { trading_date: '2026-12-22', exit_date: '2026-12-24', signals: sg(0.0655, 0.1131), positions: [] }, backtest: {},
+    history: [{ date: '2026-12-18', signals: sg(-0.01, 0.1) }, { date: '2026-12-21', signals: sg(0.01, 0.1) }, { date: '2026-12-22', signals: sg(0.0655, 0.1131) }],
+    track: [tr('v45_20', 'CDS', 0.3627, 1), tr('v60_40', 'CDS', 0.3627, 1), tr('v45_20', 'PCS', 0.4302, 1), tr('v60_40', 'PCS', 0.4302, 1)],
+    trades: [closed('v45_20', 'CDS', 0.3627), closed('v60_40', 'CDS', 0.3627), closed('v45_20', 'PCS', 0.4302), closed('v60_40', 'PCS', 0.4302)] };
+  const o = M.scoreOptions(opt);
+  check('scoreboard options: a trade both signals took counts once', o.record, '2 closed paper trades: +39.6% on capital at risk on average, 2 won');
+  check('scoreboard options: reading', [strip(o.pill), o.dir, o.since, o.detail], ['▲Bullish', 1, '2 trading days, from 21 Dec; was half bullish', 'The averages moved +6.6% and +11.3%; no paper position open']);
+  check('scoreboard options: one of two is neutral, no trades yet, no feed', [M.scoreOptions({ ...opt, latest: { ...opt.latest, signals: sg(-0.01, 0.1) }, track: [], trades: [] }).dir,
+    M.scoreOptions({ ...opt, track: [], trades: [] }).record, !!M.scoreOptions({ success: false, setup: true }).error], [0, 'No closed paper trades yet', true]);
+  const bt = { date: '2026-12-21', close: 4054.2, line: 3544.1, z: 0.956, state: 'IN BAND' };
+  const V = { tested: '2026-11-21', rules: [{ rule: 'Trade at ±2 SD', verdict: 'Not proven' }, { rule: 'Turning up', verdict: 'Most promising, not for MCX' }] };
+  const bd = M.scoreBands({ verdict: V, stocks: [{ name: 'MCX', available: true, today: bt, history: [{ date: '2026-12-18', state: 'TURNING DOWN' }, { date: '2026-12-21', state: 'IN BAND' }] },
+    { name: 'Angel One', available: true, today: { state: 'TURNING DOWN' } }, { name: 'Motilal Oswal', available: true, today: { state: 'AT UPPER' }, fit_ok: false }] });
+  check('scoreboard bands: MCX, other flags (never a stock whose line does not fit), verdicts', [strip(bd.pill), bd.dir, bd.since, bd.detail, bd.record],
+    ['■In band', 0, '1 trading day, from 21 Dec; was turning down', 'Price 14% above its line, +0.96 SD. Elsewhere: Angel One turning down', 'Trading at ±2 SD: not proven. Turning up: most promising, not for MCX']);
+  check('scoreboard bands: no fit for MCX', !!M.scoreBands({ stocks: [{ name: 'MCX', available: true, today: bt, fit_ok: false }] }).error, true);
+  const R = (id, name, dir, error) => ({ id, name, dir, error }), four = (a, b, c, d) => [R('mom', 'Momentum', a), R('ens', 'Model ensemble', b), R('opt', 'Options', c), R('bands', 'ADR bands', d)];
+  check('scoreboard headline', [four(-1, -1, 1, 0), four(1, 1, 1, 1), four(1, 0, 0, 0), [R('mom', 'Momentum', -1), R('ens', 'Model ensemble', 0, 'x'), R('opt', 'Options', -1), R('bands', 'ADR bands', -1)]].map(x => M.scoreLede(x).head),
+    ['The signals disagree: negative on Momentum and Model ensemble, positive on Options, neutral on ADR bands.', 'All four signals are positive.',
+     'The signals are mixed: positive on Momentum, neutral on Model ensemble, Options and ADR bands.', 'Three signals are negative; the rest did not load.']);
+  check('scoreboard deck says why Momentum and Options differ, only when they do', [four(-1, -1, 1, 0), four(1, 1, 1, 1)].map(x => /because the last 10 days/.test(M.scoreLede(x).deck)), [true, false]);
+}
+
 console.log(failed ? `\n${failed} FAILED` : '\nAll Signals model tests passed.');
 process.exit(failed ? 1 : 0);

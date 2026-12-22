@@ -17,7 +17,7 @@ with "Go deeper" sections below it:
 | Commodities `/revenue/commodities` | `competition`, `/lab/positioning`, `/lab/margins` |
 | Quarter `/value/quarter` | |
 | Valuation `/value/fair-value` | `house-model`, `data-driven`, `tusk-model`, `scenarios`, `regression`, `brokers` |
-| Signals `/signals/momentum` | `ensemble`, `options`, `bands`, `/lab/diagnostics` |
+| Signals `/signals/scoreboard` | `momentum`, `ensemble`, `options`, `bands`, `/lab/diagnostics` |
 
 Routes: `assets/js/shell.js` (sections have `parent`); keep every address. MCX's Akamai front end blocks Vercel and
 other cloud IPs, so **every MCX fetch runs locally**. Vercel
@@ -164,7 +164,7 @@ table, for backtests; history starts when
   Extend `CRUDE_OPTIONS_EXPIRIES`, `CRUDE_FUTURES_EXPIRIES` and
   `GOLD_` / `SILVER_OPTIONS_EXPIRIES` at the same time from MCX's Bhavcopy
   (OPTFUT / FUTCOM `ExpiryDate`): the crude futures expiry is not "the 19th or
-  the day before" in about a third of months, so never derive it from that rule.
+  the day before" in about a third of months, so never derive it.
   `options_paper.py` keeps its own NSE calendar (the stock trades on NSE).
 - **Supabase** only through `lib/supabase.py`. PostgREST returns at most 1,000
   rows per request whatever `limit=` says: page with `supabase_read_all` (it
@@ -188,7 +188,7 @@ table, for backtests; history starts when
   on screen if it dropped a view that page reads (`MCX.router.refreshed`).
 - **Freshness labels**: each page but Today ends its kicker with "data to
   <date>" (`MCX.fresh` in `core.js`), amber when behind; `MCX.fresh.GRACE`
-  mirrors `grace_days` in `lib/freshness.py` (tested). Errors on screen are
+  mirrors `grace_days` in `lib/freshness.py` (tested). On-screen errors are
   plain (`MCX.ui.fail`); details go to the console.
 - The **production checkout is the Dropbox folder** that launchd runs. Never
   switch branches there; work in a worktree. One PR per change; the user merges.
