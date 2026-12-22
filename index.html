@@ -20,11 +20,11 @@
 <script defer src="/_vercel/insights/script.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400&family=Source+Serif+4:opsz,wght@8..60,600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/assets/css/tokens.css?v=67046396">
-<link rel="stylesheet" href="/assets/css/base.css?v=67046396">
-<link rel="stylesheet" href="/assets/css/components.css?v=67046396">
-<link rel="stylesheet" href="/assets/css/shell.css?v=67046396">
-<link rel="stylesheet" href="/assets/css/v2.css?v=67046396">
+<link rel="stylesheet" href="/assets/css/tokens.css?v=67046397">
+<link rel="stylesheet" href="/assets/css/base.css?v=67046397">
+<link rel="stylesheet" href="/assets/css/components.css?v=67046397">
+<link rel="stylesheet" href="/assets/css/shell.css?v=67046397">
+<link rel="stylesheet" href="/assets/css/v2.css?v=67046397">
 </head>
 <body>
 
@@ -889,30 +889,20 @@
   <h1 class="headline" id="svHead">Loading the signals&hellip;</h1>
   <p class="deck" id="svDeck"></p>
 </header>
-<div class="two-col sv-two">
-  <section class="sec" aria-labelledby="svRevTitle">
-    <h2 id="svRevTitle">Is MCX&rsquo;s revenue rising?</h2>
-    <div class="sv-text" id="svRev"><span class="skel"></span></div>
-    <div class="chart-box" id="svRevChart"></div>
-    <div class="legend"><span><i class="sw sw--line"></i>45-day average</span><span><i class="sw sw--typical"></i>10-day average</span><span><i class="sw sw--band"></i>Trend falling</span></div>
-  </section>
-  <section class="sec" aria-labelledby="svPriceTitle">
-    <h2 id="svPriceTitle">Is it already in the price?</h2>
-    <div class="sv-text" id="svPrice"><span class="skel"></span></div>
-    <div id="svPriceFig"><div class="chart-box" id="svPriceChart"></div>
-    <div class="legend"><span><i class="sw sw--line"></i>Price</span><span><i class="sw sw--typical"></i>Revenue line</span><span><i class="sw sw--band1"></i><i class="sw sw--band2"></i>&plusmn;1 / &plusmn;2 SD; stretched is above +1</span></div></div>
-  </section>
+<div class="sv-flow" id="svFlow">
+  <div class="sv-chain" id="svChain" role="tablist" aria-label="From revenue to price: choose a link to see its evidence"><span class="skel"></span></div>
+  <div class="sv-panel" id="svPanel" role="tabpanel"><span class="skel"></span></div>
 </div>
-<section class="sec" id="svLikeSec" aria-labelledby="svLikeTitle">
-  <div class="sec-head"><div><h2 id="svLikeTitle">How days like today turned out</h2><div class="sec-sub" id="svLikeSub"></div></div></div>
-  <div id="svLike"></div>
+<section class="sec" id="svLevelsSec" aria-labelledby="svLevelsTitle">
+  <div class="sec-head"><div><h2 id="svLevelsTitle">Levels to watch</h2><div class="sec-sub">What would change an answer above, and the dates ahead. The revenue row is arithmetic on known days, not a forecast</div></div></div>
+  <div id="svLevels"><span class="skel"></span></div>
 </section>
 <section class="sec" aria-labelledby="svBookTitle">
   <div class="sec-head"><div><h2 id="svBookTitle">Options book</h2><div class="sec-sub">Paper trades in MCX options. <a href="#/signals/options">Open the book</a></div></div></div>
   <div id="svBook"><span class="skel"></span></div>
 </section>
-<section class="sec" aria-labelledby="svPeersTitle">
-  <div class="sec-head"><div><h2 id="svPeersTitle">Other exchange and broker stocks</h2><div class="sec-sub">The same two questions. Open a row for its price against its revenue line</div></div></div>
+<section class="sec" id="svPeersSec" aria-labelledby="svPeersTitle">
+  <div class="sec-head"><div><h2 id="svPeersTitle">Other exchange and broker stocks</h2><div class="sec-sub">The revenue and price links only. Open a row for its price against its revenue line</div></div></div>
   <div id="svPeers"></div>
 </section>
 </div>
@@ -1156,15 +1146,15 @@ ratio:    z = (ln(close &divide; fit) &minus; mean) &divide; SD of that log rati
 </dialog>
 
 <!-- ═══ JAVASCRIPT ═══════════════════════════════════════════════════════════ -->
-<script src="/assets/js/core.js?v=67046396"></script>
-<script src="/assets/js/today.js?v=67046396"></script>
-<script src="/assets/js/revenue.js?v=67046396"></script>
-<script src="/assets/js/drivers.js?v=67046396"></script>
-<script src="/assets/js/competition.js?v=67046396"></script>
-<script src="/assets/js/value_tusk.js?v=67046396"></script>
-<script src="/assets/js/value.js?v=67046396"></script>
-<script src="/assets/js/lab.js?v=67046396"></script>
-<script src="/assets/js/signals.js?v=67046396"></script>
-<script src="/assets/js/shell.js?v=67046396"></script>
+<script src="/assets/js/core.js?v=67046397"></script>
+<script src="/assets/js/today.js?v=67046397"></script>
+<script src="/assets/js/revenue.js?v=67046397"></script>
+<script src="/assets/js/drivers.js?v=67046397"></script>
+<script src="/assets/js/competition.js?v=67046397"></script>
+<script src="/assets/js/value_tusk.js?v=67046397"></script>
+<script src="/assets/js/value.js?v=67046397"></script>
+<script src="/assets/js/lab.js?v=67046397"></script>
+<script src="/assets/js/signals.js?v=67046397"></script>
+<script src="/assets/js/shell.js?v=67046397"></script>
 </body>
 </html>

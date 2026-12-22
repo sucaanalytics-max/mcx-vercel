@@ -10,7 +10,7 @@ global.window = global;
 global.MCX_TEST = true;
 global.document = { hidden: false, addEventListener() {}, documentElement: { dataset: {}, classList: { contains: () => false, toggle() {} } } };
 global.localStorage = { getItem: () => null, setItem() {} };
-for (const f of ['core.js', 'signals.js']) {
+for (const f of ['core.js', 'value.js', 'signals.js']) {
   const file = path.join(__dirname, '..', 'assets', 'js', f);   // our own sources, run in this context
   vm.runInThisContext(fs.readFileSync(file, 'utf8'), { filename: file });
 }
@@ -383,8 +383,70 @@ check('signals: verdict names exist in lib/strategy_bands.py', M.SIGNAL_RULES.ev
   const cut = M.likeToday(rows, d => d >= day(33));
   check('days since the rules were fixed: only those days, a running spell counts from the cut', [cut.rows[1].n, cut.rows[1].spells, cut.all.n], [3, 2, 26]);
   check('no day since the rules were fixed yet', M.likeToday(rows, d => d >= '2030-01-01').all, null);
-  check('headline', [M.viewLede({ key: 'COOLING' }, { key: 'NEAR' }).head, M.viewLede({ key: 'FALLING' }, { key: 'STRETCHED' }).head, M.viewLede({ key: 'RISING' }, null).head],
-    ['MCX’s revenue is still rising but cooling, and the price is just short of stretched.', 'MCX’s revenue is falling, and the price is stretched against it.', 'MCX’s revenue is rising.']);
+  // ── The chain ──
+  const acts = [['Q1 FY26', 1, 100], ['Q2 FY26', 2, 120], ['Q3 FY26', 3, 110], ['Q4 FY26', 4, 130], ['Q1 FY27', 1, 125], ['Q2 FY27', 2, 200]]
+    .map(([quarter, q_num, pat_cr]) => ({ quarter, q_num, fy: quarter.slice(3), pat_cr, fo_revenue_cr: 300 }));
+  const qtr = (lo, hi, o = {}) => ({ actuals: acts, current_quarter: { quarter: 'Q3 FY27', q_num: 3, fy: 'FY27', trading_days_total: 65, trading_days_elapsed: 58, completion_pct: 89, revenue_actual_cr: 310, pat_projected_cr: 1, pat_low_cr: 1, pat_high_cr: 1 },
+    non_fo: { pat_projected_cr: (lo + hi) / 2, pat_low_cr: lo, pat_high_cr: hi }, runrate_backtest: { rows: [
+      { quarter: 'Q4 FY26', point: 0.5, pat_projected_cr: 105, reported_pat_cr: 130 }, { quarter: 'Q2 FY27', point: 0.5, pat_projected_cr: 150, reported_pat_cr: 200 },
+      { quarter: 'Q2 FY27', point: 0, pat_projected_cr: null, reported_pat_cr: 200 }, { quarter: 'Q1 FY26', point: 0, pat_projected_cr: 1, reported_pat_cr: 100 }] }, ...o });
+  check('profit: the whole range has to clear the last reported quarter', [[201, 220], [200, 220], [180, 200], [180, 199]].map(([a, b]) => M.profitOf(qtr(a, b)).key), ['YES', 'CLOSE', 'CLOSE', 'NO']);
+  const pf = M.profitOf(qtr(210, 230));
+  check('profit: against the last quarter and the same quarter a year ago', [pf.prev.quarter, r2(pf.onPrev), pf.ago.quarter, r2(pf.onAgo), pf.left], ['Q2 FY27', 10, 'Q3 FY26', 100, 7]);
+  check('profit: direction record leaves out quarters with no projection or no quarter before', pf.record, [{ point: 0.5, ok: 1, n: 2 }]);
+  check('profit: a new quarter with no projection, no feed', [M.profitOf(qtr(1, 2, { non_fo: null, current_quarter: { quarter: 'Q3 FY27', q_num: 3, fy: 'FY27', pat_projected_cr: null, pat_low_cr: null, pat_high_cr: null } })), M.profitOf(null)], [null, null]);
+
+  const vRow = (date, price, base = 100) => ({ date, price, fair_bear: base * 0.8, fair_base: base, fair_bull: base * 1.2 });
+  const valn = (o = {}) => ({ snapshot: { latest_price: 110, latest_price_date: day(79), fair_value: { bear: 80, base: 100, bull: 120 },
+      eps_chain: { ma45_rev_cr: 10, diluted_shares_cr: 25, pat_margin: 0.5, non_fo_rev_cr: 50, trading_days: 250 } }, pe_bands: { mean: 1 }, history: [], ...o });
+  check('value: 5% above fair value still counts, then up to the bull value', [70, 105, 105.01, 120, 120.01].map(x => M.valueOf(valn(), x).key), ['YES', 'YES', 'NOT_QUITE', 'NOT_QUITE', 'NO']);
+  const vv = M.valueOf(valn(), 110);                                      // (110 / 1 × 25 / 0.5 − 50) / 250 = 21.8 a day
+  check('value: the revenue the price needs, by hand', [r2(vv.need), r2(vv.short), r2(vv.fair), vv.house], [21.8, 118, 105, null]);
+  check('value: the stored close when the bands give none; no feed', [M.valueOf(valn(), null).price, M.valueOf(null, 100)], [110, null]);
+  const vh = Array.from({ length: 60 }, (_, i) => vRow(day(i), i < 5 || (i >= 10 && i < 12) ? 100 : 110)), vr = M.valueRecord(M.valueRows({ history: vh }), () => true);
+  check('value: days, spells and returns from the next close', [vr.rows.map(r => [r.key, r.n, r.spells]), r2(vr.rows[0].avg), vr.all.n], [[['YES', 7, 2], ['NOT_QUITE', 32, 2], ['NO', 0, 0]], r2((4 * 10 + 10) / 7), 39]);
+
+  const hist = rows.map(r => ({ ...r, adr10: r.adr45 * 1.1, line: r.close * 0.9, hi1: r.close * (r.z >= 1 ? 0.99 : 1.2) }));
+  const stock = (h, o = {}) => ({ name: 'MCX', available: true, history: h, today: h[h.length - 1], ...o });
+  const at = (k, f) => hist.map((r, i) => (i === hist.length - 1 - k ? { ...r, ...f(r) } : r));
+  const near = at(0, r => ({ hi1: r.close * 1.01 })), full = { mcx: stock(near), quarterly: qtr(210, 230), valuation: valn({ history: [vRow(day(74), 90), vRow(day(76), 110), vRow(day(78), 110)] }) };
+  full.valuation.snapshot.fair_value = { bear: 100, base: 165, bull: 200 };     // the close is 179
+  const c = M.chainOf(full);
+  check('chain: answers', c.links.map(l => l.answer), ['Yes', 'Yes', 'Not quite', 'Barely']);
+  check('chain: a tie goes to the earlier link', [c.weakest, c.sound], ['value', false]);
+  check('chain: one close for every link', [c.close, c.by.value.d.price, c.date], [179, 179, day(79)]);
+  check('chain: the last different answer', [c.by.value.was, c.by.price.was, c.by.revenue.was, c.by.profit.was], [{ answer: 'Yes', date: day(74) }, { answer: 'Yes', date: day(78) }, null, null]);
+  const five = k => M.chainOf({ mcx: stock(at(k, r => ({ z: 1.3, hi1: r.close * 0.98 }))) }).by.price.was;
+  check('chain: looks back five sessions, not six', [five(5) && five(5).answer, five(6)], ['No', null]);
+  check('chain: the worst answer is the weakest link', M.chainOf({ ...full, quarterly: qtr(150, 180) }).weakest, 'profit');
+  const only = M.chainOf({ quarterly: qtr(210, 230) });
+  check('chain: a missing feed leaves its links unanswered', [only.links.map(l => l.answer), only.weakest, only.sound], [[null, 'Yes', null, null], 'profit', true]);
+  check('chain: nothing loaded', [M.chainOf({}).weakest, M.chainLede(M.chainOf({})).head], [null, 'Not enough data to read the case for MCX.']);
+
+  const lede = (r, p, v, x) => {
+    const k = { revenue: r, profit: p, value: v, price: x }, by = Object.fromEntries(Object.entries(k).map(([id, key]) => [id, { id, key, sev: key ? M.ANSWERS[id][key][0] : null,
+      d: { revenue: { up: r !== 'FALLING' && r !== 'RECOVERING', ratio: 0.9, chg: -3 }, profit: pf, value: { ...vv, pe: 40 }, price: { gap: 14, level: 110, room: 1 } }[id] }]));
+    const known = Object.values(by).filter(l => l.key), top = Math.max(0, ...known.map(l => l.sev));
+    return M.chainLede({ by, weakest: known.length ? known.find(l => l.sev === top).id : null, sound: top === 0 });
+  };
+  check('headline', [['COOLING', 'YES', 'NOT_QUITE', 'NEAR'], ['RISING', 'YES', 'YES', 'NORMAL'], ['RISING', 'YES', 'YES', 'STRETCHED'], ['RISING', 'CLOSE', 'NOT_QUITE', 'STRETCHED'], ['RISING', 'NO', 'NO', 'NORMAL'],
+      ['FALLING', 'YES', 'YES', 'NORMAL'], ['FALLING', 'NO', 'NOT_QUITE', 'NORMAL'], ['COOLING', null, null, 'NEAR'], [null, 'YES', null, null], [null, null, 'YES', null]].map(a => lede(...a).head),
+    ['MCX’s revenue and profit are rising, but the price already counts on more.', 'MCX’s revenue and profit are rising, and today’s revenue supports the price.',
+     'MCX’s revenue and profit are rising, but the price is stretched against its revenue line.', 'MCX’s revenue is rising and profit is close to Q2’s, but the price is stretched and counts on more revenue.',
+     'MCX’s revenue is rising but profit looks set to fall, and the price counts on far more.', 'MCX’s profit is rising though the revenue trend is falling, but today’s revenue supports the price.',
+     'MCX’s revenue and profit are falling, and the price already counts on more.', 'MCX’s revenue is rising, but the price is just short of stretched.', 'MCX’s profit is rising.', 'MCX: today’s revenue supports the price.']);
+  // Every combination reads as one sentence, with nothing undefined
+  const bad = [], keys = id => [...Object.keys(M.ANSWERS[id]), null];
+  for (const r of keys('revenue')) for (const p of keys('profit')) for (const v of keys('value')) for (const x of keys('price')) {
+    const l = lede(r, p, v, x), all = l.head + l.deck;
+    if (/undefined|NaN|null|, \.|’s \.|\bBuy\b|\bSell\b/.test(all) || !/\.$/.test(l.head) || (l.head.match(/\./g) || []).length !== 1) bad.push([r, p, v, x, all]);
+  }
+  check('headline: all combinations', bad, []);
+
+  const lv = M.levelsOf(c, { a10: 11, a45: null }, { held: 2, exit: '2026-12-24', mtm: -60 });
+  check('levels to watch', lv.map(r => [r.level, r.dist]), [['₹181 or above', '1.0% above the last close'], ['₹173 or below', '3.2% below the last close'], ['About 11 trading days at the 10-day pace, not within 60 at the 45-day pace', 'Rising for more than 60 trading days'],
+    ['7 sessions left', 'Likely profit ₹210 to 230 Cr'], [MCX.fmt.day('2026-12-24'), 'Marked at −₹60']]);
+  check('levels: only what was read', M.levelsOf(only, null, null).map(r => r.what), ['Q3 ends']);
   // The options book: a trade both signals took counts once
   const leg = [{ qty: 1, type: 'CE', strike: 4000, fill: 10 }], tr = (variant, book, r) => ({ variant, book, n: 1, mean_ret: r, hit: 1 });
   const closed = (variant, book, r) => ({ variant, book, ret: r, status: 'closed', expiry: 'x', entry_date: 'y', legs: leg });

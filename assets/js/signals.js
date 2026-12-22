@@ -516,7 +516,7 @@
     });
   }
 
-  // ── The Signals page: is revenue rising, and is it already in the price? ──
+  // ── The Signals page: the revenue trend and the price against its line ──────
   // Rows are one stock's ADR-band history. Both rules use thresholds that existed before the page: the options
   // book's 45-day trend (today against 20 sessions earlier) and the bands' own ±1 SD. Nothing here is fitted.
   // They were combined on 22 Dec 2026 after looking at the history, so only signal days from then on are a fair test.
@@ -573,11 +573,132 @@
                return { key, trend, price, n: e ? e.n : 0, spells: spells[key] || 0, avg: e ? e.avg : null, up: e ? e.up : null, rev: v ? v.reduce((a, b) => a + b, 0) / v.length : null };
              }) };
   }
-  function viewLede(t, p) {
-    if (!t) return { head: 'Not enough revenue history to read the trend.', deck: '' };
-    const rev = { RISING: 'is rising', COOLING: 'is still rising but cooling', FALLING: 'is falling', RECOVERING: 'is still falling but picking up' }[t.key];
-    const price = !p ? '' : { STRETCHED: ', and the price is stretched against it', NEAR: ', and the price is just short of stretched', NORMAL: ', and the price is not stretched', LOW: ', and the price is low for that revenue' }[p.key];
-    return { head: `MCX’s revenue ${rev}${price}.`, deck: 'Two readings to weigh, not a Buy or Sell call. Neither has been proven on data it was not chosen on.' };
+  // ── The chain: revenue → profit → value → price ───────────────────────────
+  // Four questions where "Yes" always helps the case. Each answer uses a rule that already existed: the options
+  // book's trend, the Quarter page's likely range, the Valuation page's fair-value signal, the bands' +1 SD.
+  // [how weak the link is, 0-3; the answer]
+  const LINKS = ['revenue', 'profit', 'value', 'price'];
+  const ANSWERS = {
+    revenue: { RISING: [0, 'Yes'], COOLING: [1, 'Yes, but cooling'], RECOVERING: [2, 'No, but picking up'], FALLING: [3, 'No'] },
+    profit: { YES: [0, 'Yes'], CLOSE: [2, 'Too close to call'], NO: [3, 'No'] },
+    value: { YES: [0, 'Yes'], NOT_QUITE: [2, 'Not quite'], NO: [3, 'No'] },
+    price: { NORMAL: [0, 'Yes'], LOW: [0, 'Yes'], NEAR: [2, 'Barely'], STRETCHED: [3, 'No'] },
+  };
+  const VALUE_RULES_FIXED = '2026-12-23', VALUE_RULES_FIXED_TEXT = '23 December 2026';   // the value split joined later
+  const VALUE_FROM = '2025-04-01', FAIR_TOP = 1.05, RECENT = 5;
+  const pos = v => typeof v === 'number' && isFinite(v) && v > 0;
+
+  // This quarter's projected profit against the last reported quarter: the whole likely range has to clear it.
+  function profitOf(d) {
+    const cq = d && d.current_quarter, acts = ((d && d.actuals) || []).filter(a => pos(a.pat_cr)), prev = acts[acts.length - 1];
+    if (!cq || !prev) return null;
+    const src = d.non_fo || cq, pat = src.pat_projected_cr, lo = src.pat_low_cr, hi = src.pat_high_cr;
+    if (![pat, lo, hi].every(v => typeof v === 'number')) return null;
+    const ago = acts.find(a => a.q_num === cq.q_num && +String(a.fy).slice(2) === +String(cq.fy).slice(2) - 1) || null;
+    // How often past projections called profit up or down on the quarter before, by share of the quarter done
+    const at = {}, k = Object.fromEntries(acts.map((a, i) => [a.quarter, i]));
+    ((d.runrate_backtest || {}).rows || []).forEach(r => {
+      const before = acts[k[r.quarter] - 1];
+      if (!before || typeof r.pat_projected_cr !== 'number' || typeof r.reported_pat_cr !== 'number') return;
+      const c = at[r.point] = at[r.point] || { point: r.point, ok: 0, n: 0 };
+      c.n++;
+      if ((r.pat_projected_cr > before.pat_cr) === (r.reported_pat_cr > before.pat_cr)) c.ok++;
+    });
+    return { key: lo > prev.pat_cr ? 'YES' : hi < prev.pat_cr ? 'NO' : 'CLOSE', pat, lo, hi, quarter: cq.quarter, prev, ago,
+             onPrev: (pat / prev.pat_cr - 1) * 100, onAgo: ago ? (pat / ago.pat_cr - 1) * 100 : null,
+             left: cq.trading_days_total - cq.trading_days_elapsed, done: cq.completion_pct, booked: cq.revenue_actual_cr,
+             record: Object.values(at).sort((a, b) => a.point - b.point) };
+  }
+
+  // Does today's revenue support the price, on the data-driven model's own bear / base / bull?
+  const valueKey = (price, fv) => ({ DEEP_VALUE: 'YES', UNDERVALUED: 'YES', FAIR: 'YES', OVERVALUED: 'NOT_QUITE', STRETCHED: 'NO' }[MCX.valueModel.ddSignal(price, fv)] || null);
+  function valueOf(d, close) {
+    const sn = d && d.snapshot, c = sn && sn.eps_chain, fv = sn && sn.fair_value, pe = d && d.pe_bands && d.pe_bands.mean, h = d && d.house;
+    const price = close || (sn && sn.latest_price), key = valueKey(price, fv);
+    if (!key || !c || !pos(pe) || !pos(c.ma45_rev_cr)) return null;
+    const VM = MCX.valueModel, need = VM.revenuePricedIn(price, pe, c);
+    const house = h && h.inputs ? VM.breakevenAdr(price, h.inputs, h.shares_cr, VM.houseCalc(h.inputs, h.shares_cr, h.valuation_date, h.assumptions.fy27_end)) : null;
+    return { key, price, pe, need, now: c.ma45_rev_cr, short: (need / c.ma45_rev_cr - 1) * 100, base: fv.base, fair: fv.base * FAIR_TOP, bull: fv.bull,
+             house, houseAdr: h && h.inputs ? h.inputs.adr_fy28 : null, date: sn.latest_price_date };
+  }
+  const valueRows = d => ((d && d.history) || []).filter(r => pos(r.price) && pos(r.fair_base) && pos(r.fair_bull))
+    .map(r => ({ date: r.date, close: r.price, cell: valueKey(r.price, { bear: r.fair_bear, base: r.fair_base, bull: r.fair_bull }) }));
+  // What followed each value answer, for the signal days `keep` lets through
+  function valueRecord(rows, keep) {
+    const order = Object.keys(ANSWERS.value), ev = forward(rows, 'cell', order, VIEW_H, 'close', 1, keep), spells = {};
+    rows.forEach((r, i) => { if (keep(r.date) && (!i || rows[i - 1].cell !== r.cell || !keep(rows[i - 1].date))) spells[r.cell] = (spells[r.cell] || 0) + 1; });
+    return { all: ev.all, rows: order.map(key => ({ key, n: 0, avg: null, up: null, ...ev.rows.find(r => r.key === key), spells: spells[key] || 0 })) };
+  }
+
+  // The last different answer within the past few sessions; hist: [{ date, key }], oldest first, today left out
+  function wasOther(id, key, hist) {
+    const now = ANSWERS[id][key][1], last = hist.slice(-RECENT).reverse().find(h => h.key && ANSWERS[id][h.key][1] !== now);
+    return last ? { answer: ANSWERS[id][last.key][1], date: last.date } : null;
+  }
+  // src: { mcx (the bands' MCX entry), quarterly, valuation }; a missing feed leaves its link unanswered
+  function chainOf(src) {
+    const m = src.mcx, rows = m ? m.history : [], n = rows.length, close = m && m.today ? m.today.close : null, date = m && m.today ? m.today.date : null;
+    const back = f => rows.slice(-RECENT - 1, -1).map((r, i, a) => ({ date: r.date, key: f(r, n - 1 - a.length + i) }));
+    const t = m ? trendOf(rows) : null, x = m && fitOk(m) ? stretchOf(m.today) : null, p = profitOf(src.quarterly), v = valueOf(src.valuation, close);
+    const keyOf = o => (o ? o.key : null);
+    const got = {
+      revenue: [t, () => back((r, i) => keyOf(trendOf(rows.slice(0, i + 1))))],
+      profit: [p, () => []],
+      value: [v, () => valueRows(src.valuation).filter(r => r.date < (date || v.date)).map(r => ({ date: r.date, key: r.cell }))],
+      price: [x, () => back(r => keyOf(stretchOf(r)))],
+    };
+    const links = LINKS.map(id => {
+      const [o, hist] = got[id];
+      return o ? { id, key: o.key, sev: ANSWERS[id][o.key][0], answer: ANSWERS[id][o.key][1], was: wasOther(id, o.key, hist()), d: o } : { id, key: null, sev: null, answer: null, was: null, d: null };
+    });
+    const known = links.filter(l => l.key), top = Math.max(0, ...known.map(l => l.sev));
+    return { links, by: Object.fromEntries(links.map(l => [l.id, l])), date: date || (v && v.date), close: close || (v && v.price),
+             weakest: known.length ? known.find(l => l.sev === top).id : null, sound: top === 0 };
+  }
+
+  const qName = q => String(q).split(' ')[0];
+  function chainLede(c) {
+    const [r, p, v, x] = LINKS.map(id => c.by[id].key), up = r === 'RISING' || r === 'COOLING';
+    if (!c.weakest) return { head: 'Not enough data to read the case for MCX.', deck: '' };
+    const near = p && c.by.profit.d ? `profit is close to ${qName(c.by.profit.d.prev.quarter)}’s` : '';
+    const first = !r ? { YES: 'profit is rising', CLOSE: near, NO: 'profit looks set to fall' }[p] || ''
+      : !p ? `revenue is ${up ? 'rising' : 'falling'}`
+      : up ? { YES: 'revenue and profit are rising', CLOSE: `revenue is rising and ${near}`, NO: 'revenue is rising but profit looks set to fall' }[p]
+      : { YES: 'profit is rising though the revenue trend is falling', CLOSE: `revenue is falling and ${near}`, NO: 'revenue and profit are falling' }[p];
+    const ahead = v === 'NOT_QUITE' || v === 'NO';
+    const second = ahead ? (x === 'STRETCHED' ? 'the price is stretched and counts on more revenue' : v === 'NO' ? 'the price counts on far more' : 'the price already counts on more')
+      : x === 'STRETCHED' ? 'the price is stretched against its revenue line' : x === 'NEAR' ? 'the price is just short of stretched'
+      : v === 'YES' ? 'today’s revenue supports the price' : x ? 'the price is not stretched' : '';
+    const good1 = p !== 'NO' && (!r || up), good2 = !ahead && x !== 'STRETCHED' && x !== 'NEAR';
+    const cap = t => t[0].toUpperCase() + t.slice(1);
+    const head = !first ? `MCX: ${second}.` : `MCX’s ${first}${second ? `, ${good1 === good2 ? 'and' : 'but'} ${second}` : ''}.`;
+    const w = c.by[c.weakest], d = w.d;
+    const why = c.sound ? 'Every link that could be read says yes.' : {
+      revenue: () => `The weakest link is revenue: ${d.up ? `its 45-day trend is up, but the last 10 days ran at ${num(d.ratio, 2)}× that average` : `its 45-day average is ${num(Math.abs(d.chg), 1)}% below 20 trading days ago`}.`,
+      profit: () => `The weakest link is profit: the likely range for ${qName(d.quarter)}, ₹${num(d.lo, 0)} to ${num(d.hi, 0)} Cr, ${w.key === 'NO' ? 'is below' : 'straddles'} ${qName(d.prev.quarter)}’s ₹${num(d.prev.pat_cr, 0)} Cr.`,
+      value: () => `The weakest link is value: at its usual ${num(d.pe, 1)}× earnings, the price needs ${crs(d.need)} of revenue a day, against ${crs(d.now)} now.`,
+      price: () => `The weakest link is price: it is ${num(Math.abs(d.gap), 0)}% above its revenue line, ${w.key === 'STRETCHED' ? `past the ₹${num(d.level, 0)} where it counts as stretched` : `${num(d.room, 1)}% short of stretched`}.`,
+    }[c.weakest]();
+    return { head: cap(head), deck: `${why} This is evidence to weigh, not advice.` };
+  }
+
+  // The levels that would change an answer, in the chain's order from price back to revenue, then the dates ahead
+  function levelsOf(c, turns, book) {
+    const out = [], r0 = v => `₹${num(v, 0)}`, away = (lv, from) => { const g = (lv / from - 1) * 100; return `${num(Math.abs(g), 1)}% ${g >= 0 ? 'above' : 'below'} the last close`; };
+    const x = c.by.price, v = c.by.value, t = c.by.revenue, p = c.by.profit;
+    if (x.key) out.push(x.key === 'STRETCHED' ? { what: 'Price stops being stretched', level: `Below ${r0(x.d.level)}`, dist: away(x.d.level, c.close) }
+      : { what: 'Price becomes stretched', level: `${r0(x.d.level)} or above`, dist: away(x.d.level, c.close) });
+    if (v.key) out.push(v.key === 'YES' ? { what: 'Price gets ahead of today’s revenue', level: `Above ${r0(v.d.fair)}`, dist: away(v.d.fair, v.d.price) }
+      : { what: 'Price is back within 5% of fair value', level: `${r0(v.d.fair)} or below`, dist: away(v.d.fair, v.d.price) });
+    if (t.key && turns) {
+      const at = n => (n === null ? 'not within 60' : `about ${n}`);
+      out.push({ what: `Revenue trend turns ${t.d.up ? 'down' : 'up'}`, level: turns.a10 === null && turns.a45 === null ? 'Not within 60 trading days at either pace'
+        : `${turns.a10 === null ? 'Not within 60' : `About ${turns.a10}`} trading days at the 10-day pace, ${at(turns.a45)} at the 45-day pace`,
+        dist: `${t.d.up ? 'Rising' : 'Falling'} for ${t.d.capped ? 'more than ' : ''}${dayWord(t.d.days)}` });
+    }
+    if (p.key) out.push({ what: `${qName(p.d.quarter)} ends`, level: p.d.left > 0 ? `${p.d.left} session${p.d.left === 1 ? '' : 's'} left` : 'Trading complete', dist: `Likely profit ₹${num(p.d.lo, 0)} to ${num(p.d.hi, 0)} Cr` });
+    if (book && book.held) out.push({ what: `${book.held} paper spread${book.held === 1 ? '' : 's'} close`, level: fmt.day(book.exit), dist: book.mtm === null ? '' : `Marked at ${book.mtm < 0 ? '−' : ''}₹${num(Math.abs(book.mtm), 0)}` });
+    return out;
   }
   // The paper book in four figures; a trade both signals took counts once, at one lot each
   function bookOf(d) {
@@ -590,7 +711,7 @@
              mean: n ? track.reduce((a, t) => a + t.n * t.mean_ret, 0) / n * 100 : null, wins: Math.round(track.reduce((a, t) => a + t.n * t.hit, 0)) };
   }
 
-  MCX.signalsModel = { trendOf, stretchOf, turnsIn, likeToday, viewLede, bookOf, VIEW_RULES_FIXED, VTREND, VPRICE, SCORE, HOT, COLD, W, streak, cushion, changes, momLede, overlayText, forward, contributions, ensLede, ecmText, pill,
+  MCX.signalsModel = { trendOf, stretchOf, turnsIn, likeToday, profitOf, valueOf, valueRows, valueRecord, chainOf, chainLede, levelsOf, ANSWERS, bookOf, VIEW_RULES_FIXED, VTREND, VPRICE, SCORE, HOT, COLD, W, streak, cushion, changes, momLede, overlayText, forward, contributions, ensLede, ecmText, pill,
                        MOM_RULES_FIXED, afterRules, inStudy, tradeBacktest, momCaveat,
                        COMPOSITE, REGIME, OVERLAY, ECM, ACTIVITY, optLede, legsText, trackRows, mergeVariants, recKey, posKey, variantText, eventStat, BOOK, BAND, bandHead, snapRow, fitOk, turnUpText,
                        gaugeX, stateRuns, calcLine, bandMethodText, BAND_VIEWS, viewRows, bandThrough, bandDateText,
@@ -680,71 +801,170 @@
   // ════════════════════════════════════════════════════════════════════════
   //  The Signals page
   // ════════════════════════════════════════════════════════════════════════
-  // The bands' whole history (one request) gives every stock's two readings; the options feed loads beside it,
-  // and either can fail without the other.
-  const SV = { data: null, width: 0 };
-  const SV_URL = '/api/models?view=bands&range=Max';
-  const svMcx = () => { const m = SV.data && SV.data.stocks.find(x => x.name === 'MCX'); return m && m.available && m.today && (m.history || []).length ? m : null; };
-  // Without the bands feed only the revenue block (with its error) and the options book stay on the page
-  const svRest = off => ['svPrice', 'svPeers'].forEach(id => { $(id).closest('.sec').hidden = off; if (off) $('svLikeSec').hidden = true; });
+  // Three feeds for the four links, and the options book. Each card fills, or fails, as its own feed answers; the
+  // headline, the weakest link and its evidence wait for all of them, so they are written once. Every link uses the bands' stored close, so the page speaks of one price.
+  const SV = { data: {}, err: {}, sel: null, picked: false, done: false, width: 0 };
+  const SV_FEEDS = { bands: '/api/models?view=bands&range=Max', quarterly: '/api/quarterly', valuation: '/api/valuation?range=Max', book: '/api/models?view=options' };
+  const LINK = {
+    revenue: { name: 'Revenue', q: 'Is it rising?', title: 'Is MCX’s revenue rising?', feed: 'bands', what: 'the revenue trend' },
+    profit: { name: 'Profit', q: 'Is it growing?', title: 'Is profit growing?', feed: 'quarterly', what: 'the profit projection' },
+    value: { name: 'Value', q: 'Does revenue support the price?', title: 'Does revenue support the price?', feed: 'valuation', what: 'the valuation' },
+    price: { name: 'Price', q: 'Is there room before it is stretched?', title: 'Is there room before the price is stretched?', feed: 'bands', what: 'the price against its revenue line' },
+  };
+  const svMcx = () => { const m = SV.data.bands && SV.data.bands.stocks.find(x => x.name === 'MCX'); return m && m.available && m.today && (m.history || []).length ? m : null; };
   function loadView() {
-    const book = fetchRanged('/api/models?view=options').then(renderBook).catch(e => MCX.ui.fail($('svBook'), 'the options book', e, loadView));
-    const view = fetchRanged(SV_URL).then(d => {
+    SV.err = {};
+    SV.done = false;
+    const jobs = Object.entries(SV_FEEDS).map(([k, url]) => fetchRanged(url).then(d => {
       if (!d.success) throw new Error(d.error || 'No data');
-      SV.data = d;
-      if (!svMcx()) throw new Error('No MCX band history');
-      renderView();
-    }).catch(e => { svRest(true); MCX.ui.failPage('sv', { title: 'Signals', box: $('svRev'), what: 'the revenue trend', err: e.message || String(e), retry: loadView }); });
-    return Promise.all([book, view]);
+      SV.data[k] = d;
+    }).catch(e => { delete SV.data[k]; SV.err[k] = e.message || String(e); }).then(renderParts));
+    return Promise.all(jobs).then(() => { SV.done = true; renderView(); });
   }
-  const pct0 = v => (v === null ? '—' : `<span class="${Math.abs(v) < 0.05 ? '' : v > 0 ? 'up' : 'down'}">${signed(v)}%</span>`);
-// "at its 10-day pace the trend turns down in about 11 trading days; at its 45-day pace, about 23"
-  function turnText(a, b, up) {
-    const at = n => (n === null ? 'not within 60' : `about ${n}`), w = up ? 'down' : 'up';
-    if (a === null && b === null) return `at its 10-day or 45-day pace, the trend does not turn ${w} within 60 trading days`;
-    return a === null ? `at its 45-day pace the trend turns ${w} in about ${dayWord(b)}; at its 10-day pace, ${at(a)}`
-      : `at its 10-day pace the trend turns ${w} in about ${dayWord(a)}; at its 45-day pace, ${at(b)}`;
-  }
+  const pct0 = v => (v === null ? '—' : Math.abs(v) < 0.05 ? '0.0%' : `<span class="${v > 0 ? 'up' : 'down'}">${signed(v)}%</span>`);
 
+  function renderParts() {
+    SV.chain = chainOf({ mcx: svMcx(), quarterly: SV.data.quarterly, valuation: SV.data.valuation });
+    if (SV.data.book || SV.err.book) renderBook(SV.data.book);
+    if (SV.data.bands || SV.err.bands) renderPeers();
+    renderCards();
+    if (SV.picked) renderPanel();
+  }
   function renderView() {
-    const m = svMcx(), rows = m.history, today = m.today, t = trendOf(rows), p = fitOk(m) ? stretchOf(today) : null, l = viewLede(t, p);
-    MCX.fresh.kicker($('svKicker'), 'Signals · end of day', 'share_price', today.date);
+    renderParts();
+    const m = svMcx(), c = SV.chain;
+    $('svLevelsSec').hidden = !c.weakest;
+    if (['bands', 'quarterly', 'valuation'].every(k => SV.err[k])) {
+      $('svChain').innerHTML = '';
+      return MCX.ui.failPage('sv', { title: 'Signals', box: $('svPanel'), what: 'the four links', err: SV.err.bands, retry: loadView });
+    }
+    if (c.date) MCX.fresh.kicker($('svKicker'), 'Signals · closing prices', 'share_price', c.date);
+    else $('svKicker').textContent = 'Signals';
+    const l = chainLede(c);
     $('svHead').textContent = l.head;
     $('svDeck').textContent = l.deck;
-    svRest(!t);
-    if (!t) { $('svRev').innerHTML = ''; return; }
-    $('svRev').innerHTML = `<p class="sv-ans">${pill(VTREND, t.key)}<span>for ${t.capped ? 'more than ' : ''}${dayWord(t.days)}</span></p>`
-      + `<p>The 45-day average is ${crs(today.adr45)} a day, <strong>${signed(t.chg)}%</strong> on 20 trading days ago. The last 10 days ran at ${crs(today.adr10)}, ${num(t.ratio, 2)}× the 45-day average.</p>`
-      + `<p><strong>What would change it:</strong> if revenue stays ${turnText(turnsIn(rows, today.adr10), turnsIn(rows, today.adr45), t.up)}.</p>`;
-    $('svPrice').innerHTML = !p ? `<p class="note">${esc(m.fit_note || 'No revenue line for MCX today.')}</p>`
-      : `<p class="sv-ans">${pill(VPRICE, p.key)}<span>${sdTxt(p.z)} SD from its line</span></p>`
-      + `<p>At ₹${num(today.close, 0)}, the share is <strong>${num(Math.abs(p.gap), 0)}% ${p.gap >= 0 ? 'above' : 'below'}</strong> the ₹${num(today.line, 0)} its 45-day revenue has usually gone with.</p>`
-      + `<p><strong>What would change it:</strong> at today’s revenue, the price ${p.key === 'STRETCHED' ? 'stops being stretched below' : 'becomes stretched at'} ₹${num(p.level, 0)}, ${num(Math.abs(p.room), 1)}% ${p.room >= 0 ? 'higher' : 'lower'}.</p>`;
-    const lk = p ? likeToday(rows) : null;
-    $('svLikeSec').hidden = !lk;
-    if (lk) renderLike(lk, likeToday(rows, d => d >= VIEW_RULES_FIXED));
-    renderPeers();
+    if (!SV.picked || !SV.sel) SV.sel = c.weakest || 'revenue';
+    renderCards();
+    renderPanel();
+    const turns = m && c.by.revenue.key ? { a10: turnsIn(m.history, m.today.adr10), a45: turnsIn(m.history, m.today.adr45) } : null;
+    $('svLevels').innerHTML = '<div class="table-scroll"><table class="v2-table sv-levels"><thead><tr><th scope="col">What would change</th><th scope="col">Level</th><th scope="col">Where that stands</th></tr></thead><tbody>'
+      + levelsOf(c, turns, bookOf(SV.data.book)).map(r => `<tr><th scope="row">${r.what}</th><td>${r.level}</td><td>${r.dist}</td></tr>`).join('') + '</tbody></table></div>';
+  }
+
+  // [key figure, compared with]
+  function cardFacts(l) {
+    const d = l.d, m = svMcx();
+    return {
+      revenue: () => [`${crs(m.today.adr45)} a day`, `${signed(d.chg)}% on 20 trading days ago`],
+      profit: () => [`₹${num(d.pat, 1)} Cr in ${qName(d.quarter)}`, `${signed(d.onPrev, 0)}% on ${qName(d.prev.quarter)}${d.onAgo === null ? '' : `, ${signed(d.onAgo, 0)}% on a year ago`}`],
+      value: () => [`Needs ${crs(d.need)} a day`, `Now ${crs(d.now)}, ${num(Math.abs(d.short), 0)}% ${d.short >= 0 ? 'short' : 'more than needed'}`],
+      price: () => [`₹${num(SV.chain.close, 0)}`, d.key === 'STRETCHED' ? `Stretched from ₹${num(d.level, 0)}` : `Stretched from ₹${num(d.level, 0)}, ${num(d.room, 1)}% away`],
+    }[l.id]();
+  }
+  const MARK = [['yes', '✓'], ['ok', '✓'], ['mid', '!'], ['no', '✕']];
+  function renderCards() {
+    const c = SV.chain, had = $('svChain').contains(document.activeElement);
+    $('svChain').innerHTML = c.links.map((l, i) => {
+      const L = LINK[l.id], on = l.id === SV.sel, [cls, mark] = l.key ? MARK[l.sev] : ['none', ''];
+      const body = l.key ? (([fig, sub]) => `<span class="sv-c-a sv-c-a--${cls}"><i aria-hidden="true">${mark}</i>${l.answer}</span><span class="sv-c-f">${fig}</span><span class="sv-c-s">${sub}</span>`
+          + (l.was ? `<span class="sv-c-s">Was “${l.was.answer}” on ${fmt.dayMonth(l.was.date)}</span>` : ''))(cardFacts(l))
+        : `<span class="sv-c-a sv-c-a--none">${SV.err[L.feed] ? 'Could not load' : SV.data[L.feed] ? 'No reading yet' : 'Loading…'}</span>`;
+      return `<button type="button" role="tab" class="sv-card" id="svTab-${l.id}" data-link="${l.id}" aria-controls="svPanel" aria-selected="${on}" tabindex="${on || (!SV.sel && !i) ? 0 : -1}" style="--i:${i}">`
+        + `<span class="sv-c-k">${i + 1} · ${L.name}${SV.done && l.id === c.weakest && !c.sound ? '<b>Weakest link</b>' : ''}</span><span class="sv-c-q">${L.q}</span>${body}</button>`;
+    }).join('');
+    $('svFlow').style.setProperty('--sel', LINKS.indexOf(SV.sel));
+    if (had && SV.sel) $('svTab-' + SV.sel).focus({ preventScroll: true });
+  }
+  function pickLink(id, focus) {
+    SV.sel = id; SV.picked = true;
+    renderCards(); renderPanel();
+    if (focus) $('svTab-' + id).focus({ preventScroll: true });
+  }
+  $('svChain').addEventListener('click', e => { const b = e.target.closest('[data-link]'); if (b) pickLink(b.dataset.link, true); });
+  $('svChain').addEventListener('keydown', e => {
+    const i = LINKS.indexOf(SV.sel), n = LINKS.length;
+    const to = { ArrowRight: (i + 1) % n, ArrowDown: (i + 1) % n, ArrowLeft: (i + n - 1) % n, ArrowUp: (i + n - 1) % n, Home: 0, End: n - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    pickLink(LINKS[to], true);
+  });
+
+  // ── The evidence for one link: what it reads and a chart, then its record ──
+  const legend = items => `<div class="legend">${items.map(([sw, t]) => `<span>${[].concat(sw).map(x => `<i class="sw sw--${x}"></i>`).join('')}${t}</span>`).join('')}</div>`;
+  const SAME_GAP = 'Value and Price both compare the share price with 45-day revenue, so they are two views of one gap, not two confirmations.';
+  const PANEL = {
+    revenue(d) {
+      const t = svMcx().today;
+      return [`The 45-day average is ${crs(t.adr45)} a day, <strong>${signed(d.chg)}%</strong> on 20 trading days ago. The last 10 days ran at ${crs(t.adr10)}, ${num(d.ratio, 2)}× the 45-day average.`,
+        legend([['line', '45-day average'], ['typical', '10-day average'], ['band', 'Trend falling']]), likeHtml()];
+    },
+    profit(d) {
+      const pv = d.prev, over = pv.fo_revenue_cr && d.booked > pv.fo_revenue_cr;
+      const done = p => (p === 0 ? 'At the start' : p === 1 ? 'At the end' : `${num(p * 100, 0)}% through`);
+      return [`The model puts ${esc(d.quarter)} profit at <strong>₹${num(d.pat, 1)} Cr</strong>, most likely between ₹${num(d.lo, 0)} and ${num(d.hi, 0)} Cr. ${esc(pv.quarter)} reported ₹${num(pv.pat_cr, 0)} Cr.`
+        + (over ? ` F&amp;O revenue booked so far, ₹${num(d.booked, 0)} Cr, already tops all of ${qName(pv.quarter)} (₹${num(pv.fo_revenue_cr, 0)} Cr).` : ''),
+        `<p class="note">₹ crore after tax. Hatched: this quarter’s projection, with its likely range. <a href="#/value/quarter">Open Quarter</a></p>`,
+        `<h3>How often it called the direction</h3><p class="sec-sub">Profit up or down on the quarter before, from past projections. This quarter is ${num(d.done, 0)}% through</p>`
+        + (d.record.length ? '<div class="table-scroll"><table class="v2-table sv-rec"><thead><tr><th scope="col">Projection made</th><th scope="col">Right</th></tr></thead><tbody>'
+          + d.record.map(r => `<tr><th scope="row">${done(r.point)}</th><td>${r.ok} of ${r.n}</td></tr>`).join('') + '</tbody></table></div>' : '')
+        + '<p class="note"><strong>Small sample.</strong> A handful of quarters. It says whether profit is growing, not whether the share will rise.</p>'];
+    },
+    value(d) {
+      const rows = valueRows(SV.data.valuation), live = valueRecord(rows, x => x >= VALUE_RULES_FIXED);
+      const a = valueRecord(rows, x => x >= VALUE_FROM), b = valueRecord(rows, x => x < VALUE_FROM);
+      const cell = r => (r && r.n ? `${pct0(r.avg)}<small>${num(r.n)} days${r.spells === undefined ? '' : `, ${num(r.spells)} spells`}</small>` : '—');
+      return [`At ₹${num(d.price, 0)} and its usual ${num(d.pe, 1)}× earnings, the price needs <strong>${crs(d.need)}</strong> of revenue a day. The last 45 days averaged ${crs(d.now)}.`
+        + (d.house === null ? '' : ` The house model, on its standard inputs, needs ${crs(d.house)} a day in FY28; it assumes ${crs(d.houseAdr)}.`),
+        `<p class="note">Revenue a day, ₹ crore. Filled: what MCX earns. Open: what the price needs. <a href="#/value/fair-value">Open the price board</a></p>`,
+        '<h3>What followed each answer</h3><p class="sec-sub">Share over the next 20 trading days, from the next close</p>'
+        + '<div class="table-scroll"><table class="v2-table sv-rec"><thead><tr><th scope="col">Revenue supports the price?</th><th scope="col">Since Apr 2025</th><th scope="col">Before</th>' + (live.all ? '<th scope="col">Fair test</th>' : '') + '</tr></thead><tbody>'
+        + a.rows.map((r, i) => `<tr${r.key === d.key ? ' class="is-today"' : ''}><th scope="row">${ANSWERS.value[r.key][1]}${r.key === d.key ? ' <span class="pill">Today</span>' : ''}</th><td>${cell(r)}</td><td>${cell(b.rows[i])}</td>${live.all ? `<td>${cell(live.rows[i])}</td>` : ''}</tr>`).join('')
+        + `<tr class="total"><th scope="row">All days</th><td>${cell(a.all)}</td><td>${cell(b.all)}</td>${live.all ? `<td>${cell(live.all)}</td>` : ''}</tr></tbody></table></div>`
+        + `<p class="note"><strong>Not proof.</strong> It made little difference before April 2025, when part of the revenue history is estimated. ${SAME_GAP} `
+        + `The rule is fixed from ${VALUE_RULES_FIXED_TEXT}${live.all ? '; the last column counts only days from then on' : '; days from then on will be counted separately, as the fair test'}.</p>`];
+    },
+    price(d) {
+      const t = svMcx().today;
+      return [`At ₹${num(t.close, 0)}, the share is <strong>${num(Math.abs(d.gap), 0)}% ${d.gap >= 0 ? 'above' : 'below'}</strong> the ₹${num(t.line, 0)} its 45-day revenue has usually gone with (${sdTxt(d.z)} SD). It counts as stretched from +1 SD, ₹${num(d.level, 0)}.`,
+        legend([['line', 'Price'], ['typical', 'Revenue line'], [['band1', 'band2'], '±1 / ±2 SD; stretched is above +1']]), likeHtml(` ${SAME_GAP}`)];
+    },
+  };
+  function renderPanel() {
+    const id = SV.sel, l = SV.chain.by[id], L = LINK[id], box = $('svPanel');
+    box.setAttribute('aria-labelledby', 'svTab-' + id);
+    if (!l.key) {
+      box.innerHTML = `<h2>${L.title}</h2><div id="svPanelFail"></div>`;
+      if (SV.err[L.feed]) MCX.ui.fail($('svPanelFail'), L.what, SV.err[L.feed], loadView);
+      else $('svPanelFail').innerHTML = `<p class="note">${id === 'price' && svMcx() ? esc(svMcx().fit_note || 'No revenue line for MCX today.') : SV.data[L.feed] ? 'There is not enough data for this link yet.' : 'Loading…'}</p>`;
+      return;
+    }
+    const [text, cap, record] = PANEL[id](l.d);
+    box.innerHTML = `<div class="sv-ev"><div><h2>${L.title}</h2><p class="sv-text">${text}</p><div class="chart-box" id="svChart"></div>${cap}</div><div>${record}</div></div>`;
     drawView();
   }
 
-  function likeTable(lk, mark) {
-    return `<div class="table-scroll"><table class="v2-table sv-like"><thead><tr><th scope="col">Revenue trend, price</th><th scope="col">Share, next 20 days</th><th scope="col">Days up</th>`
-      + '<th scope="col">Revenue, next 20 days <small>against the 45-day average</small></th><th scope="col">Days</th><th scope="col">Separate spells</th></tr></thead><tbody>'
-      + lk.rows.map(r => `<tr${mark && r.key === lk.today ? ' class="is-today"' : ''}><th scope="row">${r.trend}, ${r.price.toLowerCase()}${mark && r.key === lk.today ? ' <span class="pill">Today</span>' : ''}</th>`
-        + `<td>${pct0(r.avg)}</td><td>${r.up === null ? '—' : `${num(r.up, 0)}%`}</td><td>${pct0(r.rev)}</td><td>${num(r.n)}</td><td>${num(r.spells)}</td></tr>`).join('')
-      + (lk.all ? `<tr class="total"><th scope="row">All days</th><td>${pct0(lk.all.avg)}</td><td>${num(lk.all.up, 0)}%</td><td></td><td>${num(lk.all.n)}</td><td></td></tr>` : '') + '</tbody></table></div>';
+  function likeHtml(more = '') {
+    const m = svMcx(), lk = fitOk(m) ? likeToday(m.history) : null;
+    if (!lk) return '';
+    const live = likeToday(m.history, d => d >= VIEW_RULES_FIXED);
+    return `<h3>How days like today turned out</h3><p class="sec-sub">MCX since ${longDate(lk.from)} ${lk.from.slice(0, 4)}. The share runs from the next day’s close; revenue is against that day’s 45-day average</p>` + likeTable(lk, true)
+      + '<p class="note"><strong>Not proof.</strong> A few separate spells in a rising market, split after seeing this history. '
+      + `The revenue trend alone narrowly failed a test set in advance (t 1.80, 2 needed).${more}`
+      + (live.all ? `</p><h3>Since the rules were fixed (${VIEW_RULES_FIXED_TEXT}): the fair test</h3>${likeTable(live, false)}`
+        : ` The rules are fixed from ${VIEW_RULES_FIXED_TEXT}; days from then on will be counted separately, as the fair test.</p>`);
   }
-  function renderLike(lk, live) {
-    $('svLikeSub').textContent = `Averages for MCX since ${longDate(lk.from)} ${lk.from.slice(0, 4)}. The share is measured from the next day’s close, the first chance to act`;
-    $('svLike').innerHTML = likeTable(lk, true)
-      + '<p class="note"><strong>Not proof.</strong> Each row is a handful of separate spells in a rising market, and the split was chosen after seeing this history. '
-      + 'The revenue trend on its own narrowly failed a test set out in advance (t 1.80, 2 needed), and BSE and Angel One fit the pattern less well.'
-      + (live.all ? `</p><h3 class="mo-ev-h">Since the rules were fixed (${VIEW_RULES_FIXED_TEXT}): the fair test</h3>${likeTable(live, false)}`
-        : ` The rules are fixed from ${VIEW_RULES_FIXED_TEXT}; days from then on will be counted separately, as the fair test, once 21 trading days have passed.</p>`);
+  function likeTable(lk, mark) {
+    const now = r => mark && r.key === lk.today;
+    return '<div class="table-scroll"><table class="v2-table sv-rec"><thead><tr><th scope="col">Revenue trend, price</th><th scope="col">Share, next 20 days</th><th scope="col">Days up</th><th scope="col">Revenue, next 20 days</th></tr></thead><tbody>'
+      + lk.rows.map(r => `<tr${now(r) ? ' class="is-today"' : ''}><th scope="row">${r.trend}, ${r.price.toLowerCase()}${now(r) ? ' <span class="pill">Today</span>' : ''}<small>${num(r.n)} days, ${num(r.spells)} spells</small></th>`
+        + `<td>${pct0(r.avg)}</td><td>${r.up === null ? '—' : `${num(r.up, 0)}%`}</td><td>${pct0(r.rev)}</td></tr>`).join('')
+      + (lk.all ? `<tr class="total"><th scope="row">All days<small>${num(lk.all.n)} days</small></th><td>${pct0(lk.all.avg)}</td><td>${num(lk.all.up, 0)}%</td><td></td></tr>` : '') + '</tbody></table></div>';
   }
 
   function renderPeers() {
-    const list = SV.data.stocks.filter(x => x.name !== 'MCX');
+    $('svPeersSec').hidden = !SV.data.bands;
+    if (!SV.data.bands) return;
+    const list = SV.data.bands.stocks.filter(x => x.name !== 'MCX');
     $('svPeers').innerHTML = '<div class="table-scroll"><table class="v2-table sv-peers"><thead><tr><th scope="col">Stock</th><th scope="col">Is revenue rising?</th><th scope="col">Is it in the price?</th><th scope="col">After days like its own today <small>share, next 20 days</small></th></tr></thead><tbody>'
       + list.map(x => {
         const name = `<th scope="row"><a href="#/signals/bands" data-stock="${esc(x.name)}">${esc(x.name)}</a>${x.today ? `<small>${esc(bandDateText(x.today))}</small>` : ''}</th>`;
@@ -759,6 +979,7 @@
   }
 
   function renderBook(d) {
+    if (SV.err.book) { MCX.ui.fail($('svBook'), 'the options book', SV.err.book, loadView); return; }
     const b = bookOf(d);
     if (!b) { $('svBook').innerHTML = '<p class="note">The paper trader has not published yet.</p>'; return; }
     $('svBook').innerHTML = '<div class="fv-stats sv-book">'
@@ -768,13 +989,37 @@
       + stat('Would it open a trade?', val(b.bulls === 2 ? 'Yes' : b.bulls ? 'Yes, one rule' : 'No'), `on entry day, at today’s readings: ${['neither revenue trend is', 'one of two revenue trends is', 'both revenue trends (45 and 60 days) are'][b.bulls]} rising`) + '</div>';
   }
 
-  // The last year: 45- and 10-day average revenue with the falling spells shaded, and the price against its line
+  // The open link's chart. Revenue: the last year of averages, falling spells shaded.
   function drawView() {
-    const m = svMcx();
-    if (!m || !$('svRevChart').clientWidth) return;
+    const box = $('svChart');
+    if (!box || !box.clientWidth) return;
     SV.width = $('signalsView').clientWidth;
-    const all = m.history, k0 = Math.max(0, all.length - 252), rows = all.slice(k0), box = $('svRevChart');
-    const w = Math.round(box.clientWidth), pl = 40, pr = w < 420 ? 10 : 96, top = 10, ih = 170, h = top + ih + 26, iw = w - pl - pr;
+    const w = Math.round(box.clientWidth), m = svMcx(), year = r => r.slice(Math.max(0, r.length - 252));
+    if (SV.sel === 'revenue') revChart(box, w, m.history);
+    else if (SV.sel === 'price') bandChart(box, m, viewRows(year(m.history), 'line'), 'line', true);
+    else if (SV.sel === 'profit') {
+      const d = SV.chain.by.profit.d, acts = SV.data.quarterly.actuals.slice(w < 420 ? -4 : -7);
+      box.innerHTML = MCX.valueView.panelSvg(w, acts.map(a => a.quarter).concat(d.quarter), acts.map(a => a.pat_cr).concat(d.pat), 'svp', 'Profit after tax', d);
+    } else needChart(box, w, SV.chain.by.value.d, m && m.today.adr10);
+  }
+  // Revenue earned (filled) against revenue needed (open), on one scale; the bar is the gap to the 45-day average
+  function needChart(box, w, d, adr10) {
+    const rows = [adr10 && ['Last 10 days', adr10], ['Last 45 days', d.now, 0, 1], ['Price needs, data-driven', d.need, 1, 1], d.house !== null && ['Price needs, house model (FY28)', d.house, 1]].filter(Boolean);
+    const phone = w < 440, pl = phone ? 0 : 212, pr = 58, rh = phone ? 50 : 42, h = rows.length * rh + 26, vs = rows.map(r => r[1]);
+    const ticks = V.niceTicks(Math.max(...vs) + 0.5, 4, Math.min(...vs) - 1), lo = Math.min(Math.min(...vs) - 0.6, ticks[0]), hi = Math.max(Math.max(...vs) + 0.3, ticks[ticks.length - 1]);
+    const X = v => pl + 10 + (w - pl - pr - 10) * (v - lo) / (hi - lo), y = i => i * rh + (phone ? 34 : 21), f = v => v.toFixed(1);
+    const sv = [V.open(w, h, `Revenue a day in crore rupees: ${rows.map(r => `${r[0]} ${num(r[1], 2)}`).join(', ')}`)];
+    ticks.forEach(t => sv.push(`<line x1="${f(X(t))}" x2="${f(X(t))}" y1="4" y2="${h - 22}" class="c-grid"/>`, txt(X(t), h - 6, 'c-tick', `₹${num(t, t % 1 ? 1 : 0)}`, 'middle')));
+    rows.forEach(([name, v, open, strong], i) => {
+      if (open) sv.push(`<line x1="${f(X(d.now))}" x2="${f(X(v))}" y1="${y(i)}" y2="${y(i)}" class="sv-gap"/>`);
+      sv.push(`<circle cx="${f(X(v))}" cy="${y(i)}" r="6" class="${open ? 'sv-dot-open' : 'c-dot'}"/>`, txt(X(v) + 13, y(i) + 5, (strong ? 'c-label' : 'c-label2') + ' c-halo', num(v, 2)),
+        txt(0, phone ? y(i) - 16 : y(i) + 5, strong ? 'c-label' : 'c-label2', name));
+    });
+    box.innerHTML = sv.join('') + '</svg>';
+  }
+  function revChart(box, w, all) {
+    const k0 = Math.max(0, all.length - 252), rows = all.slice(k0);
+    const pl = 40, pr = w < 420 ? 10 : 96, top = 10, ih = 170, h = top + ih + 26, iw = w - pl - pr;
     const [lo, hi] = span(rows.flatMap(r => [r.adr45, r.adr10]), 0.06), X = i => pl + iw * i / (rows.length - 1), Y = v => top + ih * (1 - (v - lo) / (hi - lo));
     const last = rows[rows.length - 1], sv = [V.open(w, h, `MCX revenue, 45-day and 10-day averages, ${fmt.span(rows[0].date, last.date)}`)];
     for (let i = 0; i < rows.length; i++) {
@@ -794,8 +1039,6 @@
       const r = rows[i], u = trendUp(all, k0 + i);
       return `<strong>${fmt.day(r.date)}</strong>${u === null ? '' : ` · trend ${u ? 'rising' : 'falling'}`}<br>45-day ${crs(r.adr45)} · 10-day ${crs(r.adr10)}`;
     });
-    $('svPriceFig').hidden = !fitOk(m);
-    if (fitOk(m)) bandChart($('svPriceChart'), m, viewRows(rows, 'line'), 'line', true);
   }
   // A stock's row opens the ADR bands on that stock
   $('svPeers').addEventListener('click', e => {
