@@ -22,6 +22,7 @@ from lib.mcx_config import (
 )
 from lib.margin_dashboard import generate_margin_dashboard
 from lib.bullion_bridge import bullion_bridge_view
+from lib.options_yield import options_yield_view
 from lib.oi_participants_dashboard import generate_oi_participants_dashboard, page_fields as oi_page_fields
 from lib import adr_bridge, competition
 
@@ -290,7 +291,18 @@ def generate_commodity_dashboard(range_key=DEFAULT_RANGE):
         "daily_trend": daily_trend,
         # Gold and silver options: quantity vs premium per kg (lib/bullion_bridge.py)
         "bullion_bridge": bullion_bridge_view(rows),
+        # Options revenue: more trading or richer premium (lib/options_yield.py)
+        "options_yield": _options_yield(rows, lambda s: bucket(COMMODITY_MAP.get(s, s))),
     }
+
+
+def _options_yield(rows, bucket):
+    """None if it fails: one card says so, and the rest of the page still has its data."""
+    try:
+        return options_yield_view(rows, bucket)
+    except Exception as e:
+        print(f"options_yield: {type(e).__name__}: {e}")
+        return None
 
 
 # ─── HTTP handler ────────────────────────────────────────────────────────

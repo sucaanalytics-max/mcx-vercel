@@ -76,6 +76,74 @@ check('fastest grower ignores tiny commodities; biggest recent shift', c.deck,
   'Gold is growing fastest this year, 3.5 times its level a year ago. Over the last five days natural gas ran 63% above its 45-day average.');
 check('names', ['CRUDEOIL', 'NATURALGAS', 'ZINC', 'SILVER100'].map(M.cname), ['Crude oil', 'Natural gas', 'Zinc', 'Silver 100']);
 
+// Commodities: the four questions
+{
+  const KEYS = ['CRUDEOIL', 'GOLD', 'SILVER', 'OTHERS'];
+  // 65 sessions; `late` is added to the last 20 days, so a 45-day average moves by 20/45 of it
+  const days = (late, n = 65) => Array.from({ length: n }, (_, i) => {
+    const o = { date: `d${i}`, CRUDEOIL: 5, GOLD: 3, SILVER: 2, OTHERS: 0.1 };
+    if (i >= n - 20) Object.keys(late).forEach(k => { o[k] += late[k]; });
+    o.total = KEYS.reduce((a, k) => a + o[k], 0);
+    return o;
+  });
+  const ch = (late, n) => M.changeOf(days(late, n), KEYS), by = v => v * 45 / 20;
+  const a = ch({ GOLD: by(1), CRUDEOIL: by(-0.6) });
+  check('change: the 45-day average against the one 20 sessions earlier', a.rows.map(r => [r.k, +r.before.toFixed(3), +r.chg.toFixed(3)]), [['GOLD', 3, 1], ['CRUDEOIL', 5, -0.6], ['SILVER', 2, 0], ['OTHERS', 0.1, 0]]);
+  check('change: total', [+a.total.before.toFixed(2), +a.total.chg.toFixed(2)], [10.1, 0.4]);
+  check('change: names the largest rise and the largest fall', [a.answer, a.up.k, a.down.k], ['Gold up, crude oil down', 'GOLD', 'CRUDEOIL']);
+  check('change: ₹0.10 Cr a day counts, just under it does not', [ch({ GOLD: by(0.1001) }).answer, ch({ GOLD: by(0.0999) }).answer, ch({ GOLD: by(-0.1001) }).answer], ['Gold up', 'Little change', 'Gold down']);
+  check('change: the "Others" bucket is never named', ch({ OTHERS: by(2) }).answer, 'Little change');
+  check('change: needs 65 sessions', [ch({}, 64), M.changeOf(undefined, KEYS)], [null, null]);
+
+  const sp = (t, p) => M.splitOf({ total: { trading_cr: t, premium_cr: p } });
+  check('split: 21 Dec 2026', [sp(-0.3693, 1.1272).answer, sp(-0.3693, 1.1272).say], ['Richer premium', 'The growth in options came from richer premium, not more trading.']);
+  check('split: every single-sided answer', [sp(0.1, 1), sp(0.1, -1), sp(1, 0.1), sp(-1, 0.1)].map(x => x.answer), ['Richer premium', 'Thinner premium', 'More trading', 'Less trading']);
+  check('split: exactly half the larger is still one-sided, over half is both', [sp(0.5, 1).key, sp(0.51, 1).key, sp(-0.5, 1).key, sp(-0.51, 1).key], ['RICHER', 'BOTH', 'RICHER', 'OFFSET']);
+  check('split: both, up and down', [sp(0.8, 1).answer, sp(-0.8, -1).answer], ['Both, up', 'Both, down']);
+  check('split: under ₹0.10 Cr a day either way is little change', [sp(0.09, -0.09).key, sp(0.1, 0).key], ['LITTLE', 'MORE']);
+  // the sentence must agree with the direction of the whole change
+  const grid = []; for (let t = -12; t <= 12; t++) for (let p = -12; p <= 12; p++) grid.push(sp(t / 10, p / 10));
+  check('split: "growth" is only said of a rise and "fell" only of a fall', grid.filter(x => (/grew|growth/i.test(x.say) && x.change <= 0) || (/fell|fall /i.test(x.say) && x.change >= 0)).length, 0);
+  check('split: no data', [M.splitOf(null), M.splitOf({})], [null, null]);
+
+  const nse = (share, prev, qs, qp, gas) => M.nseOf({ last_date: '2026-12-21', windows: { '20d': { risk: { days: 20, mcx: 280, ceil: 10 }, table: [{ key: 'all', label: 'All underlyings', prem: { share, prev } }]
+      .concat(gas ? [{ key: 'natgas', label: 'Natural gas', prem: { share: gas[0], prev: gas[1] } }, { key: 'copper', label: 'Copper', prem: { share: 0.5, prev: 0 } }] : []) },
+    qtd: { prev_label: 'Q2 FY27', table: [{ key: 'all', prem: { share: qs, prev: qp } }] } } });
+  check('NSE: one point over 20 sessions is a move', [[0.051, 0.041], [0.0509, 0.041], [0.031, 0.041], [0.0311, 0.041]].map(x => nse(x[0], x[1], 0.04, 0.04).key), ['RISING', 'HOLDING', 'FALLING', 'HOLDING']);
+  check('NSE: level lately but a point up on last quarter says both', [nse(0.0411, 0.0409, 0.0413, 0.028).answer, nse(0.0411, 0.0409, 0.03, 0.0413).answer, nse(0.0411, 0.0409, 0.041, 0.0405).answer],
+    ['Yes, but level lately', 'No, and level lately', 'Holding']);
+  check('NSE: a 20-session move wins over the quarter', nse(0.02, 0.04, 0.0413, 0.028).answer, 'No, falling');
+  check('NSE: last quarter, and its volume at MCX’s fees', [nse(0.04, 0.04, 0.04, 0.028).lastQ, nse(0.04, 0.04, 0.04, 0.028).risk.cr], [{ share: 0.028, label: 'Q2' }, 0.5]);
+  check('NSE: no earlier period', [nse(0.04, null, null, null).answer, nse(0.04, null, null, null).lastQ], ['No earlier period', null]);
+  check('NSE: no data', [M.nseOf(null), M.nseOf({ windows: {} }), nse(null, 0.04, 0.04, 0.04)], [null, null, null]);
+
+  const H = (late, s, n) => M.cmdHead(ch(late), s, n);
+  check('headline: 21 Dec 2026’s case', H({ GOLD: by(1.04), CRUDEOIL: by(-0.65) }, sp(-0.37, 1.13), nse(0.0411, 0.0409, 0.0413, 0.028)),
+    { head: 'Gold has lifted MCX’s daily revenue while crude oil has slipped.', deck: 'The last 45 trading days averaged ₹10.49 Cr a day, ₹0.39 Cr more than 20 trading days ago. The growth in options came from richer premium, not more trading.' });
+  check('headline: every other case', [{ GOLD: by(0.5), CRUDEOIL: by(-1) }, { GOLD: by(0.5), CRUDEOIL: by(-0.5) }, { GOLD: by(1) }, { GOLD: by(-1) }, { GOLD: by(0.09), SILVER: by(0.09) }, { GOLD: by(-0.09), SILVER: by(-0.09) }, {}].map(x => H(x).head), [
+    'Crude oil has pulled MCX’s daily revenue down, though gold has grown.', 'MCX’s daily revenue is level: a rise in gold has offset a fall in crude oil.', 'Gold has lifted MCX’s daily revenue.',
+    'Gold has pulled MCX’s daily revenue down.', 'MCX’s daily revenue is up a little, with no single commodity behind it.', 'MCX’s daily revenue is down a little, with no single commodity behind it.', 'MCX’s revenue has barely changed in any commodity.']);
+  check('headline: NSE joins only when it moves', [/NSE/.test(H({}, null, nse(0.06, 0.04, 0.05, 0.05)).deck), /NSE/.test(H({}, null, nse(0.041, 0.04, 0.05, 0.05)).deck), H({}).deck], [true, false, 'The last 45 trading days averaged ₹10.10 Cr a day, level with 20 trading days ago.']);
+  check('headline: no revenue data', M.cmdHead(null), null);
+
+  const W = (n, b, s) => ({ now: { expiries: n, special: s || [] }, before: { expiries: b, special: [] }, next_expiries: { CRUDEOIL: '2027-01-15', GOLD: '2026-12-31', SILVER: null } });
+  check('notes: equal expiries and no special session say nothing', M.windowNotes(W({ GOLD: 2 }, { GOLD: 2 })), []);
+  check('notes: unequal expiries are named', M.windowNotes(W({ GOLD: 1, CRUDEOIL: 2 }, { GOLD: 2, CRUDEOIL: 2 }))[0].includes('(gold 1 against 2)'), true);
+  check('notes: a special session is named', M.windowNotes(W({}, {}, ['2026-11-08']))[0].startsWith('These averages count the short special session on 8 Nov;'), true);
+  check('notes: no data', M.windowNotes(null), []);
+
+  const wh = M.whereOf(SM), lv = M.cmdLevels(wh, nse(0.0411, 0.0409, 0.0413, 0.028, [0.0439, 0.0240]), W({}, {}));
+  check('where: shares of 45-day revenue, without Others', [wh.rows.map(x => x.k), +wh.rows[0].share.toFixed(3)], [['CRUDEOIL', 'GOLD', 'SILVER', 'NATURALGAS', 'COPPER'], 0.455]);
+  check('levels', lv.map(x => [x.what, x.now, x.level]), [
+    ['NSE’s share of all options premium', '4.1%, was 4.1%', 'Rising from 5.1%, 1 point above the 20 sessions before'],
+    ['NSE’s share in natural gas', '4.4%, was 2.4%', 'Up 2.0 points: past the 1-point mark'],
+    ['Gold overtakes crude oil', '₹2.36 Cr a day behind', 'When their 45-day averages cross'],
+    ['Next options expiries', 'Gold 31 Dec, crude oil 15 Jan', lv[3].level]]);
+  check('levels: a missing feed leaves its rows out', [M.cmdLevels(wh, null, null).map(x => x.what), M.cmdLevels(null, null, null)], [['Gold overtakes crude oil'], []]);
+  const words = grid.map(x => x.answer + x.say).concat(lv.map(x => x.what + x.level)).join(' ');
+  check('nothing here says buy or sell', /\b(buy|sell|bullish|bearish)\b/i.test(words), false);
+}
+
 // Within the month: fixture from /api/exchange_dashboard month_profile, 9 Dec 2026
 const row = (bucket, mean, lo, hi) => ({ bucket, n_days: 25, n_months: 25, mean, lo, hi, median: mean });
 const MP = {

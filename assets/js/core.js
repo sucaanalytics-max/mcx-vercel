@@ -156,6 +156,32 @@
       if (d) d.textContent = '';
       MCX.ui.fail(o.box, o.what, o.err, o.retry);
     },
+    // A row of question cards that are the tabs of one evidence panel (Signals, Commodities): click,
+    // arrow keys, Home and End. ids: the cards; pick(id) must end in draw(). list, panel, flow: element ids
+    // (--sel places the panel under its card on phones). draw(sel, body) writes the cards; body(id, i) is one card's HTML.
+    tabCards(o) {
+      const el = id => document.getElementById(id), list = el(o.list), n = o.ids.length;
+      let sel = null;
+      const focus = () => el(o.prefix + sel).focus({ preventScroll: true });
+      const pick = id => { o.pick(id); focus(); };
+      list.addEventListener('click', e => { const b = e.target.closest('[data-card]'); if (b) pick(b.dataset.card); });
+      list.addEventListener('keydown', e => {
+        const i = o.ids.indexOf(sel);
+        const to = { ArrowRight: (i + 1) % n, ArrowDown: (i + 1) % n, ArrowLeft: (i + n - 1) % n, ArrowUp: (i + n - 1) % n, Home: 0, End: n - 1 }[e.key];
+        if (to === undefined) return;
+        e.preventDefault();
+        pick(o.ids[to]);
+      });
+      return {
+        draw(cur, body) {
+          const had = list.contains(document.activeElement);
+          sel = cur;
+          list.innerHTML = o.ids.map((id, i) => `<button type="button" role="tab" class="sv-card" id="${o.prefix}${id}" data-card="${id}" aria-controls="${o.panel}" aria-selected="${id === sel}" tabindex="${id === sel || (!sel && !i) ? 0 : -1}" style="--i:${i}">${body(id, i)}</button>`).join('');
+          el(o.flow).style.setProperty('--sel', o.ids.indexOf(sel));
+          if (had && sel) focus();
+        },
+      };
+    },
   };
 
   // ── Market hours (IST) ───────────────────────────────────────────────────
