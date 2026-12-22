@@ -378,13 +378,19 @@
   // Each route: { id, path, section, title, pages: [element ids], mount(), retheme() }.
   // mount runs every time the route is shown. retheme redraws charts after a
   // theme change; without one, mount is expected to redraw them.
+  // A route with parent: '<id>' is a "Go deeper" section: its parent page is shown (and mounted)
+  // with the section open below it, one section at a time (shell.js places it).
   const routes = {}, byPath = {}, routeSubs = [], scrollMemo = {};
+  const chain = r => (r.parent && routes[r.parent] ? [routes[r.parent], r] : [r]);
   let current = null, legacyMap = {}, fallbackId = null, userNav = false;
   MCX.router = {
     register(r) { routes[r.id] = r; byPath[r.path] = r; return r; },
     get: id => routes[id],
     all: () => Object.keys(routes).map(id => routes[id]),
     current: () => current,
+    // Is this page on screen: the route itself, or the page its open section belongs to
+    showing: id => !!current && chain(routes[current]).some(r => r.id === id),
+    children: id => MCX.router.all().filter(r => r.parent === id),
     // Where a hash leads: { id, replace } where replace is the canonical hash to
     // swap in without a history entry (old tab ids, unknown routes), or null.
     resolve(hash) {
@@ -413,21 +419,39 @@
     },
     // After a theme change: redraw the page on screen now, the others when next shown.
     retheme() {
-      Object.keys(routes).forEach(id => { routes[id].dirty = id !== current; });
-      const r = routes[current];
-      if (r) run(r.retheme || r.mount, r.id);
+      const on = current ? chain(routes[current]) : [];
+      Object.keys(routes).forEach(id => { routes[id].dirty = !on.includes(routes[id]); });
+      on.forEach(r => run(r.retheme || r.mount, r.id));
     },
     // After a refresh ({ manual, dropped: URLs the refresh cleared }): redraw the page on screen
     // from the new data. A route's onRefresh(info) decides for itself; any other route is mounted
     // again when the refresh dropped a view it reads (mount re-reads only what was dropped).
     // Other pages read afresh when next shown, as before.
     refreshed(info) {
-      const r = routes[current];
-      if (!r) return;
-      if (r.onRefresh) run(() => r.onRefresh(info), r.id);
-      else if (MCX.range.readsAny(r.id, info && info.dropped)) run(r.mount, r.id);
+      if (!routes[current]) return;
+      // Views are recorded under the route on screen, so an open section and its page share them
+      const reads = MCX.range.readsAny(current, info && info.dropped);
+      chain(routes[current]).forEach(r => {
+        if (r.onRefresh) run(() => r.onRefresh(info), r.id);
+        else if (reads) run(r.mount, r.id);
+      });
     },
   };
+  // Bring an open section to the top of the window and hold it there while the page above it loads
+  // and grows, until the user scrolls, types or clicks (or 8 seconds have passed).
+  let holdOff = null;
+  function reveal(el) {
+    if (holdOff) holdOff();
+    if (!el || !el.scrollIntoView) return;
+    const go = () => el.scrollIntoView({ block: 'start' });
+    go();
+    if (!window.ResizeObserver) return;
+    const ro = new ResizeObserver(go), stops = ['wheel', 'touchstart', 'keydown', 'mousedown'];
+    const timer = setTimeout(() => holdOff && holdOff(), 8000);
+    holdOff = () => { ro.disconnect(); clearTimeout(timer); stops.forEach(e => window.removeEventListener(e, holdOff)); holdOff = null; };
+    stops.forEach(e => window.addEventListener(e, holdOff, { passive: true }));
+    ro.observe(document.getElementById('main'));
+  }
   function run(fn, id) { if (!fn) return; try { fn(); } catch (e) { console.error('Route ' + id + ':', e); } }
   function route() {
     const res = MCX.router.resolve(location.hash);
@@ -439,15 +463,25 @@
     const prev = current, byUser = userNav;
     userNav = false;
     if (prev && prev !== r.id) scrollMemo[prev] = window.scrollY;
-    document.querySelectorAll('.page').forEach(el => { el.hidden = !r.pages.includes(el.id); });
+    const on = chain(r), ids = on.flatMap(x => x.pages);
+    document.querySelectorAll('.page').forEach(el => { el.hidden = !ids.includes(el.id); });
     current = r.id;
+    if (holdOff) holdOff();
     routeSubs.forEach(fn => safeCall(fn, r));
+    // An open section: its own top, on a click or a first visit; Back returns to where the reader was
+    const section = r.parent && (byUser || scrollMemo[r.id] === undefined) ? document.getElementById(r.pages[0]) : null;
     if (prev !== r.id) {
-      window.scrollTo(0, byUser ? 0 : (scrollMemo[r.id] || 0));
-      if (byUser) { const main = document.getElementById('main'); if (main) main.focus({ preventScroll: true }); }
+      if (!section) window.scrollTo(0, byUser ? 0 : (scrollMemo[r.id] || 0));
+      if (byUser) {
+        const to = section || document.getElementById('main');
+        if (to) { if (section) to.tabIndex = -1; to.focus({ preventScroll: true }); }
+      }
     }
-    if (r.dirty) { r.dirty = false; if (r.retheme) run(r.retheme, r.id); }
-    run(r.mount, r.id);
+    on.forEach(x => {
+      if (x.dirty) { x.dirty = false; if (x.retheme) run(x.retheme, x.id); }
+      run(x.mount, x.id);
+    });
+    if (section) reveal(section);
   }
 
   // ── SVG charts: small string builders shared by the v2 pages ────────────

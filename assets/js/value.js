@@ -715,7 +715,7 @@
     }).catch(e => MCX.ui.failPage('fv', { title: 'Fair value', box: $('fvStats'), what: 'fair value', err: e, retry: mountFairValue }));
     MCX.poll.kick('cmp');
   }
-  MCX.store.on('price', () => { if (FV.data && MCX.router.current() === 'val-fv') renderFairValue(); });
+  MCX.store.on('price', () => { if (FV.data && MCX.router.showing('val-fv')) renderFairValue(); });
   $('fvInputs').addEventListener('input', onInput);
   $('fvInputs').addEventListener('submit', e => e.preventDefault());
   $('fvInputs').addEventListener('click', e => {

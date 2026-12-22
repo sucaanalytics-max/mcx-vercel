@@ -7,18 +7,20 @@ Guidance for Claude Code here; keep it true when you change the layout.
 MCX (Multi Commodity Exchange of India) revenue analytics. A local relay on the
 production Mac scrapes MCX every 15 minutes and writes Supabase; Vercel Python
 functions read Supabase; a static single-page frontend (`index.html` +
-`assets/js/*.js`, hand-built SVG charts, no build step) renders 16 pages:
+`assets/js/*.js`, hand-built SVG charts, no build step) renders six pages, each
+with "Go deeper" sections below it:
 
-| Section | Pages (route) |
+| Page | Go deeper |
 |---|---|
-| Today | `/today` |
-| Revenue | `/revenue/` + `trends`, `seasonality`, `commodities`, `drivers`, `competition` |
-| Earnings & value | `/value/quarter`, `/value/fair-value`, `/value/scenarios` |
-| Signals | `/signals/momentum`, `/signals/ensemble`, `/signals/options`, `/signals/bands` |
-| Lab | `/lab/diagnostics`, `/lab/positioning`, `/lab/margins` |
+| Today `/today` | |
+| Revenue `/revenue/trends` | `drivers`, `seasonality` |
+| Commodities `/revenue/commodities` | `competition`, `/lab/positioning`, `/lab/margins` |
+| Quarter `/value/quarter` | |
+| Valuation `/value/fair-value` | `/value/scenarios` |
+| Signals `/signals/momentum` | `ensemble`, `options`, `bands`, `/lab/diagnostics` |
 
-Routes live in `assets/js/shell.js`. MCX's Akamai front end blocks Vercel and
-other cloud IPs, so **every MCX fetch runs locally** (relay / scripts). Vercel
+Routes: `assets/js/shell.js` (sections have `parent`); keep every address. MCX's Akamai front end blocks Vercel and
+other cloud IPs, so **every MCX fetch runs locally**. Vercel
 reads Supabase (plus yfinance for the share price); its only writer is
 `/api/cron`. `/api/refresh` is GET-only: the refresh button re-reads the
 relay's latest snapshot; `?health=1` is the health check (`healthy` +
