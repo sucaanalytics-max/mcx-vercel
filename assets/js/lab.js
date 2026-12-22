@@ -18,15 +18,16 @@
   const pretty = c => NAMES[c] || (String(c).charAt(0) + String(c).slice(1).toLowerCase());
   const strength = ic => Math.abs(ic) < 0.05 ? 'no useful' : Math.abs(ic) < 0.1 ? 'a weak' : Math.abs(ic) < 0.2 ? 'a modest' : 'a fair';
 
-  // Diagnostics: how far to trust the live projection, and whether the ensemble score has been any use
+  // "Do the signals work?": whether the activity score has been any use, then how far to trust the live projection
   function diagLede(acc, an) {
     const grid = (acc && acc.grid) || [];
     const at = m => grid.find(g => g.min === m && g.p90_abs_pct !== null);
     const g21 = at(720), g12 = at(180), g0 = grid.find(g => g.median_pct !== null);
-    const head = g21 && g12
+    const proj = g21 && g12
       ? `By 21:00 the live projection has landed within ${Math.round(g21.p90_abs_pct)}% of the final on 9 days in 10; at noon a miss of ${Math.round(g12.p90_abs_pct)}% is still possible.`
-      : 'Diagnostics: how far to trust the projection and the signals.';
-    const parts = [];
+      : '';
+    let head = 'Do the signals work, and how far can the projection be trusted?';
+    const parts = proj ? [proj] : [];
     if (g0 && g0.median_pct > 10) parts.push(`The first projection of the day (${g0.time}) has run high: on the median day it was ${Math.round(g0.median_pct)}% above the final.`);
     const later = grid.filter(g => g.min >= 360 && g.median_pct !== null);
     if (later.length) {
@@ -37,9 +38,10 @@
     const ics = an ? (an.rolling_ic || []).filter(r => r.ensemble_ic !== null) : [];
     const last = ics.length ? ics[ics.length - 1].ensemble_ic : null;
     if (cur && cur.ic !== null) {
-      let s = `The ensemble score has had ${strength(cur.ic)} link to the share price over the following week (correlation ${signed(cur.ic, 2)} over the full history)`;
+      head = `The activity score has had ${strength(cur.ic)} link to the share price over the following week.`;
+      let s = `Its correlation with that week’s move is ${signed(cur.ic, 2)} over the full history, the same history its weights were chosen on`;
       if (last !== null) s += last < cur.ic - 0.05 ? `, weaker over the last 60 signal days (${signed(last, 2)})` : last > cur.ic + 0.05 ? `, stronger over the last 60 signal days (${signed(last, 2)})` : `, much the same over the last 60 signal days (${signed(last, 2)})`;
-      parts.push(s + '.');
+      parts.unshift(s + '.');
     }
     return { head, deck: parts.join(' ') };
   }
@@ -189,6 +191,7 @@
     return Promise.allSettled([a, b]).then(rs => {
       DG.homeErr = rs[0].status === 'rejected' ? rs[0].reason : null;
       DG.anErr = rs[1].status === 'rejected' ? rs[1].reason : null;
+      DG.settled = true;       // a resize before both requests end must not draw the missing one as failed
       renderDiagnostics();
     });
   }
@@ -196,12 +199,12 @@
   function renderDiagnostics() {
     const acc = DG.home && DG.home.accuracy, an = DG.an;
     if (!acc && !an) {
-      if (DG.homeErr || DG.anErr) MCX.ui.failPage('dg', { title: 'Diagnostics', box: $('dgTrust'), what: 'the diagnostics', err: DG.anErr || DG.homeErr, retry: loadDiagnostics });
+      if (DG.homeErr || DG.anErr) MCX.ui.failPage('dg', { title: 'Do the signals work?', box: $('dgTrust'), what: 'the diagnostics', err: DG.anErr || DG.homeErr, retry: loadDiagnostics });
       return;
     }
     const l = diagLede(acc, an);
     const dates = an && an.factor_series && an.factor_series.dates;
-    MCX.fresh.kicker($('dgKicker'), acc ? `Diagnostics · measured on ${acc.sessions} normal trading days since ${fmt.dayMonth(acc.first)}` : 'Diagnostics',
+    MCX.fresh.kicker($('dgKicker'), acc ? `Do the signals work? · projection measured on ${acc.sessions} normal trading days since ${fmt.dayMonth(acc.first)}` : 'Do the signals work?',
       'models', dates && dates.length ? dates[dates.length - 1] : null);
     $('dgHead').textContent = l.head;
     $('dgDeck').textContent = l.deck;
@@ -540,7 +543,7 @@
         requestAnimationFrame(() => { queued = false; const el = $(id); if (has() && el.clientWidth && Math.abs(el.clientWidth - st.width) > 2) redraw(); });
       }).observe($(id));
     };
-    watch('diagnostics', DG, () => DG.home || DG.an, renderDiagnostics);
+    watch('diagnostics', DG, () => DG.settled && (DG.home || DG.an), renderDiagnostics);
     watch('positioning', PS, () => PS.data, renderPositioning);
     watch('margins', MG, () => MG.data, renderMargins);
   }

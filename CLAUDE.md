@@ -17,7 +17,7 @@ with "Go deeper" sections below it:
 | Commodities `/revenue/commodities` | `competition`, `/lab/positioning`, `/lab/margins` |
 | Quarter `/value/quarter` | |
 | Valuation `/value/fair-value` | `house-model`, `data-driven`, `tusk-model`, `scenarios`, `regression`, `brokers` |
-| Signals `/signals/scoreboard` | `momentum`, `ensemble`, `options`, `bands`, `/lab/diagnostics` |
+| Signals `/signals/overview` | `options`, `bands`, `momentum`, `ensemble`, `/lab/diagnostics` |
 
 Routes: `assets/js/shell.js` (sections have `parent`); keep every address. MCX's Akamai front end blocks Vercel and
 other cloud IPs, so **every MCX fetch runs locally**. Vercel

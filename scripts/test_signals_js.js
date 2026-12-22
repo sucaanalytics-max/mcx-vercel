@@ -49,12 +49,12 @@ check('streak: three hot days from 4 Aug', M.streak(rows, 'regime'), { value: 'H
 check('streak that fills the history is capped', M.streak(days(['HOT', 'HOT'], [1, 2]), 'regime').capped, true);
 
 const l = M.momLede(Object.assign({}, snap, { close_price: 121 }), M.streak(rows, 'regime'), rows);
-check('momentum headline', l.head, 'Momentum reads strong buy: revenue has run hot for 3 trading days.');
+check('momentum headline', l.head, 'Revenue has run hot for 3 trading days.');
 check('momentum deck: ratio, cushion, price since the regime turned',
   l.deck, 'The 10-day average of ₹14.52 Cr is 1.21× the 45-day average of ₹11.99 Cr. At today’s 45-day average, it would have to fall below ₹12.58 Cr, a 13% drop, for the regime to cool. The share price is up 10.0% since the regime turned hot on 4 August.');
 check('neutral headline says the neutral zone', M.momLede(Object.assign({}, snap, { regime: 'NEUTRAL', composite_signal: 'HOLD' }), { n: 2, capped: false, startIdx: 4 }, rows).head,
-  'Momentum reads hold: revenue has been in the neutral zone for 2 trading days.');
-check('a capped run says "more than"', M.momLede(snap, { n: 252, capped: true, startIdx: 0 }, rows).head, 'Momentum reads strong buy: revenue has run hot for more than 252 trading days.');
+  'Revenue has been in the neutral zone for 2 trading days.');
+check('a capped run says "more than"', M.momLede(snap, { n: 252, capped: true, startIdx: 0 }, rows).head, 'Revenue has run hot for more than 252 trading days.');
 check('price overlay text', M.overlayText(snap), '5-day average daily move is 1.37× the 20-day; price +1.7% over 5 days');
 
 const ch = M.changes(rows, 'composite_signal');
@@ -125,13 +125,13 @@ check('contributions: revenue +0.34, turnover +0.49, price gap +0.22, total +1.0
   [...k.parts.map(p => r2(p.value)), r2(k.total)], [0.34, 0.49, 0.22, 1.05]);
 check('the parts add up to the stored score', Math.abs(k.total - es.ensemble.score) < 0.01, true);
 const el = M.ensLede(es);
-check('ensemble headline names the biggest part', el.head, 'The model ensemble reads buy, led by exchange turnover running well above its 60-day norm.');
-check('ensemble deck', el.deck, 'The score of +1.05 adds three parts: revenue +0.34, turnover +0.49 and the price gap to fair value +0.22. It would read neutral below +0.5 and strong buy above +1.5.');
+check('ensemble headline names the biggest part', el.head, 'The activity score is high, led by exchange turnover running well above its 60-day norm.');
+check('ensemble deck', el.deck, 'The score of +1.05 adds three parts: revenue +0.34, turnover +0.49 and the price gap to fair value +0.22. Between −0.5 and +0.5 is normal; beyond ±1.5 is very high or very low.');
 const weak = JSON.parse(JSON.stringify(es));
 Object.assign(weak.multi_factor, { revenue_z: 0.2, turnover_z: -0.1 }); weak.ecm.z_score = 0.1; weak.ensemble = { score: 0.0, signal: 'NEUTRAL' };
-check('no strong part', M.ensLede(weak).head, 'The model ensemble reads neutral, with no part pulling hard either way.');
+check('no strong part', M.ensLede(weak).head, 'The activity score is normal, with no part pulling hard either way.');
 check('price gap in the lead', M.ensLede(Object.assign({}, es, { ecm: Object.assign({}, es.ecm, { z_score: -3 }) })).head,
-  'The model ensemble reads buy, led by the price’s gap to fair value sitting well below its 60-day norm.');
+  'The activity score is high, led by the price’s gap to fair value sitting well below its 60-day norm.');
 check('ECM paragraph', M.ecmText(es, 16.32),
   'The price, ₹3,263.5, is 11.0% above the data-driven fair value of ₹2,941. Over the last 60 days the gap has averaged +16.3%, so today it is 0.73 standard deviations below its norm. '
   + 'The score counts a gap below its norm in favour of the price. That assumes the gap closes; MCX’s price has not been shown to do so.');
@@ -348,43 +348,59 @@ check('signals: trend never on in range', M.signalRows({ name: 'MCX', today: mcx
 check('signals: the rules match lib/strategy_bands.py FLAG_TESTS', M.SIGNAL_RULES.filter(r => r.key !== 'trend').every(r => bSrc.includes(`("${r.key}"`)), true);
 check('signals: verdict names exist in lib/strategy_bands.py', M.SIGNAL_RULES.every(r => bSrc.includes(`"rule": "${r.verdict}"`)), true);
 
-// ── The scoreboard ──
+// ── The Signals page: is revenue rising, and is it in the price? ──
 {
-  const strip = h => h.replace(/<[^>]+>/g, '');
-  const day = i => new Date(Date.UTC(2026, 2, 12 + i)).toISOString().slice(0, 10);          // 12 March on: after the rules were set
-  const mk = (key, price, sigs) => sigs.map((x, i) => ({ date: day(i), [key]: x, [price]: 100 + i, regime: 'COLD' }));
-  const sigs = [...Array(4).fill('HOLD'), ...Array(14).fill('SELL'), ...Array(3).fill('HOLD'), ...Array(3).fill('SELL')];
-  const mom = M.scoreMomentum({ snapshot: { date: day(23), composite_signal: 'SELL', ma10_rev_cr: 12.54, ratio_10d_45d: 0.8541 }, history: mk('composite_signal', 'close_price', sigs) });
-  check('scoreboard momentum: reading, run and what it was', [strip(mom.pill), mom.dir, mom.since, mom.detail], ['▼Sell', -1, `3 trading days, from ${MCX.fmt.dayMonth(day(21))}; was hold`, '10-day average ₹12.54 Cr, 0.85× the 45-day']);
-  const ev = M.forward(mk('composite_signal', 'close_price', sigs), 'composite_signal', ['SELL'], 10, 'close_price', 1, M.afterRules);
-  check('scoreboard momentum: the record is the section\'s own figure', mom.record, `After ${ev.rows[0].n} sell days, the share moved +${ev.rows[0].avg.toFixed(1)}% on average over 10 trading days; after all days, +${ev.all.avg.toFixed(1)}%`);
-  const all = { history: mk('ensemble_signal', 'price', sigs) }, snap = { snapshot: { date: day(23), ensemble: { signal: 'SELL', score: -0.709 } }, history: all.history.slice(-2) };
-  check('scoreboard ensemble: the run is capped, and the record waits, until the full history arrives', [M.scoreEnsemble(snap, null).since, M.scoreEnsemble(snap, null).record], ['More than 2 trading days', null]);
-  check('scoreboard ensemble: with it', [M.scoreEnsemble(snap, all).since.split(',')[0], M.scoreEnsemble(snap, all).detail, /^After \d+ sell days/.test(M.scoreEnsemble(snap, all).record)], ['3 trading days', 'Score −0.71; neutral is −0.5 to +0.5', true]);
-  const sg = (a, b) => ({ v45_20: { signal: a }, v60_40: { signal: b } });
-  const tr = (variant, book, r, h) => ({ variant, book, n: 1, mean_ret: r, hit: h }), leg = { qty: 1, type: 'CE', strike: 4000, fill: 10 };
-  const closed = (variant, book, ret) => ({ variant, book, ret, status: 'closed', expiry: 'x', entry_date: 'y', legs: [leg] });
-  const opt = { success: true, latest: { trading_date: '2026-12-22', exit_date: '2026-12-24', signals: sg(0.0655, 0.1131), positions: [] }, backtest: {},
-    history: [{ date: '2026-12-18', signals: sg(-0.01, 0.1) }, { date: '2026-12-21', signals: sg(0.01, 0.1) }, { date: '2026-12-22', signals: sg(0.0655, 0.1131) }],
-    track: [tr('v45_20', 'CDS', 0.3627, 1), tr('v60_40', 'CDS', 0.3627, 1), tr('v45_20', 'PCS', 0.4302, 1), tr('v60_40', 'PCS', 0.4302, 1)],
-    trades: [closed('v45_20', 'CDS', 0.3627), closed('v60_40', 'CDS', 0.3627), closed('v45_20', 'PCS', 0.4302), closed('v60_40', 'PCS', 0.4302)] };
-  const o = M.scoreOptions(opt);
-  check('scoreboard options: a trade both signals took counts once', o.record, '2 closed paper trades: +39.6% on capital at risk on average, 2 won');
-  check('scoreboard options: reading', [strip(o.pill), o.dir, o.since, o.detail], ['▲Bullish', 1, '2 trading days, from 21 Dec; was half bullish', 'The averages moved +6.6% and +11.3%; no paper position open']);
-  check('scoreboard options: one of two is neutral, no trades yet, no feed', [M.scoreOptions({ ...opt, latest: { ...opt.latest, signals: sg(-0.01, 0.1) }, track: [], trades: [] }).dir,
-    M.scoreOptions({ ...opt, track: [], trades: [] }).record, !!M.scoreOptions({ success: false, setup: true }).error], [0, 'No closed paper trades yet', true]);
-  const bt = { date: '2026-12-21', close: 4054.2, line: 3544.1, z: 0.956, state: 'IN BAND' };
-  const V = { tested: '2026-11-21', rules: [{ rule: 'Trade at ±2 SD', verdict: 'Not proven' }, { rule: 'Turning up', verdict: 'Most promising, not for MCX' }] };
-  const bd = M.scoreBands({ verdict: V, stocks: [{ name: 'MCX', available: true, today: bt, history: [{ date: '2026-12-18', state: 'TURNING DOWN' }, { date: '2026-12-21', state: 'IN BAND' }] },
-    { name: 'Angel One', available: true, today: { state: 'TURNING DOWN' } }, { name: 'Motilal Oswal', available: true, today: { state: 'AT UPPER' }, fit_ok: false }] });
-  check('scoreboard bands: MCX, other flags (never a stock whose line does not fit), verdicts', [strip(bd.pill), bd.dir, bd.since, bd.detail, bd.record],
-    ['■In band', 0, '1 trading day, from 21 Dec; was turning down', 'Price 14% above its line, +0.96 SD. Elsewhere: Angel One turning down', 'Trading at ±2 SD: not proven. Turning up: most promising, not for MCX']);
-  check('scoreboard bands: no fit for MCX', !!M.scoreBands({ stocks: [{ name: 'MCX', available: true, today: bt, fit_ok: false }] }).error, true);
-  const R = (id, name, dir, error) => ({ id, name, dir, error }), four = (a, b, c, d) => [R('mom', 'Momentum', a), R('ens', 'Model ensemble', b), R('opt', 'Options', c), R('bands', 'ADR bands', d)];
-  check('scoreboard headline', [four(-1, -1, 1, 0), four(1, 1, 1, 1), four(1, 0, 0, 0), [R('mom', 'Momentum', -1), R('ens', 'Model ensemble', 0, 'x'), R('opt', 'Options', -1), R('bands', 'ADR bands', -1)]].map(x => M.scoreLede(x).head),
-    ['The signals disagree: negative on Momentum and Model ensemble, positive on Options, neutral on ADR bands.', 'All four signals are positive.',
-     'The signals are mixed: positive on Momentum, neutral on Model ensemble, Options and ADR bands.', 'Three signals are negative; the rest did not load.']);
-  check('scoreboard deck says why Momentum and Options differ, only when they do', [four(-1, -1, 1, 0), four(1, 1, 1, 1)].map(x => /because the last 10 days/.test(M.scoreLede(x).deck)), [true, false]);
+  const day = i => new Date(Date.UTC(2026, 5, 1 + i)).toISOString().slice(0, 10);
+  // Real 45- and 10-day averages of a made-up revenue, so the arithmetic is checked end to end
+  const build = (rev, z = () => 0, close = i => 100 + i) => {
+    const avg = (i, n) => rev.slice(i - n + 1, i + 1).reduce((a, b) => a + b, 0) / n;
+    return rev.map((v, i) => ({ date: day(i), rev_cr: v, adr45: i >= 44 ? avg(i, 45) : null, adr10: i >= 9 ? avg(i, 10) : null, z: z(i), close: close(i) })).slice(44);
+  };
+  const flat = (n, v) => Array(n).fill(v);
+  const up = build([...flat(104, 10), ...flat(10, 20)]);                       // 45-day = (35×10 + 10×20) / 45
+  const t = M.trendOf(up);
+  check('trend: rising, on 20 sessions ago, and how long', [t.key, t.up, r2(t.chg), r2(t.ratio), t.days, t.capped], ['RISING', true, 22.22, 1.64, 10, false]);
+  check('trend: no change on 20 sessions ago is not rising', M.trendOf(build(flat(70, 10))).key, 'FALLING');
+  check('trend: too short', M.trendOf(up.slice(0, 20)), null);
+  check('trend: cooling and picking up', [M.trendOf(build([...flat(54, 10), ...flat(12, 20), ...flat(8, 5)])).key, M.trendOf(build([...flat(60, 10), ...flat(12, 2), ...flat(8, 14)])).key], ['COOLING', 'RECOVERING']);
+  // 45-day flat at 10, then ten 20s. At a pace of 5 each session swaps a 10 for a 5: 550/45 falls 5/45 a session, against
+  // the level 20 back, which climbs from 450/45 by 10/45 a session once it reaches the 20s (k = 11 on).
+  // k = 13: 550 − 65 = 485 against 450 + 30 = 480, still above; k = 14: 480 against 490, below.
+  check('turn date: by hand', M.turnsIn(up, 5), 14);
+  check('turn date: never, at a pace that keeps it rising', M.turnsIn(up, 40, 20), null);
+  check('turn date: from falling to rising', M.turnsIn(build([...flat(104, 10), ...flat(10, 5)]), 30), 3);      // 400 + 20k > 450
+  const px = o => M.stretchOf({ close: 100, line: 80, hi1: 110, z: 0.5, ...o });
+  check('price: thresholds at ±1 SD, and just short within 2%', [px({ z: 1, hi1: 100 }).key, px({ z: 0.99, hi1: 101 }).key, px({}).key, px({ z: -1 }).key, px({ z: -0.99 }).key, r2(px({}).gap), r2(px({}).room)],
+    ['STRETCHED', 'NEAR', 'NORMAL', 'LOW', 'NORMAL', 25, 10]);
+  check('price: no reading', M.stretchOf({ z: null }), null);
+  // 80 sessions with a rising trend from session 20 on; stretched on sessions 30-34 and 40 (two spells)
+  const n = 80, rows = Array.from({ length: n }, (_, i) => ({ date: day(i), rev_cr: 12, adr45: 10 + i, adr10: 10, close: 100 + i, z: (i >= 30 && i <= 34) || i === 40 ? 1.2 : 0 }));
+  const lk = M.likeToday(rows), by = Object.fromEntries(lk.rows.map(r => [r.key, r]));
+  check('days like today: cells, days with an outcome, spells', [lk.today, by.UP_S.n, by.UP_S.spells, by.UP_N.n, by.UP_N.spells, by.DN_N.n, by.DN_N.avg], ['UP_N', 6, 2, 33, 3, 0, null]);
+  const ret = i => ((100 + i + 21) / (100 + i + 1) - 1) * 100;
+  check('days like today: share from the next close over 20 sessions', r2(by.UP_S.avg), r2([30, 31, 32, 33, 34, 40].reduce((a, i) => a + ret(i), 0) / 6));
+  check('days like today: next 20 sessions of revenue against that day\'s 45-day average', r2(by.UP_S.rev), r2([30, 31, 32, 33, 34, 40].reduce((a, i) => a + (12 / (10 + i) - 1) * 100, 0) / 6));
+  const cut = M.likeToday(rows, d => d >= day(33));
+  check('days since the rules were fixed: only those days, a running spell counts from the cut', [cut.rows[1].n, cut.rows[1].spells, cut.all.n], [3, 2, 26]);
+  check('no day since the rules were fixed yet', M.likeToday(rows, d => d >= '2030-01-01').all, null);
+  check('headline', [M.viewLede({ key: 'COOLING' }, { key: 'NEAR' }).head, M.viewLede({ key: 'FALLING' }, { key: 'STRETCHED' }).head, M.viewLede({ key: 'RISING' }, null).head],
+    ['MCX’s revenue is still rising but cooling, and the price is just short of stretched.', 'MCX’s revenue is falling, and the price is stretched against it.', 'MCX’s revenue is rising.']);
+  // The options book: a trade both signals took counts once
+  const leg = [{ qty: 1, type: 'CE', strike: 4000, fill: 10 }], tr = (variant, book, r) => ({ variant, book, n: 1, mean_ret: r, hit: 1 });
+  const closed = (variant, book, r) => ({ variant, book, ret: r, status: 'closed', expiry: 'x', entry_date: 'y', legs: leg });
+  const pos = (variant, book, m) => ({ variant, book, entry_date: 'z', mtm_per_lot: m, legs: leg });
+  const feed = { success: true, latest: { trading_date: '2026-12-22', exit_date: '2026-12-24', signals: { v45_20: { signal: 0.06 }, v60_40: { signal: 0.11 } },
+      positions: [pos('v45_20', 'CDS', -100), pos('v60_40', 'CDS', -100), pos('v45_20', 'PCS', 40), pos('v60_40', 'PCS', 40)] }, backtest: {},
+    track: [tr('v45_20', 'CDS', 0.36), tr('v60_40', 'CDS', 0.36), tr('v45_20', 'PCS', 0.43), tr('v60_40', 'PCS', 0.43)],
+    trades: [closed('v45_20', 'CDS', 0.36), closed('v60_40', 'CDS', 0.36), closed('v45_20', 'PCS', 0.43), closed('v60_40', 'PCS', 0.43)] };
+  const b = M.bookOf(feed);
+  check('options book', [b.held, b.mtm, b.exit, b.bulls, b.closed, r2(b.mean), b.wins], [2, -60, '2026-12-24', 2, 2, 39.5, 2]);
+  check('options book: no feed', M.bookOf({ success: false }), null);
+  // No Buy or Sell on the page or in the two reworded sections
+  const src = require('fs').readFileSync(require('path').join(__dirname, '../assets/js/signals.js'), 'utf8');
+  const part = (a, z) => src.slice(src.indexOf(a), src.indexOf(z, src.indexOf(a)));
+  check('no Buy / Sell label outside the record', [part('  function loadView()', '  //  Momentum\n'), part('  function loadMomentum()', '  function renderMoLog()'), part('  function rulesHtml()', '  // ── The Buy / Sell rules'), part('  function loadModels()', "  lazyEvidence('enEvidence'")]
+    .map(x => x.length > 500 && /COMPOSITE|'(Strong )?([Bb]uy|[Ss]ell)/.test(x)), [false, false, false, false]);
 }
 
 console.log(failed ? `\n${failed} FAILED` : '\nAll Signals model tests passed.');
