@@ -166,7 +166,45 @@
     return { tot, pat, eps, px, upside: cmp > 0 ? (px / cmp - 1) * 100 : null, target: px / (1 + disc / 100) };
   }
 
-  MCX.valueModel = { yearModel, impliedBy, trendRow, caseRow, quarterLede, adjusted, missStory, words, ddSignal, houseCalc, breakevenAdr, houseState, HOUSE_STATE, revenuePricedIn, fvLede, ttm, regressionCases };
+  // ── The price board: every model's bear / base / bull on one scale ────────
+  // A row: { id, group, name, sub, to (its section's address), lo, base, hi, wlo, whi (outer range), dma }.
+  // group 'model' is a valuation; 'check' a cross-check, left out of the headline's count.
+  // dma: it starts from the 45-day revenue average.
+  function boardScale(rows, price) {
+    const vals = rows.flatMap(r => [r.lo, r.base, r.hi, r.wlo, r.whi]).concat(price).filter(v => typeof v === 'number' && isFinite(v));
+    const step = 1000, lo = Math.floor(Math.min(...vals) * 0.97 / step) * step, hi = Math.ceil(Math.max(...vals) * 1.01 / step) * step;
+    const ticks = [];
+    for (let v = lo; v <= hi; v += step) ticks.push(v);
+    return { lo, hi, ticks, pos: v => (v - lo) / (hi - lo) * 100 };
+  }
+  function boardLede(rows, price, ma45) {
+    const m = rows.filter(r => r.group === 'model').slice().sort((a, b) => a.base - b.base);
+    if (!m.length || !(price > 0)) return { head: '', deck: '' };
+    const r0 = x => `₹${num(x, 0)}`, below = m.filter(r => r.base < price).length, n = m.length;
+    const lo = m[0], hi = m[n - 1], cap = t => t[0].toUpperCase() + t.slice(1);
+    const many = below === n ? `All ${words(n)} valuations put MCX below` : below === 0 ? `All ${words(n)} valuations put MCX at or above`
+      : `${cap(words(below))} of ${words(n)} valuations put${below === 1 ? 's' : ''} MCX below`;
+    const same = rows.filter(r => r.dma).map(r => r.name);
+    return {
+      head: `${many} its price of ${r0(price)}; their base cases run from ${r0(lo.base)} to ${r0(hi.base)}.`,
+      deck: `Lowest: ${lo.name}. Highest: ${hi.name}. `
+        + (same.length > 1 ? `${cap(words(same.length))} rows start from the same 45-day average revenue${ma45 ? ` (₹${num(ma45, 2)} Cr a day)` : ''}, so their agreement is not independent confirmation: ${same.join(', ')}.` : ''),
+    };
+  }
+  // A section's headline: what this model says against the price
+  function valueHead(subject, value, price) {
+    const g = (value / price - 1) * 100, r = Math.round(Math.abs(g));
+    return `${subject} at ₹${num(value, 0)} a share, ` + (r === 0 ? 'level with the price.' : `${r}% ${g > 0 ? 'above' : 'below'} the price.`);
+  }
+  // The Scenarios page's three cases at its current inputs
+  function scenarioCases(rev, pe, adj, a) {
+    return [['Bear', adj.bearRev, adj.bearPe], ['Base', 0, 0], ['Bull', adj.bullRev, adj.bullPe]].map(([n, dr, dp]) => {
+      const rv = rev * (1 + dr / 100), p = pe * (1 + dp / 100);
+      return { n, rv, p, m: yearModel(rv, p, a) };
+    });
+  }
+
+  MCX.valueModel = { boardScale, boardLede, valueHead, scenarioCases, yearModel, impliedBy, trendRow, caseRow, quarterLede, adjusted, missStory, words, ddSignal, houseCalc, breakevenAdr, houseState, HOUSE_STATE, revenuePricedIn, fvLede, ttm, regressionCases };
   if (window.MCX_TEST) return;
 
   // ════════════════════════════════════════════════════════════════════════
@@ -388,49 +426,68 @@
     return snap && snap.latest_price ? { price: snap.latest_price, change: null, label: `close ${fmt.dayMonth(snap.latest_price_date)}` } : null;
   }
 
-  // Every method on one scale: bars are ranges, ticks are central values, the dashed line is the price.
-  // A bar row may carry an outer range (wlo / whi), drawn as whiskers beyond the bar.
-  function footballSvg(w, rows, price) {
-    const compact = w < 640;
-    const vals = rows.flatMap(r => (r.group ? [] : [r.lo, r.hi, r.mark, r.wlo, r.whi].filter(v => v !== null && v !== undefined))).concat(price);
-    const step = 400, lo = Math.floor(Math.min(...vals) * 0.95 / step) * step, hi = Math.ceil(Math.max(...vals) * 1.03 / step) * step;
-    const labW = compact ? 0 : 280, valW = compact ? 0 : 190;
-    const X = v => labW + (w - labW - valW) * (v - lo) / (hi - lo);
-    let y = 34;
-    const body = [], over = [];   // over: compact name/value labels, drawn above the price line with a halo
-    rows.forEach(r => {
-      if (r.group) { y += 8; body.push(V.text(0, y + 4, 'c-label3', esc(r.group))); y += 20; return; }
-      if (compact) { over.push(V.text(0, y + 2, 'c-label', esc(r.name), null, true) + V.text(w, y + 2, 'c-label', r.value, 'end', true)); y += 12; }
-      else { body.push(V.text(0, y + 9, r.kind === 'blend' ? 'c-label' : 'c-label', esc(r.name)) + V.text(0, y + 25, 'c-label2', r.sub)); }
-      const hgt = r.kind === 'blend' ? 18 : 14, cy = y + 8;
-      if (r.kind === 'whisker') {
-        body.push(`<line x1="${X(r.lo).toFixed(1)}" x2="${X(r.hi).toFixed(1)}" y1="${cy}" y2="${cy}" class="c-whisker"/>`
-          + [r.lo, r.hi].map(v => `<line x1="${X(v).toFixed(1)}" x2="${X(v).toFixed(1)}" y1="${cy - 6}" y2="${cy + 6}" class="c-whisker"/>`).join(''));
-      } else {
-        if (r.wlo !== undefined && r.whi !== undefined) {
-          body.push(`<line x1="${X(r.wlo).toFixed(1)}" x2="${X(r.whi).toFixed(1)}" y1="${cy}" y2="${cy}" class="c-whisker"/>`
-            + [r.wlo, r.whi].map(v => `<line x1="${X(v).toFixed(1)}" x2="${X(v).toFixed(1)}" y1="${cy - 6}" y2="${cy + 6}" class="c-whisker"/>`).join(''));
-        }
-        body.push(`<rect x="${X(r.lo).toFixed(1)}" y="${(cy - hgt / 2).toFixed(1)}" width="${Math.max(X(r.hi) - X(r.lo), 3).toFixed(1)}" height="${hgt}" rx="3" class="${r.kind === 'blend' ? 'c-ff-blend' : r.kind === 'dd' ? 'c-ff-dd' : 'c-ff-leg'}"><title>${esc(r.name)}: ${rs(r.lo)} – ${rs(r.hi)}</title></rect>`);
-      }
-      if (r.mark !== null && r.mark !== undefined) body.push(`<rect x="${(X(r.mark) - 2).toFixed(1)}" y="${cy - 11}" width="4" height="22" rx="1" class="c-dot"/>`);
-      if (!compact) body.push(V.text(w, y + 13, 'c-label', r.value, 'end'));
-      y += compact ? 30 : 48;
-    });
-    const h = y + 18;
-    const s = [V.open(w, h, 'Valuation methods on one scale: ' + rows.filter(r => !r.group).map(r => `${r.name} ${rs(r.lo)} to ${rs(r.hi)}`).join('; ') + `; price ${rs(price)}`)];
-    for (let v = lo; v <= hi; v += step) {
-      s.push(`<line x1="${X(v).toFixed(1)}" x2="${X(v).toFixed(1)}" y1="26" y2="${h - 18}" class="c-grid"/>`);
-      // On a phone the end ticks sit at the edges, so they anchor inward instead of being cut in half
-      s.push(V.text(X(v), h - 2, 'c-tick', `₹${num(v, 0)}`, compact && v === lo ? 'start' : compact && v + step > hi ? 'end' : 'middle'));
+  // The price board: a row per model, its range drawn on one scale. Bars run bear to bull, the tick is the
+  // base, thin lines an outer range, the dashed line the price. Positions are percentages: no redraw on resize.
+  function boardHtml(rows, price) {
+    const k = boardScale(rows, price), at = v => `left:${k.pos(v).toFixed(2)}%`;
+    const span = (a, b) => `left:${k.pos(a).toFixed(2)}%;width:${(k.pos(b) - k.pos(a)).toFixed(2)}%`;
+    const grid = k.ticks.map(v => `<i class="pb-grid" style="${at(v)}"></i>`).join('');
+    const axis = k.ticks.map(v => `<span style="${at(v)}">${num(v, 0)}</span>`).join('');
+    const row = r => {
+      const g = (r.base / price - 1) * 100;
+      return `<tr class="pb-row pb-row--${r.group}"><th scope="row"><a href="#${r.to}">${esc(r.name)}</a>${r.edited ? ' <span class="pill pill--caution">your inputs</span>' : ''}<small>${r.sub}</small></th>`
+        + `<td class="pb-track" aria-hidden="true"><div>${grid}${r.wlo ? `<i class="pb-whisk" style="${span(r.wlo, r.whi)}"></i>` : ''}<i class="pb-bar" style="${span(r.lo, r.hi)}"></i>`
+        + `<i class="pb-base" style="${at(r.base)}"></i><i class="pb-price" style="${at(price)}"></i></div></td>`
+        + `<td class="pb-lo" data-k="${r.ends ? 'Lowest' : 'Bear'}">${rs(r.lo)}</td><td class="pb-mid">${rs(r.base)}</td><td class="pb-hi" data-k="${r.ends ? 'Highest' : 'Bull'}">${rs(r.hi)}</td>`
+        + `<td class="pb-gap"><span class="${g >= 0 ? 'up' : 'down'}">${pct(g)}</span></td></tr>`;
+    };
+    const group = (g, t) => {
+      const list = rows.filter(r => r.group === g);
+      return list.length ? `<tr class="pb-group"><th scope="rowgroup" colspan="6">${t}</th></tr>` + list.map(row).join('') : '';
+    };
+    return `<table class="v2-table pb"><thead><tr><th scope="col">Model</th><th class="pb-axis" aria-hidden="true"><div>${axis}<b style="${at(price)}">Price ${rs(price)}</b></div></th>`
+      + '<th scope="col">Bear</th><th scope="col">Base</th><th scope="col">Bull</th><th scope="col">Base vs price</th></tr></thead><tbody>'
+      + group('model', 'Valuations') + group('check', 'Cross-checks, not part of any model') + '</tbody></table>';
+  }
+
+  // The rows, from what each model last worked out (an edit in any section moves its row)
+  function boardRows() {
+    const v = FV.data, h = v.house, inp = FV.inp, t = FV.calc.today, pb = v.pe_bands, fv = v.snapshot.fair_value, reg = h.regression;
+    const rows = [
+      { group: 'model', to: '/value/house-model', name: 'House model', sub: `₹${num(inp.adr_fy28, 2)} Cr a day, ${inp.pe.bear} / ${inp.pe.base} / ${inp.pe.bull}× FY28 EPS, discounted to today`,
+        lo: t.bear, base: t.base, hi: t.bull, edited: edited(h) },
+      { group: 'model', to: '/value/data-driven', name: 'Data-driven', sub: `${num(pb.bear_pe, 1)} / ${num(pb.mean, 1)} / ${num(pb.bull_pe, 1)}×, its own P/E history, on run-rate EPS`,
+        lo: fv.bear, base: fv.base, hi: fv.bull, dma: true },
+      ...(MCX.tuskView ? MCX.tuskView.boardRows() : []),
+    ];
+    if (SC.built && SC.rev && SC.pe && SC.shares && SC.days) {
+      const [a, b, c] = scenarioCases(SC.rev, SC.pe, SC.adj, scA());
+      rows.push({ group: 'model', to: '/value/scenarios', name: 'Scenario', sub: `₹${num(SC.rev, 2)} Cr a day for a year at ${num(SC.pe, 1)}×; bear and bull move both`,
+        lo: a.m.price, base: b.m.price, hi: c.m.price, edited: SC.edited });
+      const f = ['bear', 'base', 'bull'].map(k => caseRow(SC.cases[k], SC.trend[27].days, SC.shares, SC.disc, SC.cmp).target), cs = SC.cases;
+      rows.push({ group: 'model', to: '/value/scenarios', name: 'FY27 earnings cases', sub: `₹${num(cs.base.adr, 2)} Cr a day, ${cs.bear.pe} / ${cs.base.pe} / ${cs.bull.pe}× FY27 EPS, discounted ${num(SC.disc, 0)}%`,
+        lo: f[0], base: f[1], hi: f[2], edited: SC.edited });
     }
-    s.push(...body);
-    const px = X(price);
-    s.push(`<line x1="${px.toFixed(1)}" x2="${px.toFixed(1)}" y1="20" y2="${h - 18}" class="c-price"/>`);
-    s.push(V.text(px, 13, 'c-label', `Price ${rs(price)}`, 'middle', true));
-    s.push(...over);
-    s.push('</svg>');
-    return s.join('');
+    if (regressionCases(reg)) rows.push({ group: 'check', to: '/value/regression', name: 'Regression', sub: 'Price on 45-day revenue; bar ±1 SD, thin line 95%',
+      lo: reg.bear, base: reg.base, hi: reg.bull, wlo: reg.low, whi: reg.high, dma: true });
+    const b = FV.bands;
+    if (b) rows.push({ group: 'check', to: '/signals/bands', name: 'ADR bands', sub: `As the band signals fit it, ${fmt.dayMonth(b.date)}; bar ±1 SD, thin line ±2`,
+      lo: b.lo1, base: b.line, hi: b.hi1, wlo: b.lo2, whi: b.hi2, dma: true });
+    const pvs = h.analysts.map(a => a.present_value);
+    if (pvs.length) rows.push({ group: 'check', to: '/value/brokers', name: 'Broker targets', sub: `${pvs.length} brokers: lowest, average, highest; discounted ${Math.round(h.assumptions.hurdle * 100)}% a year`,
+      lo: Math.min(...pvs), base: h.analyst_leg, hi: Math.max(...pvs), ends: true });
+    return rows.filter(r => [r.lo, r.base, r.hi].every(x => typeof x === 'number' && isFinite(x)));
+  }
+  function renderBoard() {
+    const cp = currentPrice();
+    if (!cp || !FV.calc || !FV.data || !FV.data.house) return;
+    const rows = boardRows(), l = boardLede(rows, cp.price, FV.data.snapshot.eps_chain.ma45_rev_cr);
+    $('fvHead').textContent = l.head;
+    $('fvDeck').textContent = l.deck;
+    const box = $('fvBoard'), had = box.contains(document.activeElement) ? document.activeElement.getAttribute('href') : null;
+    box.innerHTML = boardHtml(rows, cp.price);
+    const again = had && box.querySelector(`a[href="${had}"]`);     // a redraw keeps the keyboard focus
+    if (again) again.focus({ preventScroll: true });
   }
 
   // Price against the data-driven band over the chosen range
@@ -575,7 +632,7 @@
     ], 'house-sheet');
     const within = typeof reg.within_1sd_pct === 'number' ? `: the price was that close to the line on ${num(reg.within_1sd_pct, 0)}% of the ${reg.n} sessions fitted` : '';
     basis.innerHTML = INFO + `<span>Bear and bull sit one standard deviation of the line’s percent miss (${num(reg.sd_pct, 1)}%) below and above it${within}. `
-      + `The whiskers in the chart above are the 95% band, ₹${num(reg.low, 0)}–${num(reg.high, 0)}. The band is in percent because MCX’s rupee misses grow with the price. `
+      + `The thin line on the price board is the 95% band, ₹${num(reg.low, 0)}–${num(reg.high, 0)}. Refitted on ${reg.n} sessions since ${fmt.dayMonth(reg.since)} ${reg.since.slice(0, 4)}${reg.r_squared ? `, R² ${num(reg.r_squared, 2)}` : ''}. The band is in percent because MCX’s rupee misses grow with the price. `
       + 'A cross-check only: it is not part of the house view.</span>';
   }
 
@@ -588,46 +645,40 @@
     const hc = FV.calc = houseCalc(inp, h.shares_cr, MCX.market.ist().iso), t = hc.today;
     syncInputs(h);
     const l = fvLede(price, t, inp, v);
-    MCX.fresh.kicker($('fvKicker'), `Fair value · three views · price ${cp.label}`, 'valuation', (v.data_quality || {}).latest_valuation_date);
+    const dataTo = (v.data_quality || {}).latest_valuation_date;
+    const lede = (id, kicker, head, deck) => {
+      MCX.fresh.kicker($(id + 'Kicker'), `${kicker} · price ${cp.label}`, 'valuation', dataTo);
+      $(id + 'Head').textContent = head; $(id + 'Deck').textContent = deck;
+    };
+    MCX.fresh.kicker($('fvKicker'), `Valuation · price ${cp.label}`, 'valuation', dataTo);
     // The Tusk model (ExchangesDash's Valuation Model): its own inputs panel; an edit there redraws this
     if (MCX.tuskView) MCX.tuskView.render(v.tusk, v.tusk ? v.tusk.shares_cr : h.shares_cr, price, renderHouse);
     const tk = MCX.tuskView ? MCX.tuskView.base() : null;
-    $('fvHead').textContent = l.head;
-    $('fvDeck').textContent = l.deck;
-    const implied = revenuePricedIn(price, pe, c);
-    const hs = HOUSE_STATE[l.state];
+    const implied = revenuePricedIn(price, pe, c), be = breakevenAdr(price, inp, h.shares_cr, hc);
+    const hs = HOUSE_STATE[l.state], ma = c.ma45_rev_cr;
     $('fvStats').innerHTML =
       stat('Share price', `₹${num(price, 0)}`, `${cp.change !== null && cp.change !== undefined ? `<span class="${cp.change >= 0 ? 'up' : 'down'}">${cp.change >= 0 ? '▲' : '▼'} ${num(Math.abs(cp.change), 2)}%</span> ${cp.live ? 'today' : 'on the day'} · ` : ''}NSE, ${esc(cp.label)}`, true)
-      + stat('Tusk house view', `₹${num(t.base, 0)}`, `<div class="stat-pill"><span class="pill${hs[0] ? ' pill--' + hs[0] : ''}">${hs[1]}</span></div>bear ₹${num(t.bear, 0)} · bull ₹${num(t.bull, 0)} · base ${pct((t.base / price - 1) * 100)} vs price`)
-      + stat('Data-driven view', `₹${num(fv.base, 0)}`, `<div class="stat-pill">${sigPill(ddSignal(price, fv))}</div>price ${Math.abs(l.prem).toFixed(1)}% ${l.prem >= 0 ? 'above' : 'below'} · revenue priced in ₹${num(implied, 2)} Cr/day`)
-      + (tk ? stat('Tusk model', `₹${num(tk.base, 0)}`, `ExchangesDash’s blend at the 45 DMA · bear ₹${num(tk.bear, 0)} · bull ₹${num(tk.bull, 0)} · base ${pct((tk.base / price - 1) * 100)} vs price`)
-         : stat('Tusk model', '—', esc(v.tusk_error ? 'not available right now' : 'loading')));
+      + stat('Revenue the price needs, data-driven', `₹${num(implied, 2)}<small>Cr/day</small>`, `at ${num(pe, 1)}× run-rate earnings`)
+      + stat('Revenue the price needs, house model', `₹${num(be, 2)}<small>Cr/day</small>`, `in FY28, against the model’s ₹${num(inp.adr_fy28, 2)} Cr`)
+      + stat('Revenue now', `₹${num(ma, 2)}<small>Cr/day</small>`, 'average of the last 45 sessions');
+    renderBoard();
 
-    const reg = h.regression, pvs = h.analysts.map(a => a.present_value);
-    const rc = regressionCases(reg, price);
-    const regRow = !reg ? null
-      : rc ? { name: 'Regression', sub: 'price on 45-day ADR · bar ±1 SD, whiskers 95%', lo: reg.bear, hi: reg.bull, mark: reg.base, wlo: reg.low, whi: reg.high, kind: 'leg',
-               value: `${rs(reg.base)} <tspan class="c-label2">(${num(reg.bear, 0)}–${num(reg.bull, 0)})</tspan>` }
-      : { name: 'Regression', sub: `price on 45-day ADR · 95% band ${pct((reg.low / reg.value - 1) * 100)} / ${pct((reg.high / reg.value - 1) * 100)}`, lo: reg.low, hi: reg.high, mark: reg.value, kind: 'whisker',
-          value: `${rs(reg.value)} <tspan class="c-label2">(${num(reg.low, 0)}–${num(reg.high, 0)})</tspan>` };
-    const rows = [
-      ...(MCX.tuskView ? MCX.tuskView.footballRows() : []),
-      { group: 'Tusk house model' },
-      { name: 'House view', sub: `${inp.pe.bear} / ${inp.pe.base} / ${inp.pe.bull}× FY28 EPS, discounted to today`, lo: t.bear, hi: t.bull, mark: t.base, kind: 'blend',
-        value: `${rs(t.base)} <tspan class="c-label2">(${num(t.bear, 0)}–${num(t.bull, 0)})</tspan>` },
-      { group: 'Data-driven' },
-      { name: 'P/E band on run-rate EPS', sub: `${num(pb.bear_pe, 1)}–${num(pb.bull_pe, 1)}× · base ${num(pe, 1)}×`, lo: fv.bear, hi: fv.bull, mark: fv.base, kind: 'dd',
-        value: `${rs(fv.base)} <tspan class="c-label2">(${num(fv.bear, 0)}–${num(fv.bull, 0)})</tspan>` },
-      { group: 'Cross-checks, not in the house view' },
-      regRow,
-      { name: 'Analyst targets', sub: `${h.analysts.length} brokers, discounted at ${Math.round(h.assumptions.hurdle * 100)}%`, lo: Math.min(...pvs), hi: Math.max(...pvs), mark: h.analyst_leg, kind: 'leg',
-        value: `${rs(h.analyst_leg)} <tspan class="c-label2">(${num(Math.min(...pvs), 0)}–${num(Math.max(...pvs), 0)})</tspan>` },
-    ].filter(Boolean);
-    const box = $('fvFootball');
-    box.innerHTML = footballSvg(Math.round(box.clientWidth) || 1000, rows, price);
-    $('fvFootballBasis').innerHTML = INFO + `<span>The regression is refitted on ${reg ? reg.n : '—'} sessions since ${reg ? fmt.dayMonth(reg.since) + ' ' + reg.since.slice(0, 4) : '—'} (price ≈ ${reg ? num(reg.a, 0) : '—'} + ${reg ? num(reg.b, 1) : '—'} × ADR${reg && reg.r_squared ? `, R² ${num(reg.r_squared, 2)}` : ''}). `
-      + `Analyst targets are from the Tusk workbook (reports of ${esc([...new Set(h.analysts.map(a => fmt.dayMonth(a.report_date).split(' ')[1]))].join(' and '))} 2026), each discounted from its 12-month target date.</span>`;
+    // The sections' own headlines
+    lede('hm', 'House model', l.head, l.deck);
+    $('hmState').innerHTML = `<span class="pill${hs[0] ? ' pill--' + hs[0] : ''}">${hs[1]}</span>`;
+    lede('dd', 'Data-driven', valueHead('The data-driven view puts MCX', fv.base, price),
+      `That is ${num(pe, 1)}×, the median of the stock’s own P/E, on run-rate earnings of ₹${num(c.eps, 2)} a share. The range is ₹${num(fv.bear, 0)} to ₹${num(fv.bull, 0)}.`);
+    $('ddState').innerHTML = sigPill(ddSignal(price, fv));
+    if (tk) lede('tk', 'Tusk model', valueHead('The Tusk model puts MCX', tk.base, price), `ExchangesDash’s blend of three methods at the 45-day average. The range is ₹${num(tk.bear, 0)} to ₹${num(tk.bull, 0)}.`);
+    else $('tkHead').textContent = 'The Tusk model is not available right now.';
+
+    const reg = h.regression, pvs = h.analysts.map(a => a.present_value), rc = regressionCases(reg, price);
+    if (rc) lede('rg', 'Regression', valueHead('The regression line puts MCX', reg.base, price), 'A cross-check, not part of any model: where the share price has usually been for this much revenue a day.');
+    else $('rgHead').textContent = 'No regression is available today.';
+    if (pvs.length) lede('bk', 'Broker targets', valueHead(`On average, ${words(pvs.length)} brokers’ targets, discounted to today, put MCX`, h.analyst_leg, price),
+      `Each is discounted at ${Math.round(h.assumptions.hurdle * 100)}% from its 12-month target date; they range from ₹${num(Math.min(...pvs), 0)} to ₹${num(Math.max(...pvs), 0)}. A cross-check, not part of any model.`);
     renderRegression(reg, rc, h.adr_cr, price);
+    $('fvBrBasis').innerHTML = INFO + `<span>The house leg uses the Tusk workbook’s targets (reports of ${esc([...new Set(h.analysts.map(a => fmt.dayMonth(a.report_date).split(' ')[1]))].join(' and '))} 2026).</span>`;
 
     // The sheet
     const three = f => ['bear', 'base', 'bull'].map(f);
@@ -680,7 +731,6 @@
       const cur = Math.abs(a - inp.adr_fy28) < 1e-9;
       return { cls: cur ? 'total' : '', cells: [`₹${num(a, 2)} Cr${cur ? ' <span class="muted">house</span>' : ''}`, ...three(k => `₹${num(r[k], 0)}`)] };
     }));
-    const be = breakevenAdr(price, inp, h.shares_cr, hc);
     $('fvSensBasis').innerHTML = INFO + `<span>Today’s price equals the house base case at ₹${num(be, 2)} Cr a day in FY28, against the house’s ₹${num(inp.adr_fy28, 2)} Cr and the last 45 days’ ₹${num(c.ma45_rev_cr, 2)} Cr. `
       + `For comparison, the ${h.street.brokers} brokers average ${num(h.street.pe, 0)}× on FY28E EPS of ₹${num(h.street.eps28, 1)}.</span>`;
 
@@ -702,7 +752,7 @@
 
   function renderBand() {
     const v = FV.data, box = $('fvBand');
-    if (!v) return;
+    if (!v || !box.clientWidth) return;                    // drawn when its section is open
     const c = bandSvg(Math.round(box.clientWidth) || 900, v.history || []);
     box.innerHTML = c.svg;
     if (c.f) V.hover(box, c.f, c.xs, c.tip);
@@ -711,8 +761,19 @@
   function mountFairValue() {
     fetchRanged(valUrl()).then(d => {
       if (!d.success) throw new Error(d.error || 'No data');
-      FV.data = d; renderFairValue();
-    }).catch(e => MCX.ui.failPage('fv', { title: 'Fair value', box: $('fvStats'), what: 'fair value', err: e, retry: mountFairValue }));
+      FV.data = d;
+      if (d.scenario_defaults) fillScenarioInputs(d, QS.data);
+      renderFairValue();
+    }).catch(e => {
+      ['hm', 'dd', 'tk', 'rg', 'bk'].forEach(k => { $(k + 'Head').textContent = 'Not loaded.'; });
+      MCX.ui.failPage('fv', { title: 'Valuation', box: $('fvStats'), what: 'the valuations', err: e, retry: mountFairValue });
+    });
+    // MCX's own row from the ADR bands; the board stands without it (the shortest range: only today is read)
+    fetchRanged('/api/models?view=bands&range=30D').then(d => {
+      const m = d.success && (d.stocks || []).find(x => x.name === 'MCX' && x.available && x.today && x.fit_ok !== false);
+      FV.bands = m ? m.today : null;
+      renderBoard();
+    }).catch(e => console.warn('ADR bands on the price board:', e));
     MCX.poll.kick('cmp');
   }
   MCX.store.on('price', () => { if (FV.data && MCX.router.showing('val-fv')) renderFairValue(); });
@@ -737,7 +798,7 @@
   // SCENARIO_DEFAULTS), its live shares and sessions, and the price. This file keeps no numbers of its
   // own (scripts/test_value_js.js checks). Revenue per day starts at today's projection, else the 45-day ADR.
   const SC = { rev: null, pe: null, opex: null, other: null, tax: null, shares: null, days: null, cmp: null,
-               adj: null, trend: null, cases: null, disc: null, touched: new Set(), ready: false, built: false };
+               adj: null, trend: null, cases: null, disc: null, touched: new Set(), edited: false, ready: false, built: false };
   const ASSUMP = [['opex', 'Operating costs, a year', '₹ Cr', 10], ['other', 'Other income, a year', '₹ Cr', 10], ['tax', 'Tax rate', '%', 0.1],
                   ['shares', 'Diluted shares', 'Cr', 0.001], ['days', 'Trading days in the year', 'days', 1], ['cmp', 'Share price', '₹', 1]];
   const inputBox = (attrs, val, unit, step, label) => `<span class="hin-box"><input type="number" inputmode="decimal" step="${step}" ${attrs} value="${val ?? ''}" aria-label="${esc(label)}"><small>${unit}</small></span>`;
@@ -799,10 +860,7 @@
       ['EPS', `₹${num(base.eps, 2)}`, `÷ ${num(SC.shares, 3)} Cr shares`],
       ['Price', `₹${num(base.price, 0)}`, `EPS × ${num(SC.pe, 1)}`],
     ]);
-    const cases = [['Bear', SC.adj.bearRev, SC.adj.bearPe], ['Base', 0, 0], ['Bull', SC.adj.bullRev, SC.adj.bullPe]].map(([n, dr, dp]) => {
-      const rv = SC.rev * (1 + dr / 100), p = SC.pe * (1 + dp / 100);
-      return { n, rv, p, m: yearModel(rv, p, a) };
-    });
+    const cases = scenarioCases(SC.rev, SC.pe, SC.adj, a);
     $('scCases').innerHTML = table(['<span class="sr-only">Measure</span>', ...cases.map(c => c.n)], [
       ['Revenue per day', ...cases.map(c => `₹${num(c.rv, 2)} Cr`)], ['Revenue, a year', ...cases.map(c => `₹${num(c.m.annualRev, 0)} Cr`)],
       ['P/E', ...cases.map(c => `${num(c.p, 1)}×`)], ['EPS', ...cases.map(c => `₹${num(c.m.eps, 2)}`)], ['Profit after tax', ...cases.map(c => `₹${num(c.m.pat, 0)} Cr`)],
@@ -889,14 +947,17 @@
     else if (el.dataset.ps) { const v = num0(el); if (v !== null) SC.cases[el.dataset.case][el.dataset.ps] = v; }
     else if (el.id === 'patDisc') { const v = num0(el); if (v !== null) SC.disc = v; }
     else return;
+    SC.edited = true;
     renderScenarios();
     if (!SC.shares) renderEarningsTables();
+    renderBoard();
   });
   // Revenue per day starts at today's projection until the user moves it
   MCX.store.on('refresh', r => {
     if (!r || !r.success || !(r.proj_rev_cr > 0) || SC.touched.has('rev')) return;
     SC.rev = +r.proj_rev_cr.toFixed(2); syncSliders();
     if (MCX.router.current() === 'val-scen') renderScenarios();
+    if (MCX.router.showing('val-fv')) renderBoard();
   });
   MCX.store.on('price', p => {
     if (!p || !p.price) return;

@@ -174,9 +174,11 @@ location.hash = '#/today'; winListeners.hashchange();
   const T = require('vm').runInThisContext('(' + src + ')');
   const tops = T.filter(r => !r.parent);
   check('six pages', tops.map(r => r.title), ['Today', 'Revenue', 'Commodities', 'Quarter', 'Valuation', 'Signals']);
-  check('the 16 addresses', T.map(r => r.path).sort(), ['/lab/diagnostics', '/lab/margins', '/lab/positioning', '/revenue/commodities',
+  check('every address: the 16 former tabs and the five valuation sections', T.map(r => r.path).sort(), ['/lab/diagnostics', '/lab/margins', '/lab/positioning', '/revenue/commodities',
     '/revenue/competition', '/revenue/drivers', '/revenue/seasonality', '/revenue/trends', '/signals/bands', '/signals/ensemble', '/signals/momentum',
-    '/signals/options', '/today', '/value/fair-value', '/value/quarter', '/value/scenarios']);
+    '/signals/options', '/today', '/value/brokers', '/value/data-driven', '/value/fair-value', '/value/house-model', '/value/quarter', '/value/regression', '/value/scenarios', '/value/tusk-model']);
+  // the price loads on Valuation with any of its sections open, not only on a fixed list of pages
+  check('the share price follows Valuation and its sections', [/pricePage = \(\) => MCX\.router\.showing\('val-fv'\)/.test(shell), (shell.match(/pricePage\(\)/g) || []).length], [true, 2]);
   check('the ten old tab ids', T.map(r => r.legacy).filter(Boolean).sort(), ['tabAnalytics', 'tabCommodity', 'tabExchange', 'tabForecast', 'tabMargins',
     'tabMomentum', 'tabOIP', 'tabPredictor', 'tabQuarterly', 'tabValuation']);
   check('each section sits under a page in its own menu entry, with a line for its card',

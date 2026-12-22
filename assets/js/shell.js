@@ -37,11 +37,27 @@
     { id: 'val-q', path: '/value/quarter', section: 'quarter', title: 'Quarter', pages: ['tabQuarterly'], legacy: 'tabQuarterly',
       mount: () => MCX.value.quarter.mount(), onRefresh: info => MCX.value.quarter.refresh(info) },
 
-    { id: 'val-fv', path: '/value/fair-value', section: 'value', title: 'Valuation', tab: 'Fair value', pages: ['tabValuation'], legacy: 'tabValuation',
+    { id: 'val-fv', path: '/value/fair-value', section: 'value', title: 'Valuation', tab: 'Price board', pages: ['tabValuation'], legacy: 'tabValuation',
       mount: () => MCX.value.fairValue.mount() },
+    // Drawn by the page's own mount, which every visit runs first
+    { id: 'val-house', parent: 'val-fv', path: '/value/house-model', section: 'value', title: 'House model', pages: ['pageValHouse'],
+      blurb: 'The Tusk sheet line by line, with its inputs, and what moves the number',
+      mount: () => {} },
+    { id: 'val-dd', parent: 'val-fv', path: '/value/data-driven', section: 'value', title: 'Data-driven', pages: ['pageValData'],
+      blurb: 'The stock’s own P/E history on run-rate earnings, and the price against that band',
+      mount: () => {} },
+    { id: 'val-tusk', parent: 'val-fv', path: '/value/tusk-model', section: 'value', title: 'Tusk model', pages: ['pageValTusk'],
+      blurb: 'ExchangesDash’s blend of regression, ratio and ADR model, with its inputs',
+      mount: () => {} },
     { id: 'val-scen', parent: 'val-fv', path: '/value/scenarios', section: 'value', title: 'Scenarios', pages: ['tabForecast'], legacy: 'tabForecast',
       blurb: 'Set revenue per day, margin and P/E, and see the price and earnings they support',
       mount: () => MCX.value.scenarios.mount(), onRefresh: info => MCX.value.scenarios.refresh(info) },
+    { id: 'val-reg', parent: 'val-fv', path: '/value/regression', section: 'value', title: 'Regression', pages: ['pageValReg'],
+      blurb: 'The share price against 45-day revenue: a cross-check',
+      mount: () => {} },
+    { id: 'val-brk', parent: 'val-fv', path: '/value/brokers', section: 'value', title: 'Brokers', pages: ['pageValBrokers'],
+      blurb: 'Every broker target, its date and method: a cross-check',
+      mount: () => {} },
 
     { id: 'sig-mom', path: '/signals/momentum', section: 'signals', title: 'Signals', tab: 'Momentum', pages: ['tabMomentum'], legacy: 'tabMomentum',
       mount: () => MCX.signals.momentum.mount() },
@@ -252,9 +268,9 @@
   refreshPoll = MCX.poll.every('refresh', () => refresh(false), AUTO_REFRESH_MS,
     () => MCX.market.livePoll() && !document.hidden);
 
-  // ── Share price: on the pages that show it (Fair value, Scenarios), when one opens and then
+  // ── Share price: on Valuation and its sections, when one opens and then
   // every minute in NSE hours. Other pages never read it, so it no longer loads with every page.
-  const PRICE_PAGES = ['val-scen', 'val-fv'];
+  const pricePage = () => MCX.router.showing('val-fv');
   let priceAt = 0, pricePoll = null;
   function fetchPrice() {
     priceAt = Date.now();
@@ -263,8 +279,8 @@
       .then(d => { if (!d || d.error) throw new Error((d && d.error) || 'No price'); MCX.store.set('price', d); })
       .catch(e => { console.warn('Share price:', e.message); });
   }
-  pricePoll = MCX.poll.every('cmp', fetchPrice, 60 * 1000, () => MCX.market.nseOpen() && !document.hidden && PRICE_PAGES.includes(MCX.router.current()));
-  MCX.router.onChange(r => { if (PRICE_PAGES.includes(r.id) && Date.now() - priceAt > 60 * 1000) fetchPrice(); });
+  pricePoll = MCX.poll.every('cmp', fetchPrice, 60 * 1000, () => MCX.market.nseOpen() && !document.hidden && pricePage());
+  MCX.router.onChange(() => { if (pricePage() && Date.now() - priceAt > 60 * 1000) fetchPrice(); });
 
   // ── Methodology drawer: opened from any [data-method] button, or ?m=<topic> in the URL ──
   const md = $('methodDrawer');

@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Guidance for Claude Code here; keep it true when you change the layout.
+Keep this true when you change the layout.
 
 ## What this is
 
@@ -16,7 +16,7 @@ with "Go deeper" sections below it:
 | Revenue `/revenue/trends` | `drivers`, `seasonality` |
 | Commodities `/revenue/commodities` | `competition`, `/lab/positioning`, `/lab/margins` |
 | Quarter `/value/quarter` | |
-| Valuation `/value/fair-value` | `/value/scenarios` |
+| Valuation `/value/fair-value` | `house-model`, `data-driven`, `tusk-model`, `scenarios`, `regression`, `brokers` |
 | Signals `/signals/momentum` | `ensemble`, `options`, `bands`, `/lab/diagnostics` |
 
 Routes: `assets/js/shell.js` (sections have `parent`); keep every address. MCX's Akamai front end blocks Vercel and
@@ -148,7 +148,7 @@ table, for backtests; history starts when
   `assets/js/core.js`), `FINAL_ROW_SOURCES` and `safe_float`. `PAT_MARGIN` and
   `NON_FO_REV_ANNUAL_CR` come from the last four reported quarters: refresh them
   with every new quarter (`scripts/test_valuation_constants.py` fails until you
-  do). The Scenarios page's starting inputs are `SCENARIO_DEFAULTS`, served by
+  do). Scenarios' starting inputs are `SCENARIO_DEFAULTS`, served by
   `/api/valuation`; `assets/js/value.js` keeps none of its own.
 - **ExchangesDash parity**: `TUSK_INPUTS`, `ANALYST_TARGETS`, `DILUTED_SHARES_CR`
   are its copies; change both (`check_exchangesdash_parity.py`).
@@ -184,7 +184,7 @@ table, for backtests; history starts when
 - **Frontend fetches**: `fetchRanged` caches per URL; the 2-minute refresh
   drops only `exchange_dashboard` views (and anything over 30 min old).
   `view=home` loads on Today (off Today only before the open, for the header);
-  `/api/mcxprice` only on Fair value and Scenarios. A refresh redraws the page
+  `/api/mcxprice` only on Valuation. A refresh redraws the page
   on screen if it dropped a view that page reads (`MCX.router.refreshed`).
 - **Freshness labels**: each page but Today ends its kicker with "data to
   <date>" (`MCX.fresh` in `core.js`), amber when behind; `MCX.fresh.GRACE`
