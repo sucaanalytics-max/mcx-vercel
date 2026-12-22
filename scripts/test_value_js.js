@@ -161,5 +161,27 @@ check('no regression: null', M.regressionCases(null, 4112.3), null);
   check('tusk: quarter label', T.parseQuarter('Q3 FY 2027'), { q: 3, fy: 2027 });
 }
 
+// ── The price board (22 Dec 2026's figures) ──
+{
+  const row = (group, name, lo, base, hi, x) => Object.assign({ group, name, lo, base, hi }, x);
+  const R = [row('model', 'House model', 3165, 3618, 4070), row('model', 'Data-driven', 3317, 3809, 4301, { dma: true }), row('model', 'Tusk model at 45-day average', 3502, 4029, 4552, { dma: true }),
+    row('model', 'Scenario', 2172, 2998, 3939), row('check', 'Regression', 3127, 3601, 4147, { wlo: 2730, whi: 4750, dma: true })];
+  const l = M.boardLede(R, 4000, 14.616);
+  check('board headline counts valuations only, not cross-checks', l.head, 'Three of four valuations put MCX below its price of ₹4,000; their base cases run from ₹2,998 to ₹4,029.');
+  check('board deck: extremes, and which rows share an input', l.deck, 'Lowest: Scenario. Highest: Tusk model at 45-day average. Three rows start from the same 45-day average revenue (₹14.62 Cr a day), so their agreement is not independent confirmation: Data-driven, Tusk model at 45-day average, Regression.');
+  check('board headline: all, one and none below', [5000, 3000, 2500].map(p => M.boardLede(R, p).head.split(' MCX ')[0] + ' ' + M.boardLede(R, p).head.split(' MCX ')[1].split(' its')[0]),
+    ['All four valuations put below', 'One of four valuations puts below', 'All four valuations put at or above']);
+  check('board without rows or a price', [M.boardLede([], 4000).head, M.boardLede(R, null).head], ['', '']);
+  const k = M.boardScale(R, 4000);
+  check('board scale covers every range and the price', [k.lo, k.hi, k.ticks, k.pos(k.lo), k.pos(k.hi)], [2000, 5000, [2000, 3000, 4000, 5000], 0, 100]);
+  check('board scale: outer ranges and a price outside every bar', [M.boardScale(R, 6200).hi, M.boardScale([row('check', 'x', 3000, 3500, 4000, { wlo: 900, whi: 4100 })], 3000).lo], [7000, 0]);
+  check('section headlines', [M.valueHead('It puts MCX', 3809, 4000), M.valueHead('It puts MCX', 4029, 4000), M.valueHead('It puts MCX', 4010, 4000)],
+    ['It puts MCX at ₹3,809 a share, 5% below the price.', 'It puts MCX at ₹4,029 a share, 1% above the price.', 'It puts MCX at ₹4,010 a share, level with the price.']);
+  const A = { days: 256, opex: 878, other: 169, tax: 23.4, shares: 25.4992 };
+  const c = M.scenarioCases(12.05, 42, { bearRev: -15, bearPe: -10, bullRev: 15, bullPe: 10 }, A);
+  check('scenario cases move revenue and P/E together', c.map(x => [x.n, Math.round(x.rv * 10) / 10, +x.p.toFixed(1)]), [['Bear', 10.2, 37.8], ['Base', 12.1, 42], ['Bull', 13.9, 46.2]]);
+  check('scenario base is one year at the inputs', c[1].m.price, M.yearModel(12.05, 42, A).price);
+}
+
 console.log(failed ? `\n${failed} FAILED` : '\nAll value model tests passed.');
 process.exit(failed ? 1 : 0);

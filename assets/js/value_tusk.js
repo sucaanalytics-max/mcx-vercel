@@ -1,10 +1,10 @@
-/* MCX Revenue Monitor: the Tusk model on the Fair value page. ExchangesDash's Valuation Model
+/* MCX Revenue Monitor: the Tusk model, a section of the Valuation page. ExchangesDash's Valuation Model
    for MCX (Regression / Ratio / ADR model, blended by weight), served by /api/valuation as `tusk`
    (lib/tusk_valuation.py, inputs lib.mcx_config.TUSK_INPUTS = ExchangesDash's
    valuation_inputs.json). The pure functions below mirror the Python line for line, so an edit
    to an input re-prices the tables in the browser (scripts/test_value_js.js checks both agree).
    Edits stay in this browser (mcx.tusk.inputs) and are dropped when the shared inputs change.
-   value.js calls MCX.tuskView.render() and MCX.tuskView.footballRows(). */
+   value.js calls MCX.tuskView.render() and MCX.tuskView.boardRows(). */
 (function () {
   'use strict';
   const CASES = ['bear', 'base', 'bull'];
@@ -202,15 +202,14 @@
     }
     renderTables();
   }
-  // Football-field rows for the Tusk tables (empty before the first render)
-  function footballRows() {
+  // Rows for the price board (none before the first render)
+  function boardRows() {
     if (!S.calc) return [];
-    const row = (tb, name, sub) => (tb && tb.avg ? { name, sub, lo: tb.avg[0], hi: tb.avg[2], mark: tb.avg[1], kind: 'blend',
-      value: `${rs(tb.avg[1])} <tspan class="c-label2">(${num(tb.avg[0], 0)}–${num(tb.avg[2], 0)})</tspan>` } : null);
-    const w = S.cfg.weights_pct;
-    return [{ group: 'Tusk model (ExchangesDash)' },
-      row(S.calc.dma, 'Blend at the 45 DMA', `Regression / Ratio / ADR model ${w.regression} / ${w.ratio} / ${w.adr_model}%`),
-      S.calc.estIsDma ? null : row(S.calc.est, 'Blend at the ADR estimate', `₹${num(S.calc.v.adr, 2)} Cr a day this quarter`)].filter(Boolean);
+    const w = S.cfg.weights_pct, ed = edited();
+    const row = (tb, name, sub, dma) => (tb && tb.avg ? { group: 'model', to: '/value/tusk-model', name, sub, lo: tb.avg[0], base: tb.avg[1], hi: tb.avg[2], dma, edited: ed } : null);
+    return [
+      row(S.calc.dma, 'Tusk model at 45-day average', `Regression, ratio and ADR model, weighted ${w.regression} / ${w.ratio} / ${w.adr_model}%`, true),
+      S.calc.estIsDma ? null : row(S.calc.est, 'Tusk model at ADR estimate', `The same blend at ₹${num(S.calc.v.adr, 2)} Cr a day this quarter`, false)].filter(Boolean);
   }
   const base = () => (S.calc && S.calc.dma.avg ? { bear: S.calc.dma.avg[0], base: S.calc.dma.avg[1], bull: S.calc.dma.avg[2] } : null);
 
@@ -223,5 +222,5 @@
       if (e.target.closest('#tkReset') && S.base) { S.cfg = clone(S.base); save(); renderInputs(); renderTables(true); }
     });
   });
-  MCX.tuskView = { render, footballRows, base };
+  MCX.tuskView = { render, boardRows, base };
 })();

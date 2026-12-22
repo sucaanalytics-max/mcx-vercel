@@ -176,10 +176,45 @@ html.dark .c-soft { opacity: 0.72; }
 .fv-stats .stat-value { font-size: 28px; }
 .fv-stats .stat--lead .stat-value { font-size: 30px; }
 .stat-pill { margin: 4px 0 4px; }
-.c-ff-dd { fill: var(--mcx-text-3); }
-.c-ff-leg { fill: var(--mcx-border-strong); }
-.c-ff-blend { fill: var(--mcx-text); }
-.c-price { stroke: var(--mcx-text); stroke-width: 1.5px; stroke-dasharray: 4 3; }
+/* The price board: a table whose second column is the chart (percent positions, so nothing to redraw) */
+.pb-row { position: relative; }
+.v2-table .pb-row th { width: 34%; padding: 10px 16px 10px 0; border-bottom: 1px solid var(--mcx-border); font-size: 14px; color: var(--mcx-text); }
+.v2 .pb-row th a { color: var(--mcx-text); font-weight: 600; }
+.pb-row th a::after { content: ''; position: absolute; inset: 0; z-index: 2; }
+.pb-row:hover { background: var(--mcx-surface-2); }
+.pb-row th small { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; line-height: 1.4; color: var(--mcx-text-2); }
+.v2-table .pb-group th { padding: 18px 0 6px; border-bottom: 1px solid var(--mcx-border); font-size: 12px; color: var(--mcx-text-2); }
+.v2-table .pb-row td { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.v2-table .pb-mid { font-weight: 600; }
+.v2-table td.pb-track, .v2-table th.pb-axis { width: 34%; padding: 0; height: 1px; }
+.pb-track > div { position: relative; height: 100%; min-height: 40px; }
+.pb-axis > div { position: relative; height: 36px; font-weight: 400; }
+.pb-axis span, .pb-axis b { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.pb-axis span { bottom: 2px; font-size: 11.5px; color: var(--mcx-text-3); }
+.pb-axis b { top: 0; font-size: 12px; color: var(--mcx-text); }
+.pb-track i { position: absolute; }
+.pb-grid { top: 0; bottom: 0; width: 1px; background: var(--mcx-grid); }
+.pb-bar { top: 50%; height: 14px; margin-top: -7px; border-radius: 3px; background: var(--mcx-border-strong); }
+.pb-row--check .pb-bar { height: 8px; margin-top: -4px; }
+.pb-whisk { top: 50%; height: 1px; background: var(--mcx-text-3); }
+.pb-base { top: 50%; width: 4px; height: 20px; margin: -10px 0 0 -2px; border-radius: 1px; background: var(--mcx-text); }
+.pb-price { top: 0; bottom: 0; border-left: 1.5px dashed var(--mcx-text); }
+@media (max-width: 760px) {
+  .pb, .pb tbody { display: block; }
+  .pb thead { display: none; }
+  .pb-group { display: block; }
+  .pb-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; column-gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--mcx-border); }
+  .v2-table .pb-row th, .v2-table .pb-row td { width: auto; padding: 0; border: 0; }
+  .v2-table .pb-row th { grid-row: 1; }
+  .v2-table .pb-mid { grid-area: 1 / 2; }
+  .v2-table .pb-gap { grid-area: 1 / 3; }
+  .v2-table td.pb-track { grid-area: 2 / 1 / auto / -1; height: 34px; margin-top: 4px; }
+  .pb-track > div { min-height: 34px; }
+  .v2-table .pb-lo { grid-area: 3 / 1; text-align: left; }
+  .v2-table .pb-hi { grid-area: 3 / 2 / auto / -1; }
+  .pb-lo, .pb-hi { font-size: 12px; color: var(--mcx-text-2); }
+  .pb-lo::before, .pb-hi::before { content: attr(data-k) ' '; }
+}
 .chain { list-style: none; margin: 0; padding: 0; }
 .chain li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--mcx-border); }
 .chain-k { display: block; font-size: 14px; font-weight: 500; }
@@ -188,7 +223,8 @@ html.dark .c-soft { opacity: 0.72; }
 .chain li.last .chain-k { font-weight: 600; }
 .chain li.last .chain-v { font-size: 16px; }
 @media (max-width: 1023px) { .fv-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 24px; } }
-@media (max-width: 599px) { .fv-stats { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 599px) { .fv-stats:not(#fvStats) { grid-template-columns: minmax(0, 1fr); } #fvStats { gap: 20px 16px; } #fvStats .stat-value { font-size: 24px; } }
+.lede .stat-pill { margin-top: 12px; }
 
 /* Fair value: the house inputs beside the sheet */
 .house-grid { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 40px; align-items: start; }
