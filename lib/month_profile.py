@@ -203,13 +203,7 @@ def page_profile(rows, today, expiries=None) -> dict | None:
     if len(months) < 6:
         return None
     lo, hi = PAGE_EXP_RANGE
-    # Today's offset counts the sessions still to come before the next expiry, so the
-    # calendar's coming trading days (today included) are added to the stored ones.
-    from datetime import timedelta
-    from lib.calendar import is_trading_day
-    coming = {today + timedelta(days=k) for k in range(0, 45) if is_trading_day(today + timedelta(days=k))}
-    all_sessions = sorted({d for d in sessions if d < today} | coming)
-    offs = expiry_offsets(all_sessions, expiries, lo, hi)
+    offs = _page_offsets(sessions, today, expiries)
     order = [exp_label(o) for o in range(lo, hi + 1)]
     upcoming = [e for e in expiries if e >= today.isoformat()]
     return {
@@ -223,6 +217,37 @@ def page_profile(rows, today, expiries=None) -> dict | None:
         "today_expiry": exp_label(offs[today]) if today in offs else None,
         "next_expiry": upcoming[0] if upcoming else None,
     }
+
+
+def _page_offsets(sessions, today, expiries) -> dict:
+    """{date: sessions to the crude expiry} for the page. Today's offset counts the sessions
+    still to come before the next expiry, so the calendar's coming trading days (today
+    included) are added to the stored ones."""
+    from datetime import timedelta
+    from lib.calendar import is_trading_day
+    coming = {today + timedelta(days=k) for k in range(0, 45) if is_trading_day(today + timedelta(days=k))}
+    return expiry_offsets(sorted({d for d in sessions if d < today} | coming), expiries, *PAGE_EXP_RANGE)
+
+
+def calendar_gap(dates, sessions, profile, today, short=10, long=45, expiries=None):
+    """How far the last `short` of `dates` would sit from the last `long` (in %) if each
+    session ran at the usual level for its place in the month: around a crude oil options
+    expiry the expiry pattern, elsewhere the calendar-day range (page_profile's means).
+    `dates` are the sessions the averages are made of; `sessions` every stored session.
+    None without a profile or enough sessions. The Revenue page sets it beside the real gap."""
+    from lib.calendar import CRUDE_OPTIONS_EXPIRIES
+    dates = [_as_date(d) for d in dates]
+    if not profile or len(dates) < long:
+        return None
+    offs = _page_offsets([_as_date(d) for d in sessions], _as_date(today),
+                         CRUDE_OPTIONS_EXPIRIES if expiries is None else expiries)
+    exp = {r["bucket"]: r["mean"] for r in profile["expiry"]}
+    cal = {r["bucket"]: r["mean"] for r in profile["cal"]}
+    usual = []
+    for d in dates[-long:]:
+        v = exp.get(exp_label(offs[d])) if d in offs else None
+        usual.append(v if v is not None else cal.get(cal_bucket(d), 1.0))
+    return round((statistics.fmean(usual[-short:]) / statistics.fmean(usual) - 1) * 100, 1)
 
 
 def _window(offs: dict, today) -> dict:

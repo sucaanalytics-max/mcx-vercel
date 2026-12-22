@@ -184,6 +184,40 @@
     },
   };
 
+  // ── The revenue trend: one rule for Signals and Revenue ──────────────────
+  // rows: [{date, rev_cr, adr45, adr10}], oldest first. Rising: the 45-day average is above its level 20 sessions
+  // earlier (the options book's rule). Cooling: rising, but the last 10 days run below the 45-day average.
+  const TREND_LAG = 20, ADR_N = 45;
+  const trendUp = (rows, i) => (i < TREND_LAG || !(rows[i].adr45 > 0) || !(rows[i - TREND_LAG].adr45 > 0) ? null : rows[i].adr45 > rows[i - TREND_LAG].adr45);
+  function trendOf(rows) {
+    const n = rows.length - 1, up = n < 0 ? null : trendUp(rows, n);
+    if (up === null) return null;
+    let i = n;
+    while (trendUp(rows, i - 1) === up) i--;
+    const t = rows[n], ratio = t.adr10 / t.adr45;
+    return { up, chg: (t.adr45 / rows[n - TREND_LAG].adr45 - 1) * 100, ratio, days: n - i + 1, start: rows[i].date, capped: trendUp(rows, i - 1) === null,
+             key: up ? (ratio < 1 ? 'COOLING' : 'RISING') : (ratio > 1 ? 'RECOVERING' : 'FALLING') };
+  }
+  // Sessions until the trend changes sign if every coming session earned `pace`; null if not within `max`.
+  // Arithmetic on known days, not a forecast: each new session replaces the one 45 back.
+  function turnsIn(rows, pace, max = 60) {
+    const up = trendUp(rows, rows.length - 1), rev = rows.map(r => r.rev_cr), adr = rows.map(r => r.adr45);
+    if (up === null || rev.length < ADR_N || !(pace > 0) || rev.slice(-ADR_N).some(v => v === null || v === undefined)) return null;
+    for (let k = 1; k <= max; k++) {
+      rev.push(pace);
+      adr.push(rev.slice(-ADR_N).reduce((a, b) => a + b, 0) / ADR_N);
+      if ((adr[adr.length - 1] > adr[adr.length - 1 - TREND_LAG]) !== up) return k;
+    }
+    return null;
+  }
+  MCX.trend = { up: trendUp, of: trendOf, turnsIn, ANSWER: { RISING: 'Yes', COOLING: 'Yes, but cooling', RECOVERING: 'No, but picking up', FALLING: 'No' },
+    // Sessions until the trend turns, in words: at the pace of the last 10 days, and of the last 45
+    turnText: t => {
+      const at = n => (n === null ? 'not within 60' : `about ${n}`);
+      return t.a10 === null && t.a45 === null ? 'Not within 60 trading days at either pace'
+        : `${t.a10 === null ? 'Not within 60' : `About ${t.a10}`} trading days at the 10-day pace, ${at(t.a45)} at the 45-day pace`;
+    } };
+
   // ── Market hours (IST) ───────────────────────────────────────────────────
   function istNow(d) {
     const ist = new Date((d || new Date()).getTime() + 330 * 60000);

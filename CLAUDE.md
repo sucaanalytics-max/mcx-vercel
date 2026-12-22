@@ -46,9 +46,8 @@ lib/            Shared code, imported by api/ and scripts/
                   quarter's run-rate learn from), CRUDE_OPTIONS_EXPIRIES,
                   GOLD_ / SILVER_OPTIONS_EXPIRIES (the BULLION_EXPIRY day type)
                   (from MCX's Bhavcopy), calendar_status, now_ist, FY / quarter labels
-  month_profile.py  volume within the month (each session / its month's median or
-                  mean; by calendar range, sessions to crude options expiry):
-                  Seasonality; study in research/month_profile.py
+  month_profile.py  volume within the month (by date, sessions to crude
+                  options expiry): Seasonality, Revenue; study in research/month_profile.py
   bullion_bridge.py gold / silver options fees: more metal vs premium per kg
   options_yield.py  options revenue by commodity: more trading vs richer premium
   curl_session.py curl_cffi session with Chrome impersonation (local only)
@@ -181,6 +180,7 @@ table, for backtests; history starts when
   analytics, `exchange_dashboard` for Trends and Seasonality); the full payload
   stays the default. Commodities reads `commodity_dashboard?range=2Y` once and
   its chips slice it in the browser.
+- **Trend rule** (Signals, Revenue): `MCX.trend`, `core.js`.
 - **Frontend fetches**: `fetchRanged` caches per URL; the 2-minute refresh
   drops only `exchange_dashboard` views (and anything over 30 min old).
   `view=home` loads on Today (off Today only before the open, for the header);
