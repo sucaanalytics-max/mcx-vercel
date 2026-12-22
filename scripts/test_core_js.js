@@ -152,6 +152,41 @@ location.hash = '#/value/fair-value'; winListeners.hashchange();
 location.hash = '#/today'; winListeners.hashchange();
 check('retheme happens once, not on every visit', rethemes, ['today']);
 
+// "Go deeper" sections: a route with a parent shows its page with the section open, and mounts both
+MCX.router.register({ id: 'val-scen', parent: 'val-fv', path: '/value/scenarios', pages: ['tabForecast'], mount: () => mounts.push('val-scen') });
+pages.push({ id: 'tabForecast', hidden: true });
+mounts.length = 0;
+location.hash = '#/value/scenarios'; winListeners.hashchange();
+check('an open section shows with its page', [MCX.router.current(), pages.filter(p => !p.hidden).map(p => p.id)], ['val-scen', ['tabValuation', 'tabForecast']]);
+check('page then section are mounted', mounts, ['val-fv', 'val-scen']);
+check('showing(): the section and its page, not others', ['val-scen', 'val-fv', 'today'].map(MCX.router.showing), [true, true, false]);
+check('children(): a page\'s sections', MCX.router.children('val-fv').map(r => r.id), ['val-scen']);
+mounts.length = 0;
+MCX.router.retheme();
+check('a theme change redraws the page and its open section', mounts, ['val-fv', 'val-scen']);
+location.hash = '#/today'; winListeners.hashchange();
+
+// The real route table (shell.js): six pages; every address and tab id that ever worked still does
+{
+  const shell = fs.readFileSync(path.join(__dirname, '..', 'assets', 'js', 'shell.js'), 'utf8');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const src = shell.slice(shell.indexOf('const ROUTES = [') + 'const ROUTES = '.length, shell.indexOf('  const LEGACY = {};')).trim().replace(/;$/, '');
+  const T = require('vm').runInThisContext('(' + src + ')');
+  const tops = T.filter(r => !r.parent);
+  check('six pages', tops.map(r => r.title), ['Today', 'Revenue', 'Commodities', 'Quarter', 'Valuation', 'Signals']);
+  check('the 16 addresses', T.map(r => r.path).sort(), ['/lab/diagnostics', '/lab/margins', '/lab/positioning', '/revenue/commodities',
+    '/revenue/competition', '/revenue/drivers', '/revenue/seasonality', '/revenue/trends', '/signals/bands', '/signals/ensemble', '/signals/momentum',
+    '/signals/options', '/today', '/value/fair-value', '/value/quarter', '/value/scenarios']);
+  check('the ten old tab ids', T.map(r => r.legacy).filter(Boolean).sort(), ['tabAnalytics', 'tabCommodity', 'tabExchange', 'tabForecast', 'tabMargins',
+    'tabMomentum', 'tabOIP', 'tabPredictor', 'tabQuarterly', 'tabValuation']);
+  check('each section sits under a page in its own menu entry, with a line for its card',
+    T.filter(r => r.parent && !(tops.some(p => p.id === r.parent && p.section === r.section) && r.blurb)).map(r => r.id), []);
+  check('every block a route shows is in index.html', T.flatMap(r => r.pages).filter(id => !html.includes(`id="${id}" class="page`)), []);
+  check('the rail links to the six pages', [...html.matchAll(/class="rail-link" href="#([^"]+)"/g)].map(m => m[1]), tops.map(r => r.path));
+  const dead = [...html.matchAll(/href="#(\/[^"]+)"/g)].map(m => m[1]).filter(p => !T.some(r => r.path === p));
+  check('no link in index.html leads nowhere', dead, []);
+}
+
 // Dates: bad input prints a dash, never "NaN undefined"
 check('date formatters on null', [MCX.fmt.dayMonth(null), MCX.fmt.day(undefined), MCX.fmt.weekday(''), MCX.fmt.dateLong('nope')], ['—', '—', '—', '—']);
 check('span with a missing end', MCX.fmt.span('2026-11-02', null), '—');

@@ -1,44 +1,62 @@
-/* MCX Revenue Monitor: page routes and the app shell (rail, top bar, page chips,
-   phone bottom bar). Loaded after the page scripts, whose loaders the routes call. */
+/* MCX Revenue Monitor: page routes and the app shell (rail, top bar, section chips,
+   "Go deeper" cards, phone bottom bar). Loaded after the page scripts, whose loaders the routes call. */
 (function () {
   'use strict';
 
-  const SECTIONS = { today: 'Today', revenue: 'Revenue', value: 'Earnings & value', signals: 'Signals', lab: 'Lab' };
+  // Six pages, one per section. Everything else is a "Go deeper" section: a route with a parent,
+  // opened below that page. Its address is the one it had as a page of its own, so old links work.
+  const SECTIONS = { today: 'Today', revenue: 'Revenue', commodities: 'Commodities', quarter: 'Quarter', value: 'Valuation', signals: 'Signals' };
 
-  // pages: the .page elements shown for the route. legacy: the old tab id that links here.
+  // pages: the .page elements shown for the route (with its parent's). legacy: the old tab id that links here.
+  // tab: the page's own chip beside its sections. blurb: the section's line on its "Go deeper" card.
   const ROUTES = [
     { id: 'today', path: '/today', section: 'today', title: 'Today', pages: ['tabPredictor'], legacy: 'tabPredictor',
       mount: () => MCX.today.mount(), onRefresh: () => {} },     // Today redraws itself from the 'refresh' store
-    { id: 'rev-trends', path: '/revenue/trends', section: 'revenue', title: 'Trends', pages: ['tabExchange'], legacy: 'tabExchange',
+
+    { id: 'rev-trends', path: '/revenue/trends', section: 'revenue', title: 'Revenue', tab: 'Trends', pages: ['tabExchange'], legacy: 'tabExchange',
       mount: () => MCX.revenue.trends.mount() },
-    { id: 'rev-season', path: '/revenue/seasonality', section: 'revenue', title: 'Seasonality', pages: ['pageRevSeason'],
-      mount: () => MCX.revenue.season.mount() },
-    { id: 'rev-cmd', path: '/revenue/commodities', section: 'revenue', title: 'Commodities', pages: ['tabCommodity'], legacy: 'tabCommodity',
-      mount: () => MCX.revenue.cmd.mount() },
-    { id: 'rev-drv', path: '/revenue/drivers', section: 'revenue', title: 'Drivers', pages: ['pageRevDrivers'],
+    { id: 'rev-drv', parent: 'rev-trends', path: '/revenue/drivers', section: 'revenue', title: 'Drivers', pages: ['pageRevDrivers'],
+      blurb: 'Why revenue moved from one period to the next: volume, the price of options, futures',
       mount: () => MCX.revenue.drivers.mount() },
-    { id: 'rev-comp', path: '/revenue/competition', section: 'revenue', title: 'Competition', pages: ['pageRevCompetition'],
+    { id: 'rev-season', parent: 'rev-trends', path: '/revenue/seasonality', section: 'revenue', title: 'Seasonality', pages: ['pageRevSeason'],
+      blurb: 'Weekdays, the last 20 sessions and the pattern within the month',
+      mount: () => MCX.revenue.season.mount() },
+
+    { id: 'rev-cmd', path: '/revenue/commodities', section: 'commodities', title: 'Commodities', tab: 'By commodity', pages: ['tabCommodity'], legacy: 'tabCommodity',
+      mount: () => MCX.revenue.cmd.mount() },
+    { id: 'rev-comp', parent: 'rev-cmd', path: '/revenue/competition', section: 'commodities', title: 'NSE competition', pages: ['pageRevCompetition'],
+      blurb: 'NSE’s share by underlying and the MCX revenue at risk',
       mount: () => MCX.revenue.competition.mount() },
-    { id: 'val-q', path: '/value/quarter', section: 'value', title: 'Quarter P&L', pages: ['tabQuarterly'], legacy: 'tabQuarterly',
-      mount: () => MCX.value.quarter.mount(), onRefresh: info => MCX.value.quarter.refresh(info) },
-    { id: 'val-fv', path: '/value/fair-value', section: 'value', title: 'Fair value', pages: ['tabValuation'], legacy: 'tabValuation',
-      mount: () => MCX.value.fairValue.mount() },
-    { id: 'val-scen', path: '/value/scenarios', section: 'value', title: 'Scenarios', pages: ['tabForecast'], legacy: 'tabForecast',
-      mount: () => MCX.value.scenarios.mount(), onRefresh: info => MCX.value.scenarios.refresh(info) },
-    { id: 'sig-mom', path: '/signals/momentum', section: 'signals', title: 'Momentum', pages: ['tabMomentum'], legacy: 'tabMomentum',
-      mount: () => MCX.signals.momentum.mount() },
-    { id: 'sig-ens', path: '/signals/ensemble', section: 'signals', title: 'Model ensemble', pages: ['pageSigEnsemble'],
-      mount: () => MCX.signals.ensemble.mount() },
-    { id: 'sig-opt', path: '/signals/options', section: 'signals', title: 'Options', pages: ['pageSigOptions'],
-      mount: () => MCX.signals.options.mount() },
-    { id: 'sig-bands', path: '/signals/bands', section: 'signals', title: 'ADR bands', pages: ['pageSigBands'],
-      mount: () => MCX.signals.bands.mount() },
-    { id: 'lab-diag', path: '/lab/diagnostics', section: 'lab', title: 'Diagnostics', pages: ['tabAnalytics'], legacy: 'tabAnalytics',
-      mount: () => MCX.lab.diagnostics.mount() },
-    { id: 'lab-pos', path: '/lab/positioning', section: 'lab', title: 'Positioning', pages: ['tabOIP'], legacy: 'tabOIP',
+    { id: 'lab-pos', parent: 'rev-cmd', path: '/lab/positioning', section: 'commodities', title: 'Positioning', pages: ['tabOIP'], legacy: 'tabOIP',
+      blurb: 'Participants in each contract and who holds the open interest',
       mount: () => MCX.lab.positioning.mount() },
-    { id: 'lab-mar', path: '/lab/margins', section: 'lab', title: 'Margins', pages: ['tabMargins'], legacy: 'tabMargins',
+    { id: 'lab-mar', parent: 'rev-cmd', path: '/lab/margins', section: 'commodities', title: 'Margins', pages: ['tabMargins'], legacy: 'tabMargins',
+      blurb: 'Clearing margins by contract and every change to them',
       mount: () => MCX.lab.margins.mount() },
+
+    { id: 'val-q', path: '/value/quarter', section: 'quarter', title: 'Quarter', pages: ['tabQuarterly'], legacy: 'tabQuarterly',
+      mount: () => MCX.value.quarter.mount(), onRefresh: info => MCX.value.quarter.refresh(info) },
+
+    { id: 'val-fv', path: '/value/fair-value', section: 'value', title: 'Valuation', tab: 'Fair value', pages: ['tabValuation'], legacy: 'tabValuation',
+      mount: () => MCX.value.fairValue.mount() },
+    { id: 'val-scen', parent: 'val-fv', path: '/value/scenarios', section: 'value', title: 'Scenarios', pages: ['tabForecast'], legacy: 'tabForecast',
+      blurb: 'Set revenue per day, margin and P/E, and see the price and earnings they support',
+      mount: () => MCX.value.scenarios.mount(), onRefresh: info => MCX.value.scenarios.refresh(info) },
+
+    { id: 'sig-mom', path: '/signals/momentum', section: 'signals', title: 'Signals', tab: 'Momentum', pages: ['tabMomentum'], legacy: 'tabMomentum',
+      mount: () => MCX.signals.momentum.mount() },
+    { id: 'sig-ens', parent: 'sig-mom', path: '/signals/ensemble', section: 'signals', title: 'Model ensemble', pages: ['pageSigEnsemble'],
+      blurb: 'Exchange activity and the price gap to fair value, blended into one score',
+      mount: () => MCX.signals.ensemble.mount() },
+    { id: 'sig-opt', parent: 'sig-mom', path: '/signals/options', section: 'signals', title: 'Options', pages: ['pageSigOptions'],
+      blurb: 'The paper-trading book: trades, open positions and its record',
+      mount: () => MCX.signals.options.mount() },
+    { id: 'sig-bands', parent: 'sig-mom', path: '/signals/bands', section: 'signals', title: 'ADR bands', pages: ['pageSigBands'],
+      blurb: 'MCX, BSE, Angel One and Motilal Oswal against their revenue lines',
+      mount: () => MCX.signals.bands.mount() },
+    { id: 'lab-diag', parent: 'sig-mom', path: '/lab/diagnostics', section: 'signals', title: 'Diagnostics', pages: ['tabAnalytics'], legacy: 'tabAnalytics',
+      blurb: 'How far to trust the live projection, and whether the ensemble score has worked',
+      mount: () => MCX.lab.diagnostics.mount() },
   ];
   const LEGACY = {};
   ROUTES.forEach(r => { MCX.router.register(r); if (r.legacy) LEGACY[r.legacy] = r.path; });
@@ -48,6 +66,7 @@
 
   const $ = id => document.getElementById(id);
   const lastInSection = {};
+  const MORE = ['commodities', 'quarter'];      // on phones these two are in the More sheet
 
   // ── Navigation state ─────────────────────────────────────────────────────
   MCX.router.onChange(r => {
@@ -55,12 +74,13 @@
     $('presentBtn').hidden = r.id !== 'today';
     // "as of HH:MM IST" is the live snapshot's time: Today's. Other pages say "data to <date>" in their kicker.
     $('refreshMeta').hidden = r.id !== 'today';
-    document.querySelectorAll('[data-route]').forEach(a => {
-      if (a.dataset.route === r.id) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    // The rail and the More sheet list the six pages: the page itself, or the one an open section belongs to
+    document.querySelectorAll('.rail-link[data-section], .sheet-row[data-section]').forEach(a => {
+      if (a.dataset.section === r.section) a.setAttribute('aria-current', r.parent ? 'true' : 'page'); else a.removeAttribute('aria-current');
     });
     // Bottom bar: the section's button is current, and returns to the page last seen there
     document.querySelectorAll('.bb-link[data-section]').forEach(a => {
-      const on = a.dataset.section === r.section || (a.dataset.section === 'more' && r.section === 'lab');
+      const on = a.dataset.section === r.section || (a.dataset.section === 'more' && MORE.includes(r.section));
       a.classList.toggle('is-active', on);
       if (a.tagName === 'A') {
         if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
@@ -70,27 +90,52 @@
     // Breadcrumb and title
     const crumbs = $('crumbs');
     crumbs.textContent = '';
-    if (r.section !== 'today') crumbs.append(span('crumb-section', SECTIONS[r.section]), span('crumb-sep', '/', true));
+    if (r.parent) {
+      const up = document.createElement('a');
+      up.className = 'crumb-section'; up.href = '#' + MCX.router.get(r.parent).path; up.textContent = SECTIONS[r.section];
+      crumbs.append(up, span('crumb-sep', '/', true));
+    }
     const page = span('crumb-page', r.title);
     page.setAttribute('aria-current', 'page');
     crumbs.append(page);
     document.title = r.title + ' · MCX Revenue Monitor';
-    // Sibling pages as chips on narrow screens
+    // The page and its sections, as chips under the top bar and as cards at the page's end
+    const home = r.parent ? MCX.router.get(r.parent) : r, sections = MCX.router.children(home.id);
     const sub = $('subnav');
     sub.textContent = '';
-    const siblings = MCX.router.all().filter(x => x.section === r.section);
-    if (siblings.length > 1) siblings.forEach(x => {
-      const a = document.createElement('a');
-      a.className = 'chip';
-      a.href = '#' + x.path;
-      a.textContent = x.title;
-      if (x.id === r.id) a.setAttribute('aria-current', 'page');
-      sub.appendChild(a);
-    });
-    sub.setAttribute('aria-label', SECTIONS[r.section] + ' pages');
+    if (sections.length) [home, ...sections].forEach(x => sub.appendChild(link(x, r, 'chip', x.tab || x.title)));
+    sub.setAttribute('aria-label', SECTIONS[r.section] + ' sections');
     const cur = sub.querySelector('[aria-current]');
-    if (cur) cur.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (cur) sub.scrollLeft = cur.offsetLeft - 16;      // not scrollIntoView: that would move the page too
+    placeDeeper(home, sections, r);
   });
+
+  function link(x, r, cls, text) {
+    const a = document.createElement('a');
+    a.className = cls;
+    a.href = '#' + x.path;
+    a.textContent = text;
+    if (x.id === r.id) a.setAttribute('aria-current', 'page');
+    return a;
+  }
+
+  // "Go deeper": the cards sit after the page, and the open section after the cards
+  function placeDeeper(home, sections, r) {
+    const box = $('deeper'), cards = $('dpCards'), close = $('dpClose');
+    box.hidden = !sections.length;
+    if (!sections.length) return;
+    cards.textContent = '';
+    sections.forEach(x => {
+      const a = link(x, r, 'dp-card', '');
+      a.append(span('dp-name', x.title), span('dp-blurb', x.blurb));
+      cards.appendChild(a);
+    });
+    close.hidden = !r.parent;
+    if (r.parent) { close.href = '#' + home.path; close.textContent = 'Close ' + r.title; }
+    const last = $(home.pages[home.pages.length - 1]);
+    if (last.nextElementSibling !== box) last.after(box);
+    if (r.parent && box.nextElementSibling !== $(r.pages[0])) box.after($(r.pages[0]));
+  }
 
   function span(cls, text, hidden) {
     const s = document.createElement('span');
