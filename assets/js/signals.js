@@ -862,32 +862,17 @@
     }[l.id]();
   }
   const MARK = [['yes', '✓'], ['ok', '✓'], ['mid', '!'], ['no', '✕']];
+  const svCards = MCX.ui.tabCards({ list: 'svChain', panel: 'svPanel', flow: 'svFlow', prefix: 'svTab-', ids: LINKS, pick: id => { SV.sel = id; SV.picked = true; renderCards(); renderPanel(); } });
   function renderCards() {
-    const c = SV.chain, had = $('svChain').contains(document.activeElement);
-    $('svChain').innerHTML = c.links.map((l, i) => {
-      const L = LINK[l.id], on = l.id === SV.sel, [cls, mark] = l.key ? MARK[l.sev] : ['none', ''];
+    const c = SV.chain;
+    svCards.draw(SV.sel, (id, i) => {
+      const l = c.by[id], L = LINK[id], [cls, mark] = l.key ? MARK[l.sev] : ['none', ''];
       const body = l.key ? (([fig, sub]) => `<span class="sv-c-a sv-c-a--${cls}"><i aria-hidden="true">${mark}</i>${l.answer}</span><span class="sv-c-f">${fig}</span><span class="sv-c-s">${sub}</span>`
           + (l.was ? `<span class="sv-c-s">Was “${l.was.answer}” on ${fmt.dayMonth(l.was.date)}</span>` : ''))(cardFacts(l))
         : `<span class="sv-c-a sv-c-a--none">${SV.err[L.feed] ? 'Could not load' : SV.data[L.feed] ? 'No reading yet' : 'Loading…'}</span>`;
-      return `<button type="button" role="tab" class="sv-card" id="svTab-${l.id}" data-link="${l.id}" aria-controls="svPanel" aria-selected="${on}" tabindex="${on || (!SV.sel && !i) ? 0 : -1}" style="--i:${i}">`
-        + `<span class="sv-c-k">${i + 1} · ${L.name}${SV.done && l.id === c.weakest && !c.sound ? '<b>Weakest link</b>' : ''}</span><span class="sv-c-q">${L.q}</span>${body}</button>`;
-    }).join('');
-    $('svFlow').style.setProperty('--sel', LINKS.indexOf(SV.sel));
-    if (had && SV.sel) $('svTab-' + SV.sel).focus({ preventScroll: true });
+      return `<span class="sv-c-k">${i + 1} · ${L.name}${SV.done && id === c.weakest && !c.sound ? '<b>Weakest link</b>' : ''}</span><span class="sv-c-q">${L.q}</span>${body}`;
+    });
   }
-  function pickLink(id, focus) {
-    SV.sel = id; SV.picked = true;
-    renderCards(); renderPanel();
-    if (focus) $('svTab-' + id).focus({ preventScroll: true });
-  }
-  $('svChain').addEventListener('click', e => { const b = e.target.closest('[data-link]'); if (b) pickLink(b.dataset.link, true); });
-  $('svChain').addEventListener('keydown', e => {
-    const i = LINKS.indexOf(SV.sel), n = LINKS.length;
-    const to = { ArrowRight: (i + 1) % n, ArrowDown: (i + 1) % n, ArrowLeft: (i + n - 1) % n, ArrowUp: (i + n - 1) % n, Home: 0, End: n - 1 }[e.key];
-    if (to === undefined) return;
-    e.preventDefault();
-    pickLink(LINKS[to], true);
-  });
 
   // ── The evidence for one link: what it reads and a chart, then its record ──
   const legend = items => `<div class="legend">${items.map(([sw, t]) => `<span>${[].concat(sw).map(x => `<i class="sw sw--${x}"></i>`).join('')}${t}</span>`).join('')}</div>`;

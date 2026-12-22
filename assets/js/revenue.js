@@ -1,6 +1,6 @@
 /* MCX Revenue Monitor: the Revenue pages — Trends, Seasonality and Commodities.
    Data: /api/exchange_dashboard?fields=page (daily revenue by segment and its period summaries),
-   /api/commodity_dashboard (revenue by commodity), /api/commodities?view=signals and
+   /api/commodity_dashboard (revenue by commodity; ?view=competition for NSE's share), /api/commodities?view=signals and
    ?view=icomdex. Charts are SVG coloured by CSS variables (v2.css). */
 (function () {
   'use strict';
@@ -235,7 +235,118 @@
     return `<span class="pill${m[0] ? ' pill--' + m[0] : ''}">${m[1] ? `<span aria-hidden="true">${m[1]}</span>` : ''}${m[2]}</span>`;
   }
 
-  MCX.revenueModel = { expandDaily, cmdTrendRows, trendsLede, rollingSplit, seasonLede, monthModel, lastSessions, cmdLede, signalPill, cname, lastYear, monthLabel, monthlyRows };
+
+  // ── The Commodities page: four questions (scripts/test_revenue_js.js) ──
+  // Windows are the Signals page's: the last 45 sessions against the 45 ending 20 sessions earlier.
+  const CMD_N = 45, CMD_LAG = 20, CMD_MOVE = 0.10, NSE_MOVE = 0.01;      // ₹ crore a day; share of premium (1 point)
+  const isNum = v => typeof v === 'number' && isFinite(v);
+  const near0 = v => Math.abs(v) < 0.005;
+  const sgn = v => (near0(v) ? '₹0.00' : `${v < 0 ? '−' : '+'}₹${num(Math.abs(v), 2)}`);
+  const lower = k => cname(k).toLowerCase();
+  const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
+  const pc1 = v => `${num(v * 100, 1)}%`;
+
+  // Each commodity's 45-day revenue now and 20 sessions ago; the largest rise and fall of ₹0.10 Cr a day or more
+  function changeOf(daily, keys) {
+    const d = daily || [];
+    if (d.length < CMD_N + CMD_LAG) return null;
+    const avg = (rows, k) => rows.reduce((a, r) => a + (r[k] || 0), 0) / rows.length;
+    const now = d.slice(-CMD_N), before = d.slice(-CMD_N - CMD_LAG, -CMD_LAG), last10 = d.slice(-10);
+    const row = k => { const a = avg(now, k), b = avg(before, k); return { k, now: a, before: b, d10: avg(last10, k), chg: a - b }; };
+    const rows = keys.map(row).sort((a, b) => Math.abs(b.chg) - Math.abs(a.chg)), named = rows.filter(r => r.k !== 'OTHERS');
+    const up = named.filter(r => r.chg >= CMD_MOVE).sort((a, b) => b.chg - a.chg)[0] || null;
+    const down = named.filter(r => r.chg <= -CMD_MOVE).sort((a, b) => a.chg - b.chg)[0] || null;
+    return { rows, up, down, total: row('total'), answer: up && down ? `${cname(up.k)} up, ${lower(down.k)} down` : up ? `${cname(up.k)} up` : down ? `${cname(down.k)} down` : 'Little change' };
+  }
+  // Shares of the last 45 days' revenue, largest first
+  function whereOf(matrix) {
+    const tot = (matrix || []).find(r => r.commodity === 'TOTAL');
+    if (!tot || !tot.avg_45d) return null;
+    const rows = matrix.filter(r => !['TOTAL', 'OTHERS'].includes(r.commodity) && r.avg_45d > 0)
+      .map(r => ({ k: r.commodity, avg: r.avg_45d, share: r.avg_45d / tot.avg_45d })).sort((a, b) => b.avg - a.avg);
+    return rows.length ? { rows, total: tot.avg_45d } : null;
+  }
+  // Options revenue: more trading, or richer premium (lib/options_yield.py)?
+  function splitOf(o) {
+    if (!o || !o.total) return null;
+    const t = o.total.trading_cr, p = o.total.premium_cr, big = Math.max(Math.abs(t), Math.abs(p)), small = Math.min(Math.abs(t), Math.abs(p));
+    const byPrem = Math.abs(p) >= Math.abs(t);
+    const key = big < CMD_MOVE ? 'LITTLE' : small > big / 2 ? (t * p > 0 ? 'BOTH' : 'OFFSET') : byPrem ? (p > 0 ? 'RICHER' : 'THINNER') : (t > 0 ? 'MORE' : 'LESS');
+    const answer = { LITTLE: 'Little change', BOTH: t > 0 ? 'Both, up' : 'Both, down', OFFSET: 'They offset', RICHER: 'Richer premium', THINNER: 'Thinner premium', MORE: 'More trading', LESS: 'Less trading' }[key];
+    const say = {
+      LITTLE: 'Options revenue barely moved.',
+      BOTH: t > 0 ? 'Options grew on both more trading and richer premium.' : 'Options fell on both less trading and thinner premium.',
+      OFFSET: p > 0 ? 'In options, richer premium was largely offset by less trading.' : 'In options, more trading was largely offset by thinner premium.',
+      RICHER: t < 0 ? 'The growth in options came from richer premium, not more trading.' : 'Most of the growth in options came from richer premium.',
+      THINNER: t > 0 ? 'Options fell because premium thinned, not because less was traded.' : 'Most of the fall in options came from thinner premium.',
+      MORE: p < 0 ? 'The growth in options came from more trading, not richer premium.' : 'Most of the growth in options came from more trading.',
+      LESS: p > 0 ? 'Options fell because less was traded, not because premium thinned.' : 'Most of the fall in options came from less trading.',
+    }[key];
+    return { key, answer, say, trading: t, premium: p, change: t + p, byPrem };
+  }
+  // NSE's share of options premium over 20 sessions against the 20 before; one point is a move. A share that is
+  // level over 20 sessions but a point up on last quarter is still being taken, so the answer says both.
+  const NSE_KEYS = ['crude', 'natgas', 'gold', 'silver'];
+  function nseOf(m) {
+    const w = m && m.windows && m.windows['20d'], rowOf = (x, k) => ((x && x.table) || []).find(r => r.key === k);
+    const all = rowOf(w, 'all');
+    if (!all || !all.prem || !isNum(all.prem.share)) return null;
+    const move = r => (isNum(r.share) && isNum(r.prev) ? r.share - r.prev : null), at = d => (d === null ? null : d >= NSE_MOVE - 1e-9 ? 'RISING' : d <= -NSE_MOVE + 1e-9 ? 'FALLING' : 'HOLDING');
+    const line = (k, r) => ({ k, label: r.label, share: r.prem.share, prev: r.prem.prev, move: move(r.prem), key: at(move(r.prem)) });
+    const q = rowOf(m.windows.qtd, 'all'), rk = w.risk && w.risk.days && w.risk.mcx > 0 ? { cr: w.risk.ceil / w.risk.days, frac: w.risk.ceil / w.risk.mcx } : null;
+    const me = line('all', all), qMove = q && q.prem ? move(q.prem) : null, trend = at(qMove);
+    return Object.assign(me, {
+      answer: me.key === 'HOLDING' && trend === 'RISING' ? 'Yes, but level lately' : me.key === 'HOLDING' && trend === 'FALLING' ? 'No, and level lately'
+        : { RISING: 'Yes, rising', FALLING: 'No, falling', HOLDING: 'Holding' }[me.key] || 'No earlier period',
+      quarter: isNum(qMove) ? { share: q.prem.share, prev: q.prem.prev, move: qMove, key: trend } : null,
+      rows: [me, ...NSE_KEYS.map(k => [k, rowOf(w, k)]).filter(([, r]) => r && r.prem && isNum(r.prem.share)).map(([k, r]) => line(k, r))],
+      lastQ: q && q.prem && isNum(q.prem.prev) ? { share: q.prem.prev, label: String(m.windows.qtd.prev_label || '').replace(/ FY\d+$/, '') } : null, risk: rk, last: m.last_date,
+    });
+  }
+  function cmdHead(c, split, nse) {
+    if (!c) return null;
+    const T = c.total.chg, up = c.up && lower(c.up.k), dn = c.down && lower(c.down.k);
+    const head = up && dn ? (T >= CMD_MOVE ? `${cap(up)} has lifted MCX’s daily revenue while ${dn} has slipped.`
+        : T <= -CMD_MOVE ? `${cap(dn)} has pulled MCX’s daily revenue down, though ${up} has grown.`
+        : `MCX’s daily revenue is level: a rise in ${up} has offset a fall in ${dn}.`)
+      : up ? `${cap(up)} has lifted MCX’s daily revenue.` : dn ? `${cap(dn)} has pulled MCX’s daily revenue down.`
+      : T >= CMD_MOVE ? 'MCX’s daily revenue is up a little, with no single commodity behind it.' : T <= -CMD_MOVE ? 'MCX’s daily revenue is down a little, with no single commodity behind it.'
+      : 'MCX’s revenue has barely changed in any commodity.';
+    const deck = [`The last ${CMD_N} trading days averaged ₹${num(c.total.now, 2)} Cr a day, ${near0(T) ? 'level with' : `₹${num(Math.abs(T), 2)} Cr ${T > 0 ? 'more' : 'less'} than`} 20 trading days ago.`];
+    if (split) deck.push(split.say);
+    if (nse && nse.key === 'RISING') deck.push(`NSE’s share of options premium has risen to ${pc1(nse.share)}.`);
+    if (nse && nse.key === 'FALLING') deck.push(`NSE’s share of options premium has fallen to ${pc1(nse.share)}.`);
+    return { head, deck: deck.join(' ') };
+  }
+  // What a reader must know about the two windows: unequal expiries, or a short special session in them
+  function windowNotes(o) {
+    if (!o || !o.now || !o.before) return [];
+    const out = [], a = o.now.expiries || {}, b = o.before.expiries || {}, diff = Object.keys(a).filter(k => a[k] !== b[k]);
+    if (diff.length) out.push(`The two periods hold different numbers of options expiries (${diff.map(k => `${lower(k)} ${a[k]} against ${b[k]}`).join(', ')}), which moves these figures on its own.`);
+    const sp = [...new Set([...(o.now.special || []), ...(o.before.special || [])])].sort();
+    if (sp.length) out.push(`These averages count the short special session${sp.length > 1 ? 's' : ''} on ${sp.map(fmt.dayMonth).join(' and ')}; Signals leaves ${sp.length > 1 ? 'them' : 'it'} out, so its 45-day average differs slightly.`);
+    return out;
+  }
+  // [{what, now, level}]
+  function cmdLevels(where, nse, o) {
+    const out = [];
+    if (nse && isNum(nse.prev)) {
+      out.push({ what: 'NSE’s share of all options premium', now: `${pc1(nse.share)}, was ${pc1(nse.prev)}`,
+        level: nse.key === 'HOLDING' ? `Rising from ${pc1(nse.prev + NSE_MOVE)}, 1 point above the 20 sessions before` : `${nse.key === 'RISING' ? 'Up' : 'Down'} ${num(Math.abs(nse.move) * 100, 1)} points: past the 1-point mark` });
+      nse.rows.filter(r => r.k !== 'all' && r.key && r.key !== 'HOLDING').forEach(r => out.push({ what: `NSE’s share in ${r.label.toLowerCase()}`, now: `${pc1(r.share)}, was ${pc1(r.prev)}`,
+        level: `${r.key === 'RISING' ? 'Up' : 'Down'} ${num(Math.abs(r.move) * 100, 1)} points: past the 1-point mark` }));
+    }
+    if (where && where.rows.length > 1) {
+      const [a, b] = where.rows;
+      out.push({ what: `${cname(b.k)} overtakes ${lower(a.k)}`, now: `₹${num(a.avg - b.avg, 2)} Cr a day behind`, level: 'When their 45-day averages cross' });
+    }
+    const next = Object.entries((o && o.next_expiries) || {}).filter(([, d]) => d).sort((x, y) => (x[1] < y[1] ? -1 : 1));
+    if (next.length) out.push({ what: 'Next options expiries', now: next.map(([k, d], i) => `${i ? lower(k) : cname(k)} ${fmt.dayMonth(d)}`).join(', '),
+      level: 'Gold and silver expiry days have brought about four times a normal day’s options revenue in that metal' });
+    return out;
+  }
+
+  MCX.revenueModel = { changeOf, whereOf, splitOf, nseOf, cmdHead, windowNotes, cmdLevels, expandDaily, cmdTrendRows, trendsLede, rollingSplit, seasonLede, monthModel, lastSessions, cmdLede, signalPill, cname, lastYear, monthLabel, monthlyRows };
   if (window.MCX_TEST) return;
 
   // ════════════════════════════════════════════════════════════════════════
@@ -614,7 +725,7 @@
   const STACK = ['GOLD', 'SILVER', 'CRUDEOIL', 'NATURALGAS', 'COPPER', 'OTHERS'];
   const SECTORS = [['bullion_pct', 'BULLION', 'Bullion'], ['energy_pct', 'ENERGY', 'Energy'], ['base_metals_pct', 'BASE', 'Base metals']];
   const INDICES = [['MCXBULLDEX', 'BULLION', 'Bullion'], ['MCXENRGDEX', 'ENERGY', 'Energy'], ['MCXMETLDEX', 'BASE', 'Base metal'], ['MCXCOMPDEX', 'COMPOSITE', 'Composite']];
-  const CM = { dash: null, sig: null, mom: null, ico: null, table: MCX.storage.get('mcx.cmd.table', 'quarter') };
+  const CM = { dash: null, sig: null, mom: null, ico: null, nse: null, err: {}, q: {}, sel: 'change', table: MCX.storage.get('mcx.cmd.table', 'quarter') };
   // One read per visit: the longest chip's sessions (2Y); the chips slice it here, as the
   // server's ?range= did (the last N sessions of the same series). Tables don't depend on range.
   const dashUrl = () => '/api/commodity_dashboard?range=2Y';
@@ -671,11 +782,10 @@
 
   function renderCmdTables() {
     const d = CM.dash, sm = d.summary_matrix || [];
-    $('cmSummary').innerHTML = table(['Commodity', 'Last day', '5-day average', '45-day average', 'This month', 'This quarter', `${esc(d.current_fy)} average`, 'vs a year ago', 'Share'],
+    $('cmSummary').innerHTML = table(['Commodity', 'Last day', '5-day average', '45-day average', 'This month', 'This quarter', `${esc(d.current_fy)} average`, 'vs a year ago', `${esc(d.current_fy)} share`],
       sm.map(r => ({ cls: r.commodity === 'TOTAL' ? 'total' : '', cells: [
         (r.commodity === 'TOTAL' ? '' : sw(r.commodity) + ' ') + cname(r.commodity), cr(r.last_day), cr(r.avg_5d), cr(r.avg_45d), cr(r.avg_month), cr(r.avg_quarter), cr(r.avg_fy),
         chg(r.yoy_pct), r.share_pct === null || r.share_pct === undefined ? '—' : `${num(r.share_pct, 1)}%`] })));
-    renderPeriodByCommodity();
   }
 
   function renderPeriodByCommodity() {
@@ -732,7 +842,6 @@
     $('cmMovers').innerHTML = table(['Commodity', 'Sector', 'z before', 'z now', 'Change', 'Activity vs usual'],
       (d.top_movers || []).map(m => [cname(m.commodity), esc(String(m.head).charAt(0) + String(m.head).slice(1).toLowerCase()), z(m.prev_z), z(m.curr_z),
         m.delta_z === null || m.delta_z === undefined ? '—' : `<span class="${m.delta_z > 0 ? 'up' : 'down'}">${m.delta_z > 0 ? '▲' : '▼'} ${num(Math.abs(m.delta_z), 2)}</span>`, signalPill(m.signal)]));
-    renderRotation();
   }
 
   function rotationSvg(w, rot) {
@@ -821,31 +930,205 @@
         x.close === null || x.close === undefined ? '—' : num(x.close, 2), chg2(x.change_pct), chg2(x.range_change_pct), x.date ? fmt.dayMonth(x.date) : '—']));
   }
 
-  function loadDash() {
-    fetchRanged(dashUrl()).then(d => {
-      if (!d.success) throw new Error(d.error || 'No data');
-      CM.dash = d;
-      const lastDay = d.daily_trend && d.daily_trend.length ? d.daily_trend[d.daily_trend.length - 1].date : null;
-      MCX.fresh.kicker($('cmKicker'), 'Revenue by commodity', 'commodity', lastDay);
-      const l = cmdLede(d.summary_matrix);
-      $('cmHead').textContent = l ? l.head : 'No commodity data yet.';
-      $('cmDeck').textContent = l ? l.deck : '';
-      renderCmdChart(); renderCmdTables(); renderBullion();
-    }).catch(e => { MCX.ui.failPage('cm', { title: 'Revenue by commodity', box: $('cmChart'), what: 'revenue by commodity', err: e, retry: loadDash }); $('cmBullion').innerHTML = ''; });
+  // ── The page: four question cards, the evidence for one, and the levels to watch ──
+  const CMQ = {
+    where: { name: 'Mix', q: 'Where does revenue come from?', feed: 'dash' },
+    change: { name: 'Change', q: 'What is changing it?', feed: 'dash' },
+    split: { name: 'Options', q: 'More trading, or richer premium?', feed: 'dash' },
+    nse: { name: 'Competition', q: 'Is NSE taking share?', feed: 'nse' },
+  };
+  const cmCards = MCX.ui.tabCards({ list: 'cmCards', panel: 'cmPanel', flow: 'cmFlow', prefix: 'cmTab-', ids: Object.keys(CMQ), pick: id => { CM.sel = id; renderCmdCards(); renderCmdPanel(); } });
+  const andMore = rows => rows.map((r, i) => `${i ? lower(r.k) : cname(r.k)} ${sgn(r.chg)}`).join(', ');
+  // [answer, key figure, compared with]
+  const CARD = {
+    where: w => [`${cname(w.rows[0].k)}, ${num(w.rows[0].share * 100, 0)}%`, `₹${num(w.rows[0].avg, 2)} Cr a day`,
+      w.rows.slice(1, 4).map((r, i) => `${i ? lower(r.k) : cname(r.k)} ${num(r.share * 100, 0)}%`).join(', ')],
+    change: c => { const [r, ...rest] = c.rows.filter(x => x.k !== 'OTHERS'); return [c.answer, `${cname(r.k)} ${sgn(r.chg)} Cr a day`, andMore(rest.slice(0, 3))]; },
+    split: x => { const p = `remium ${sgn(x.premium)} Cr`, t = `rading ${sgn(x.trading)} Cr`; return [x.answer, x.byPrem ? `P${p} a day` : `T${t} a day`, x.byPrem ? `T${t}` : `P${p}`]; },
+    nse: n => [n.answer, `${pc1(n.share)} of options premium`, [isNum(n.prev) ? `${pc1(n.prev)} in the 20 sessions before` : '', n.lastQ ? `${pc1(n.lastQ.share)} in ${esc(n.lastQ.label)}` : ''].filter(Boolean).join('; ')],
+  };
+  function renderCmdCards() {
+    cmCards.draw(CM.sel, id => {
+      const Q = CMQ[id], d = CM.q[id];
+      const body = d ? (([ans, fig, sub]) => `<span class="sv-c-a">${ans}</span><span class="sv-c-f">${fig}</span><span class="sv-c-s">${sub}</span>`)(CARD[id](d))
+        : `<span class="sv-c-a sv-c-a--none">${CM.err[Q.feed] ? 'Could not load' : CM[Q.feed] ? 'No reading yet' : 'Loading…'}</span>`;
+      return `<span class="sv-c-k">${Q.name}</span><span class="sv-c-q">${Q.q}</span>${body}`;
+    });
   }
+
+  const evTable = (head, rows) => `<div class="table-scroll"><table class="v2-table sv-rec"><thead><tr>${head.map(h => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>`
+    + rows.map(r => `<tr${r.cls ? ` class="${r.cls}"` : ''}><th scope="row">${r.cells[0]}</th>${r.cells.slice(1).map(c => `<td>${c}</td>`).join('')}</tr>`).join('') + '</tbody></table></div>';
+  const rate = v => (isNum(v) ? `${num(v, 2)}%` : '—');
+  const notes = () => windowNotes(CM.dash && CM.dash.options_yield).join(' ');
+  const stackOrder = keys => STACK.filter(k => keys.includes(k));
+  // [what it reads, under the chart, table and notes]
+  const CMP = {
+    change(c) {
+      const t = c.total;
+      return [`The last 45 trading days averaged <strong>₹${num(t.now, 2)} Cr</strong> a day, against ₹${num(t.before, 2)} Cr for the 45 that ended 20 trading days ago. The last 10 days ran at ₹${num(t.d10, 2)} Cr.`,
+        '<p class="note">Change in 45-day average revenue, ₹ crore a day. <a href="#/revenue/by-period">By quarter and month</a></p>',
+        '<h3>The averages behind it</h3><p class="sec-sub">Futures and options revenue, ₹ crore a day</p>'
+        + evTable(['Commodity', 'Last 45 days', '20 days ago', 'Change', 'Last 10 days'],
+          c.rows.map(r => ({ cells: [`${sw(r.k)} ${cname(r.k)}`, num(r.now, 2), num(r.before, 2), sgn(r.chg), num(r.d10, 2)] }))
+            .concat({ cls: 'total', cells: ['All commodities', num(t.now, 2), num(t.before, 2), sgn(t.chg), num(t.d10, 2)] }))
+        + `<p class="note">“20 days ago” is the average of the 45 trading days that ended then. ${notes()}</p>`];
+    },
+    split(x) {
+      const o = CM.dash.options_yield, tot = o.total, c = CM.q.change, rest = c ? c.total.chg - x.change : null;
+      const verb = (v, up, down) => (near0(v) ? 'made no difference' : `${v > 0 ? up : down} <strong>₹${num(Math.abs(v), 2)} Cr</strong> a day`);
+      return [`MCX charges on options premium, so what it earns on each rupee traded follows the premium. Compared with 20 trading days ago, ${x.trading >= 0 ? 'more' : 'less'} trading ${verb(x.trading, 'added', 'took off')} and ${x.premium >= 0 ? 'richer' : 'thinner'} premium ${verb(x.premium, 'added', 'took off')}.`,
+        `<div class="legend"><span><i class="sw sw--trade"></i>Trading</span><span><i class="sw sw--prem"></i>Premium</span></div><p class="note">Effect on 45-day options revenue, ₹ crore a day.${rest === null ? '' : ` Futures make up the other ${sgn(rest)} Cr of the change in revenue.`}</p>`,
+        '<h3>Premium as a share of contract value</h3><p class="sec-sub">Options premium ÷ value of the contracts traded, 45-day periods</p>'
+        + evTable(['Commodity', 'Now', '20 days ago', 'A year ago'], stackOrder(Object.keys(o.commodities)).map(k => { const r = o.commodities[k]; return { cells: [`${sw(k)} ${cname(k)}`, rate(r.rate_pct), rate(r.rate_before_pct), rate(r.rate_year_ago_pct)] }; })
+          .concat({ cls: 'total', cells: ['All options', rate(tot.rate_pct), rate(tot.rate_before_pct), rate(tot.rate_year_ago_pct)] }))
+        + `<p class="note"><strong>It can reverse.</strong> Premium follows price swings and time to expiry, so growth from richer premium can fade with no loss of trading. Contract value moves with prices as well as the number of contracts; <a href="#/revenue/bullion">gold and silver by the kilogram</a> takes prices out. ${notes()}</p>`];
+    },
+    nse(n) {
+      const s = !isNum(n.prev) ? '' : Math.abs(n.move) < 0.0005 ? ', level with the 20 before' : `, against ${pc1(n.prev)} in the 20 before`, part = nsePart(), Q = n.quarter;
+      return [`NSE took <strong>${pc1(n.share)}</strong> of commodity options premium over the last 20 sessions${s}.`
+        + (Q && Q.key !== 'HOLDING' && n.lastQ ? ` This quarter it has averaged ${pc1(Q.share)}, ${Q.key === 'RISING' ? 'up' : 'down'} from ${pc1(Q.prev)} in ${esc(n.lastQ.label)}.` : '')
+        + (n.risk ? ` At MCX’s own fees, NSE’s futures and options volume would be ₹${num(n.risk.cr, 2)} Cr a day, ${pc1(n.risk.frac)} of MCX’s revenue. Not all of it would have come to MCX.` : ''),
+        '<div class="legend"><span><i class="sw sw--line"></i>All options</span><span><i class="sw k-CRUDEOIL"></i>Crude oil</span><span><i class="sw k-NATURALGAS"></i>Natural gas</span></div>'
+        + '<p class="note">NSE’s share of options premium each month. <a href="#/revenue/competition">NSE competition</a> has every underlying and the revenue at risk.</p>',
+        '<h3>Where NSE is gaining</h3><p class="sec-sub">Share of options premium, 20 sessions against the 20 before</p>'
+        + evTable(['Options on', 'Now', 'Before', 'Change'], n.rows.map(r => ({ cls: r.k === 'all' ? 'total' : '', cells: [r.k === 'all' ? 'All commodities' : esc(r.label), pc1(r.share), isNum(r.prev) ? pc1(r.prev) : '—',
+          r.move === null ? '—' : Math.abs(r.move) < 0.0005 ? '0.0 pts' : `${r.move > 0 ? '+' : '−'}${num(Math.abs(r.move) * 100, 1)} pts`] })).sort((a, b) => (a.cls ? 1 : 0) - (b.cls ? 1 : 0)))
+        + `<p class="note">A move of 1 point counts as rising or falling, over 20 sessions or a quarter. NSE’s volume bunches around its own expiry, so a month in progress${part ? ` (${pc1(part.v)} for ${part.name} so far, the open dot)` : ''} cannot be read against a full one.</p>`];
+    },
+  };
+  const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const nseMonths = () => (CM.nse.monthly || []).slice(-13).map(m => ({ month: m.month, all: m.share.all && m.share.all.prem, crude: m.share.crude && m.share.crude.prem, natgas: m.share.natgas && m.share.natgas.prem, partial: m.month === String(CM.nse.last_date).slice(0, 7) }));
+  function nsePart() { const m = nseMonths().find(x => x.partial); return m && isNum(m.all) ? { v: m.all, name: MONTH_NAMES[+m.month.slice(5) - 1] } : null; }
+
+  function renderCmdPanel() {
+    const id = CM.sel, Q = CMQ[id], d = CM.q[id], ev = $('cmEv'), isWhere = id === 'where' && !!d;
+    $('cmPanel').setAttribute('aria-labelledby', 'cmTab-' + id);
+    $('cmWhere').hidden = !isWhere;
+    ev.hidden = isWhere;
+    if (isWhere) {
+      const l = cmdLede(CM.dash.summary_matrix);
+      $('cmWhereText').textContent = l ? `${l.head} ${l.deck}` : '';
+      renderCmdTables(); renderCmdChart();
+    } else if (!d) {
+      ev.innerHTML = `<h2>${Q.q}</h2><div id="cmEvFail"></div>`;
+      if (CM.err[Q.feed]) MCX.ui.fail($('cmEvFail'), Q.feed === 'nse' ? 'NSE’s share' : 'revenue by commodity', CM.err[Q.feed], loadCmd);
+      else $('cmEvFail').innerHTML = `<p class="note">${CM[Q.feed] ? 'There is not enough data for this yet.' : 'Loading…'}</p>`;
+    } else {
+      const [text, under, side] = CMP[id](d);
+      ev.innerHTML = `<div class="sv-ev"><div><h2>${Q.q}</h2><p class="sv-text">${text}</p><div class="chart-box" id="cmEvChart"></div>${under}</div><div>${side}</div></div>`;
+      drawCmdEv();
+    }
+  }
+  function drawCmdEv() {
+    const box = $('cmEvChart'), id = CM.sel;
+    if (!box || !box.clientWidth || !CM.q[id]) return;
+    const w = Math.round(box.clientWidth);
+    if (id === 'change') box.innerHTML = effectBars(w, stackOrder(CM.q.change.rows.map(r => r.k)).map(k => { const r = CM.q.change.rows.find(x => x.k === k); return { name: cname(k), vals: [[r.chg, 'k-' + k]] }; }), 'Change in 45-day average revenue by commodity, ₹ crore a day');
+    else if (id === 'split') {
+      const c = CM.dash.options_yield.commodities;
+      box.innerHTML = effectBars(w, stackOrder(Object.keys(c)).map(k => ({ name: cname(k), vals: [[c[k].trading_cr, 'c-trade'], [c[k].premium_cr, 'c-prem']] })), 'Trading effect and premium effect on options revenue by commodity, ₹ crore a day', ['trading', 'premium']);
+    } else if (id === 'nse') { const c = nseSvg(w, nseMonths()); box.innerHTML = c.svg; if (c.f) V.hover(box, c.f, c.xs, c.tip); }
+  }
+  // Horizontal bars either side of zero, one or two to a commodity, each with its value
+  function effectBars(w, rows, label, names) {
+    const pl = w < 440 ? 78 : 96, bh = names ? 13 : 18, gap = names ? 14 : 12, rh = rows[0].vals.length * (bh + 2) + gap, h = rows.length * rh + 6;
+    const all = rows.flatMap(r => r.vals.map(v => v[0])), lo = Math.min(0, ...all), hi = Math.max(0, ...all), room = 46;
+    const x0 = pl + (lo < -0.005 ? room : 6), x1 = w - (hi > 0.005 ? room : 6), X = v => x0 + (x1 - x0) * (v - lo) / ((hi - lo) || 1), f = v => v.toFixed(1);
+    const s = [V.open(w, h, `${label}: ` + rows.map(r => `${r.name} ${r.vals.map((v, i) => `${names ? names[i] + ' ' : ''}${sgn(v[0])}`).join(', ')}`).join('; '))];
+    s.push(`<line x1="${f(X(0))}" x2="${f(X(0))}" y1="0" y2="${h - 6}" class="c-axis"/>`);
+    rows.forEach((r, i) => {
+      const top = i * rh + 2;
+      s.push(V.text(pl - 10, top + (rh - gap) / 2 + 4, 'c-label2', r.name, 'end'));
+      r.vals.forEach(([v, cls], j) => {
+        const y = top + j * (bh + 2), a = X(Math.min(0, v)), b = X(Math.max(0, v));
+        s.push(`<rect x="${f(a)}" y="${f(y)}" width="${f(Math.max(1, b - a))}" height="${bh}" rx="2" class="${cls}"/>`);
+        s.push(V.text(v < 0 && !near0(v) ? a - 5 : b + 5, y + bh / 2 + 4, 'c-tick', sgn(v).replace('₹', ''), v < 0 && !near0(v) ? 'end' : 'start'));
+      });
+    });
+    return s.join('') + '</svg>';
+  }
+  function nseSvg(w, ms) {
+    const L = [['all', 'c-line', 'All', 'c-dot'], ['crude', 'ks-CRUDEOIL', 'Crude oil', 'k-CRUDEOIL'], ['natgas', 'ks-NATURALGAS', 'Natural gas', 'k-NATURALGAS']];
+    const all = ms.flatMap(m => L.map(l => m[l[0]])).filter(isNum);
+    if (ms.length < 2 || !all.length) return { svg: '' };
+    const compact = w < 420, h = 250, ticks = V.niceTicks(Math.max(...all) * 1.15, 4), f = V.frame(w, h, Math.max(Math.max(...all) * 1.1, ticks[ticks.length - 1]), [36, compact ? 12 : 104, 12, 28]);
+    const xs = ms.map((_, i) => f.pl + f.iw * i / (ms.length - 1)), mon = m => `${MON[+m.month.slice(5) - 1]} ’${m.month.slice(2, 4)}`;
+    const s = [V.open(w, h, 'NSE’s share of options premium by month: latest ' + L.map(l => `${l[2]} ${isNum(ms[ms.length - 1][l[0]]) ? pc1(ms[ms.length - 1][l[0]]) : 'none'}`).join(', ')), V.grid(f, ticks, v => `${num(v * 100, 0)}%`)];
+    const ends = [];
+    L.slice().reverse().forEach(([k, cls, name, dot]) => {
+      const pts = ms.map((m, i) => (isNum(m[k]) ? [xs[i], f.y(m[k]), m] : null)).filter(Boolean);
+      if (!pts.length) return;
+      const seg = (a, more) => (a.length > 1 ? `<path d="M${a.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join('L')}" class="${cls}"${more}/>` : '');
+      const last = pts[pts.length - 1], full = last[2].partial ? pts.slice(0, -1) : pts;
+      s.push(seg(full, ''));
+      if (last[2].partial) s.push(seg(pts.slice(-2), ' stroke-dasharray="3 4"'), `<circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="4" class="${cls} c-open"/>`);
+      else s.push(`<circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="4" class="${dot}"/>`);
+      ends.push({ y: last[1] + 4, s: `${name} ${pc1(last[2][k])}`, cls: k === 'all' ? 'c-label' : 'c-label2' });
+    });
+    if (!compact) V.spread(ends, 15, f.pt + 4, f.y(0)).forEach(e => s.push(V.text(f.w - f.pr + 12, e.y, e.cls, e.s)));
+    const every = Math.ceil(ms.length / Math.max(2, Math.floor(f.iw / 62)));
+    ms.forEach((m, i) => { if ((ms.length - 1 - i) % every === 0) s.push(V.text(xs[i], h - 8, 'c-tick', mon(m), 'middle')); });
+    s.push('</svg>');
+    return { svg: s.join(''), f, xs, tip: i => `<strong>${mon(ms[i])}${ms[i].partial ? ' so far' : ''}</strong>` + L.map(l => `<br><span class="c-tip-sub">${l[2]}</span> ${isNum(ms[i][l[0]]) ? pc1(ms[i][l[0]]) : '—'}`).join('') };
+  }
+
+  const NSE_URL = '/api/commodity_dashboard?view=competition';
+  const lastDay = d => (d && d.daily_trend && d.daily_trend.length ? d.daily_trend[d.daily_trend.length - 1].date : null);
+  const okay = d => { if (!d.success) throw new Error(d.error || 'No data'); return d; };
+  const getDash = () => fetchRanged(dashUrl()).then(d => { CM.dash = okay(d); return d; });
+  function readCmd() {
+    const d = CM.dash;
+    CM.q = { where: d ? whereOf(d.summary_matrix) : null, change: d ? changeOf(d.daily_trend, d.commodities || []) : null, split: d ? splitOf(d.options_yield) : null, nse: CM.nse ? nseOf(CM.nse) : null };
+  }
+  // Two feeds. A card fills, or fails, as its own feed answers. The headline comes with the revenue feed (NSE's share
+  // joins it only when it has moved a point); the levels wait for both, so the table is written once.
+  function loadCmd() {
+    const again = Object.keys(CM.err).length > 0;
+    CM.err = {};
+    if (again) { renderCmdCards(); renderCmdPanel(); }      // Retry: “Loading…” at once, not the old error
+    const part = (k, p) => p.catch(e => { CM[k] = null; CM.err[k] = e.message || String(e); }).then(() => { readCmd(); renderCmdCards(); if (CM.err[k] || CM.q[CM.sel]) renderCmdPanel(); if (CM.dash || CM.err.dash) renderCmdHead(); });
+    return Promise.all([part('dash', getDash()), part('nse', fetchRanged(NSE_URL).then(d => { CM.nse = okay(d).model; }))]).then(renderCmdLevels);
+  }
+  function renderCmdHead() {
+    const { change, split, nse } = CM.q, l = cmdHead(change, split, nse) || (CM.dash && cmdLede(CM.dash.summary_matrix));
+    if (CM.dash) MCX.fresh.kicker($('cmKicker'), 'Revenue by commodity', 'commodity', lastDay(CM.dash)); else $('cmKicker').textContent = 'Revenue by commodity';
+    $('cmHead').textContent = l ? l.head : CM.err.dash ? 'Revenue by commodity could not be loaded.' : 'No commodity data yet.';
+    $('cmDeck').textContent = l ? l.deck : '';
+  }
+  function renderCmdLevels() {
+    const lv = cmdLevels(CM.q.where, CM.q.nse, CM.dash && CM.dash.options_yield);
+    $('cmLevelsSec').hidden = !lv.length;
+    $('cmLevels').innerHTML = '<div class="table-scroll"><table class="v2-table sv-levels"><thead><tr><th scope="col">What would change</th><th scope="col">Now</th><th scope="col">Level</th></tr></thead><tbody>'
+      + lv.map(r => `<tr><th scope="row">${esc(r.what)}</th><td>${esc(r.now)}</td><td>${esc(r.level)}</td></tr>`).join('') + '</tbody></table></div>';
+  }
+
+  // ── Its sections: by period, gold and silver options, activity, sectors and iCOMDEX ──
+  function loadPeriods() {
+    getDash().then(d => { MCX.fresh.kicker($('cpKicker'), 'By quarter and month', 'commodity', lastDay(d)); renderPeriodByCommodity(); })
+      .catch(e => MCX.ui.fail($('cmPeriods'), 'revenue by quarter and month', e, loadPeriods));
+  }
+  function loadBullion() {
+    getDash().then(d => { MCX.fresh.kicker($('cbKicker'), 'Gold and silver options', 'commodity', lastDay(d)); renderBullion(); })
+      .catch(e => MCX.ui.fail($('cmBullion'), 'gold and silver options', e, loadBullion));
+  }
+  const getSig = () => fetchRanged(sigUrl('sectorRot')).then(d => { CM.sig = okay(d); return d; });
+  const sigDay = d => (d.today || {}).date || (d.data_quality || {}).latest_date;
   function loadSig() {
-    fetchRanged(sigUrl('sectorRot')).then(d => { if (!d.success) throw new Error(d.error || 'No data'); CM.sig = d; renderSignals(); })
+    getSig().then(d => { MCX.fresh.kicker($('caKicker'), 'Trading activity', 'commodity_signals', sigDay(d)); renderSignals(); })
       .catch(e => MCX.ui.fail($('cmSignals'), 'the activity signals', e, loadSig));
   }
   function loadMom() {
-    fetchRanged(sigUrl('cmdMomentum')).then(d => { if (!d.success) throw new Error(d.error || 'No data'); CM.mom = d; renderMomentum(); })
+    fetchRanged(sigUrl('cmdMomentum')).then(d => { CM.mom = okay(d); renderMomentum(); })
       .catch(e => MCX.ui.fail($('cmMomentum'), 'commodity momentum', e, loadMom));
   }
+  function loadRot() {
+    getSig().then(d => { MCX.fresh.kicker($('csKicker'), 'Sectors and iCOMDEX', 'commodity_signals', sigDay(d)); renderRotation(); })
+      .catch(e => MCX.ui.fail($('cmRotation'), 'the share of turnover by sector', e, loadRot));
+  }
   function loadIco() {
-    fetchRanged(icoUrl()).then(d => { if (!d.success) throw new Error(d.error || 'No data'); CM.ico = d; renderIco(); })
+    fetchRanged(icoUrl()).then(d => { CM.ico = okay(d); renderIco(); })
       .catch(e => MCX.ui.fail($('cmIco'), 'the iCOMDEX levels', e, loadIco));
   }
-  function mountCmd() { loadDash(); loadSig(); loadMom(); loadIco(); }
 
   // ════════════════════════════════════════════════════════════════════════
   //  Wiring
@@ -860,10 +1143,10 @@
     MCX.storage.set('mcx.trends.period', TR.period);
     renderPeriod();
   });
-  makeRangeToggle({ key: 'cmdTrend', containerId: 'cmRange', ranges: ['30D', '60D', 'Q', '1Y', '2Y'], defaultRange: '60D', labelIds: ['cmRangeLabel'], onChange: () => (CM.dash ? renderCmdChart() : loadDash()) });
+  makeRangeToggle({ key: 'cmdTrend', containerId: 'cmRange', ranges: ['30D', '60D', 'Q', '1Y', '2Y'], defaultRange: '60D', labelIds: ['cmRangeLabel'], onChange: () => CM.dash && renderCmdChart() });
   makeRangeToggle({ key: 'cmdQtr', containerId: 'cmQtrRange', ranges: ['4Q', '8Q'], defaultRange: '8Q', labelIds: [], onChange: () => CM.dash && renderPeriodByCommodity() });
   makeRangeToggle({ key: 'cmdMonth', containerId: 'cmMonthRange', ranges: ['3M', '6M', '12M', '24M'], defaultRange: '6M', labelIds: [], onChange: () => CM.dash && renderPeriodByCommodity() });
-  makeRangeToggle({ key: 'sectorRot', containerId: 'cmRotRange', ranges: ['30D', '60D', 'Q', '1Y', '2Y'], defaultRange: '60D', labelIds: ['cmRotRangeLabel'], onChange: loadSig });
+  makeRangeToggle({ key: 'sectorRot', containerId: 'cmRotRange', ranges: ['30D', '60D', 'Q', '1Y', '2Y'], defaultRange: '60D', labelIds: ['cmRotRangeLabel'], onChange: loadRot });
   makeRangeToggle({ key: 'cmdMomentum', containerId: 'cmMomRange', ranges: ['30D', '60D', 'Q', '1Y', '2Y'], defaultRange: '60D', labelIds: ['cmMomRangeLabel'], onChange: loadMom });
   makeRangeToggle({ key: 'icomdex', containerId: 'cmIcoRange', ranges: ['30D', '60D', 'Q', '1Y', '2Y'], defaultRange: '60D', labelIds: ['cmIcoRangeLabel'], onChange: loadIco });
   $('cmTableSeg').addEventListener('click', e => {
@@ -875,7 +1158,9 @@
   });
   onResize($('trends'), () => EX && renderTrendsChart());
   onResize($('season'), () => EX && renderSeason());
-  onResize($('commodities'), () => { renderCmdChart(); renderRotation(); renderIco(); });
+  onResize($('commodities'), () => { if (CM.sel === 'where') renderCmdChart(); else drawCmdEv(); });
+  onResize($('cmdSectors'), () => { renderRotation(); renderIco(); });
 
-  MCX.revenue = { trends: { mount: mountTrends }, season: { mount: mountSeason }, cmd: { mount: mountCmd } };
+  MCX.revenue = { trends: { mount: mountTrends }, season: { mount: mountSeason }, cmd: { mount: loadCmd },
+                  periods: { mount: loadPeriods }, bullion: { mount: loadBullion }, activity: { mount: () => { loadSig(); loadMom(); } }, sectors: { mount: () => { loadRot(); loadIco(); } } };
 })();

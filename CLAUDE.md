@@ -14,7 +14,7 @@ with "Go deeper" sections below it:
 |---|---|
 | Today `/today` | |
 | Revenue `/revenue/trends` | `drivers`, `seasonality` |
-| Commodities `/revenue/commodities` | `competition`, `/lab/positioning`, `/lab/margins` |
+| Commodities `/revenue/commodities` | `by-period`, `bullion`, `activity`, `sectors`, `competition`, `/lab/positioning`, `/lab/margins` |
 | Quarter `/value/quarter` | |
 | Valuation `/value/fair-value` | `house-model`, `data-driven`, `tusk-model`, `scenarios`, `regression`, `brokers` |
 | Signals `/signals/overview` | `options`, `bands`, `momentum`, `ensemble`, `/lab/diagnostics` |
@@ -47,10 +47,10 @@ lib/            Shared code, imported by api/ and scripts/
                   GOLD_ / SILVER_OPTIONS_EXPIRIES (the BULLION_EXPIRY day type)
                   (from MCX's Bhavcopy), calendar_status, now_ist, FY / quarter labels
   month_profile.py  volume within the month (each session / its month's median or
-                  mean; by calendar range and sessions to the crude options expiry):
-                  Seasonality's "Within the month"; study in research/month_profile.py
-  bullion_bridge.py gold / silver options fees split into more metal vs premium per kg
-                  (first eight full sessions of each month): Commodities' bullion table
+                  mean; by calendar range, sessions to crude options expiry):
+                  Seasonality; study in research/month_profile.py
+  bullion_bridge.py gold / silver options fees: more metal vs premium per kg
+  options_yield.py  options revenue by commodity: more trading vs richer premium
   curl_session.py curl_cffi session with Chrome impersonation (local only)
   api_handler.py  JSONHandler: JSON + CORS + OPTIONS + no-cache-on-error
   share_price.py  yfinance → mcx_share_price rows for both price writers;
