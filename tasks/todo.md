@@ -205,8 +205,10 @@ Dhan Pro data probe 29 Oct (`Docs/Dhan_Pro_Data_Opportunities.md`): token renewe
       freshness domain `calendar` (DUE from 11 Dec, STALE from 1 Jan), daily_verify
       exits 1 on STALE, relay heartbeat last_error, `/api/refresh?health=1`
       unhealthy. bhav_refresh uses the shared MCX_HOLIDAYS.
-- [ ] When MCX's circular lands: add 2027 to MCX_HOLIDAYS / MCX_MORNING_CLOSE /
-      MCX_EVENING_CLOSE + MCX_CALENDAR_YEARS + _MACRO_EVENTS_BY_YEAR[2027].
+- [x] 2027 MCX holidays (circular MCX/TRD/719/2026, 22 Dec 2026) in lib/calendar.py,
+      with MCX_CALENDAR_YEARS and the option expiries listed on 22 Dec.
+- [ ] Add _MACRO_EVENTS_BY_YEAR[2027] (lib/mcx_config.py): until then no 2027 day is
+      HIGH or MEDIUM for FOMC / RBI / Budget / CPI / NFP / NatGas expiry.
 - [x] NSE 2027 holidays (circular NSE/FAOP/78112, 22 Dec 2026) in
       scripts/options_paper.py. JVB's MacBook must pull before 1 Jan 15:10.
 - [x] Commodity OI: daily_verify runs backfill_commodity_oi --nightly before the
