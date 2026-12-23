@@ -173,7 +173,10 @@ MCX_HOLIDAYS = {
     "2026-04-03",  # Good Friday
     "2026-10-02",  # Gandhi Jayanti
     "2026-12-25",  # Christmas
-    # ── 2027 FULL-DAY closures: ADD when MCX publishes the 2027 calendar ──
+    # ── 2027 FULL-DAY closures (circular MCX/TRD/719/2026, 22 Dec 2026) ──
+    "2027-01-26",  # Republic Day
+    "2027-03-26",  # Good Friday
+    "2027-10-29",  # Diwali Laxmi Pujan (Muhurat only: MCX_SPECIAL_SESSIONS)
 }
 # Morning-only closures (evening session trades — partial revenue day)
 MCX_MORNING_CLOSE = {
@@ -208,14 +211,20 @@ MCX_MORNING_CLOSE = {
     "2026-10-20",  # Dassera
     "2026-11-10",  # Diwali-Balipratipada
     "2026-11-24",  # Guru Nanak Jayanti
-    # ── 2027: ADD when published ──
+    "2027-03-10",  # Id-ul-Fitr
+    "2027-03-22",  # Holi (2nd day)
+    "2027-04-14",  # Ambedkar Jayanti
+    "2027-04-15",  # Shri Ram Navami
+    "2027-04-19",  # Mahavir Jayanti
+    "2027-05-17",  # Bakri Id
+    "2027-06-16",  # Moharram
 }
 # Evening-only closure
 MCX_EVENING_CLOSE = {
     "2024-01-01",  # New Year Day
     "2025-01-01",  # New Year Day (MCX revenue Rs 0.426 Cr, morning only)
     "2026-01-01",  # New Year Day
-    # ── 2027: ADD when published ──
+    "2027-01-01",  # New Year Day
 }
 # Special sessions on days that are otherwise closed (Muhurat trading on a
 # weekend). Capture-only: daily_verify and bhav_refresh backfill the day's row
@@ -230,6 +239,7 @@ MCX_SPECIAL_SESSIONS = {
     "2024-11-01": "Muhurat trading (Diwali, Friday; morning closed)",
     "2025-10-21": "Muhurat trading (Diwali, Tuesday; regular sessions closed)",
     "2026-11-08": "Muhurat trading (Diwali, Sunday) — timings not yet notified",
+    "2027-10-29": "Muhurat trading (Diwali, Friday; regular sessions closed) — timings not yet notified",
     # Union Budget weekend sessions: Rs 0.86 Cr (Sat 2025) and Rs 6.93 Cr (Sun
     # 2026), 0.23x and 0.43x of nearby full days, so kept out of averages too.
     "2025-02-01": "Union Budget special session (Saturday)",
@@ -238,9 +248,9 @@ MCX_SPECIAL_SESSIONS = {
 # Years whose MCX holiday circular has been entered IN FULL above (full-day,
 # morning-closed and evening-closed dates). A year that is missing here is
 # "uncovered": its holidays would be treated as normal trading days. Add the
-# year here in the same commit that adds its dates. The 2027 circular was not
-# published as of 17 Nov 2026 (MCX issued the 2026 one on 15 Dec 2025).
-MCX_CALENDAR_YEARS = {2024, 2025, 2026}
+# year here in the same commit that adds its dates. MCX issued the 2026 circular
+# on 15 Dec 2025 and the 2027 one (MCX/TRD/719/2026) on 22 Dec 2026.
+MCX_CALENDAR_YEARS = {2024, 2025, 2026, 2027}
 # Days before 1 January from which a missing next-year calendar is reported as
 # DUE (MCX normally publishes in mid-December).
 CALENDAR_LEAD_DAYS = 21
@@ -265,7 +275,7 @@ CRUDE_OPTIONS_EXPIRIES = (
     "2025-07-17", "2025-08-14", "2025-09-17", "2025-10-16", "2025-11-17", "2025-12-16",
     "2026-01-14", "2026-02-17", "2026-03-17", "2026-04-16", "2026-05-14", "2026-06-16",
     "2026-07-16", "2026-08-17", "2026-09-17", "2026-10-15", "2026-11-17", "2026-12-16",
-    "2027-01-15", "2027-02-17",
+    "2027-01-15", "2027-02-17", "2027-03-17",
 )
 
 # GOLD and SILVER options expiry dates, from MCX's Bhavcopy (ExpiryDate of the GOLD
@@ -287,6 +297,7 @@ GOLD_OPTIONS_EXPIRIES = (
     "2026-06-30", "2026-07-29", "2026-08-31", "2026-09-25", "2026-10-30", "2026-11-27",
     "2026-12-31", "2027-01-29", "2027-02-26", "2027-03-29", "2027-04-30", "2027-05-28",
     "2027-06-30", "2027-07-29", "2027-08-31", "2027-09-28",
+    "2027-10-28", "2027-11-26",
 )
 SILVER_OPTIONS_EXPIRIES = (
     "2022-02-23", "2022-04-26", "2022-06-24", "2022-08-25", "2022-11-24", "2023-02-22",
@@ -296,7 +307,7 @@ SILVER_OPTIONS_EXPIRIES = (
     "2026-01-27", "2026-02-24", "2026-03-26", "2026-04-24", "2026-05-26", "2026-06-24",
     "2026-07-28", "2026-08-28", "2026-09-24", "2026-10-27", "2026-11-27", "2026-12-28",
     "2027-01-25", "2027-02-26", "2027-03-25", "2027-04-28", "2027-05-26", "2027-06-28",
-    "2027-07-27", "2027-08-27",
+    "2027-07-27", "2027-08-27", "2027-09-27", "2027-10-25", "2027-11-26",
 )
 BULLION_OPTIONS_EXPIRIES = frozenset(GOLD_OPTIONS_EXPIRIES) | frozenset(SILVER_OPTIONS_EXPIRIES)
 

@@ -213,7 +213,7 @@ loaded = set(hv.MCX_CALENDAR_YEARS)
 hv.MCX_CALENDAR_YEARS.discard(2027)          # whatever is loaded today, test the year that is not
 check("Christmas week: closure and silver expiry; the window ends 30 Dec", ahead(2026, 12, 23), ([("12-25", "closed"), ("12-28", "silver_expiry")], None))
 check("year end: gold expiry on the quarter's last session, and a year without its holidays",
-      ahead(2026, 12, 29), ([("12-31", "gold_expiry+quarter_end"), ("01-01", "us_holiday")], 2027))
+      ahead(2026, 12, 29), ([("12-31", "gold_expiry+quarter_end"), ("01-01", "morning_only")], 2027))
 hv.MCX_CALENDAR_YEARS.add(2027)
 check("no warning once the year is loaded", ahead(2026, 12, 29)[1], None)
 hv.MCX_CALENDAR_YEARS.clear(); hv.MCX_CALENDAR_YEARS.update(loaded)

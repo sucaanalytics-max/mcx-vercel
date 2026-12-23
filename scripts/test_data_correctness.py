@@ -36,6 +36,18 @@ def check(name, cond, detail=""):
 def test_calendar():
     print("\n[1] calendar rollover")
     import lib.mcx_config as m
+    loaded = set(m.MCX_CALENDAR_YEARS)
+    try:
+        m.MCX_CALENDAR_YEARS.discard(2027)      # whatever is loaded today, test a year that is not
+        _calendar_rollover(m)
+    finally:
+        m.MCX_CALENDAR_YEARS.clear()
+        m.MCX_CALENDAR_YEARS.update(loaded)
+    check("every covered year has holidays listed",
+          all(any(h.startswith(f"{y}-") for h in m.MCX_HOLIDAYS) for y in m.MCX_CALENDAR_YEARS))
+
+
+def _calendar_rollover(m):
     st = m.calendar_status(date(2026, 11, 17))
     check("17 Nov 2026: OK", st["status"] == "OK", str(st))
     st = m.calendar_status(date(2026, 12, 15))
@@ -52,8 +64,6 @@ def test_calendar():
     finally:
         m.MCX_CALENDAR_YEARS.clear()
         m.MCX_CALENDAR_YEARS.update(saved)
-    check("every covered year has holidays listed",
-          all(any(h.startswith(f"{y}-") for h in m.MCX_HOLIDAYS) for y in m.MCX_CALENDAR_YEARS))
 
     import scripts.freshness_scan as fs
     real = m.calendar_status
