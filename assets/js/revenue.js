@@ -464,15 +464,7 @@
     $(prefix + 'Head').textContent = l ? l.head : 'No data yet.';
     $(prefix + 'Deck').textContent = l ? l.deck : '';
   }
-  // Shared by the Revenue and Commodities pages: a question card, its evidence table, the levels table.
-  // facts: [answer, key figure, compared with]
-  const cardHtml = (Q, facts, err, loaded) => `<span class="sv-c-k">${Q.name}</span><span class="sv-c-q">${Q.q}</span>` + (facts
-    ? `<span class="sv-c-a">${facts[0]}</span><span class="sv-c-f">${facts[1]}</span><span class="sv-c-s">${facts[2]}</span>`
-    : `<span class="sv-c-a sv-c-a--none">${err ? 'Could not load' : loaded ? 'No reading yet' : 'Loading…'}</span>`);
-  const evTable = (head, rows) => `<div class="table-scroll"><table class="v2-table sv-rec"><thead><tr>${head.map(h => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>`
-    + rows.map(r => `<tr${r.cls ? ` class="${r.cls}"` : ''}><th scope="row">${r.cells[0]}</th>${r.cells.slice(1).map(c => `<td>${c}</td>`).join('')}</tr>`).join('') + '</tbody></table></div>';
-  const levelsHtml = lv => '<div class="table-scroll"><table class="v2-table sv-levels"><thead><tr><th scope="col">What would change</th><th scope="col">Now</th><th scope="col">Level</th></tr></thead><tbody>'
-    + lv.map(r => `<tr><th scope="row">${esc(r.what)}</th><td>${esc(r.now)}</td><td>${esc(r.level)}</td></tr>`).join('') + '</tbody></table></div>';
+  const { card: cardHtml, evTable, levels: levelsHtml } = MCX.ui;
   function onResize(el, fn) {
     if (!window.ResizeObserver) return;
     let w = 0, queued = false;

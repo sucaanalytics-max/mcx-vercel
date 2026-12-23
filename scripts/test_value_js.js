@@ -33,26 +33,70 @@ const D = {
   },
 };
 
-const fo = M.quarterLede(D, 'fo');
-check('F&O headline', fo.head, 'On F&O revenue alone, the model projects Q2 profit of ₹456.7 Cr, with two sessions to go, including today.');
-check('F&O deck: vs last quarter and the one-sided past miss', fo.deck,
-  'That would be 11% above Q1’s reported ₹413 Cr. This basis leaves out non-F&O revenue, and it has come in below reported profit in each of the last five quarters, by ₹30 Cr on average.');
-const all = M.quarterLede(D, 'all');
-check('including non-F&O headline', all.head, 'Including non-F&O revenue, the model projects Q2 profit of ₹500.6 Cr, with two sessions to go, including today.');
-check('including non-F&O deck', all.deck,
-  'Non-F&O revenue is estimated at ₹65.3 Cr, 8.7% of F&O revenue as in Q1 FY27. That would put profit 21% above Q1’s reported ₹413 Cr. On this basis the model has missed reported profit by ₹13 Cr on average over the last five quarters, landing above it in four of them.');
+{
+  // ── The Quarter page: /api/quarterly on 22 Dec 2026, cut to what the four answers read ──
+  const r2 = v => (v === null ? null : Math.round(v * 100) / 100);
+  const act = (quarter, q_num, pat_cr, fo_revenue_cr) => ({ quarter, q_num, fy: quarter.slice(3), pat_cr, fo_revenue_cr });
+  const back = [['Q1 FY26', 0.75, 192.8, 203], ['Q1 FY26', 1, 202.3, 203], ['Q3 FY26', 0, 268.7, 401], ['Q3 FY26', 0.75, 353.3, 401], ['Q3 FY26', 1, 378.7, 401], ['Q2 FY27', 0, null, 455], ['Q2 FY27', 0.75, 456.1, 455], ['Q2 FY27', 1, 480.2, 455]]
+    .map(([quarter, point, pat_projected_cr, reported_pat_cr]) => ({ quarter, point, pat_projected_cr, reported_pat_cr }));
+  const Q = (o = {}, cq = {}, nf = {}) => ({
+    actuals: [act('Q4 FY25', 4, 135), act('Q1 FY26', 1, 203), act('Q2 FY26', 2, 197), act('Q3 FY26', 3, 401, 607), act('Q4 FY26', 4, 530, 811), act('Q1 FY27', 1, 413, 646), act('Q2 FY27', 2, 455, 741)],
+    current_quarter: { quarter: 'Q3 FY27', label: 'Dec 2026', q_num: 3, fy: 'FY27', trading_days_elapsed: 58, trading_days_total: 65, today_in_remaining: true, missing_dates: [], completion_pct: 89.2, results_due: '2027-02-14',
+      revenue_actual_cr: 796.75, revenue_projected_cr: 886.73, pat_projected_cr: 524.7, pat_low_cr: 567.9, pat_high_cr: 630.1, ...cq },
+    non_fo: { share: 0.0794, pat_projected_cr: 568.9, pat_low_cr: 548.2, pat_high_cr: 600.5, ...nf },
+    expense_model: { variable_pct: 18.3, pat_slope: 0.7688 }, runrate_backtest: { rows: back },
+    fy_projection: { fy: 'FY27', is_complete: false, quarters_actual: [{ quarter: 'Q1 FY27', pat_cr: 413 }, { quarter: 'Q2 FY27', pat_cr: 455 }], projected_quarter: { quarter: 'Q3 FY27', pat_cr: 568.9, basis: 'all' }, fy_pat_cr: 1436.9, fy_eps: 56.35, diluted_shares_cr: 25.4992 }, ...o });
+  const BROKERS = [['HDFC', 61.4], ['Haitong', 76.6], ['IIFL', 69.5], ['ICICI', 71.7], ['Motilal', 65.5], ['UBS', 61.1], ['No estimate', null]].map(([broker, eps27]) => ({ broker, eps27, report_date: '2026-05-12' }));
+  const now = Q(), v = M.quarterView(now), c = M.changeOf(now, v), y = M.yearOf(now, BROKERS);
+  check('headline: what, against what, and how open it is', M.quarterHead(v, c), {
+    head: 'Q3 profit is heading for about ₹569 Cr, 25% above Q2, and little can change it now.',
+    deck: 'The likely range is ₹548 to 601 Cr. ₹797 Cr of F&O revenue is booked, 90% of the projection, with seven sessions to go, including today. Results are due by 14 Feb.' });
+  check('still to come: profit on booked revenue, ₹1 Cr a day over the rest, the pace needed', [c.key, Math.round(c.floor), r2(c.perDay), r2(c.pace)], ['LITTLE', 508, 4.75, 12.85]);
+  check('F&O revenue that matches last quarter’s profit', Math.round(c.match), 719);
+  const stage = (booked, elapsed = 40) => { const d = Q({}, { revenue_actual_cr: booked, trading_days_elapsed: elapsed }); return M.changeOf(d, M.quarterView(d)).key; };
+  check('how much can change: 85% and 60% of the projection booked', [886.73 * 0.85 + 0.01, 886.73 * 0.85 - 0.01, 886.73 * 0.6 + 0.01, 886.73 * 0.6 - 0.01, 0].map(x => stage(x)), ['LITTLE', 'SOME', 'SOME', 'LOT', 'LOT']);
+  check('all sessions in: only the results are left', stage(886.73, 65), 'DONE');
+  const headAt = (cq, nf, o) => { const d = Q(o, cq, nf), w = M.quarterView(d); return M.quarterHead(w, M.changeOf(d, w)).head; };
+  check('headline while some, or a lot, can change', [headAt({ revenue_actual_cr: 600 }), headAt({ revenue_actual_cr: 100 })],
+    ['Q3 profit is heading for about ₹569 Cr, 25% above Q2, and some of it can still change.', 'Q3 profit is heading for about ₹569 Cr, 25% above Q2, but a lot can still change.']);
+  check('headline when the range straddles last quarter, and when profit is level', [headAt({}, { pat_projected_cr: 470, pat_low_cr: 440, pat_high_cr: 500 }), headAt({}, { pat_projected_cr: 455.4, pat_low_cr: 440, pat_high_cr: 500 })],
+    ['Q3 profit is heading for about ₹470 Cr, 3% above Q2, but the likely range is too wide to call it.', 'Q3 profit is heading for about ₹455 Cr, level with Q2, but the likely range is too wide to call it.']);
+  check('headline on the last evening', headAt({ trading_days_elapsed: 65 }), 'Q3 trading is complete: profit is estimated at about ₹569 Cr, 25% above Q2.');
+  const only = Q({ non_fo: null }), ov = M.quarterView(only);
+  check('without the non-F&O estimate the deck says so, and the model card stays blank', [M.quarterHead(ov, M.changeOf(only, ov)).deck.includes('This leaves out non-F&O revenue, which could not be estimated.'), M.modelOf(only, ov)], [true, null]);
 
-const done = JSON.parse(JSON.stringify(D));
-done.current_quarter.trading_days_elapsed = 66; done.current_quarter.today_in_remaining = false;
-check('quarter over', M.quarterLede(done, 'fo').head, 'On F&O revenue alone, the model projects Q2 profit of ₹456.7 Cr, with the quarter’s trading complete.');
-const one = JSON.parse(JSON.stringify(D));
-one.current_quarter.trading_days_elapsed = 65; one.current_quarter.today_in_remaining = false;
-check('one session, not today', M.quarterLede(one, 'fo').head, 'On F&O revenue alone, the model projects Q2 profit of ₹456.7 Cr, with one session to go.');
+  const m = M.modelOf(now, v);
+  check('model: misses by stage, the largest, and direction', m.stages.map(s => [s.point, s.n, r2(s.avg), r2(s.max), s.ok, s.of]), [[0, 1, 32.99, 32.99, 1, 1], [0.75, 3, 5.72, 11.9, 3, 3], [1, 3, 3.81, 5.56, 3, 3]]);
+  check('model: read between the stages either side', r2(m.miss), r2(m.a.avg + (m.b.avg - m.a.avg) * (0.892 - 0.75) / 0.25));
+  const mAt = pct => { const d = Q({}, { completion_pct: pct }); const x = M.modelOf(d, M.quarterView(d)); return [x.a.point, x.b.point, r2(x.miss)]; };
+  check('model: on a stage, that stage; between stages with one missing, the nearest measured', [mAt(75), mAt(0), mAt(50)], [[0.75, 0.75, 5.72], [0, 0, 32.99], [0, 0.75, r2(32.993 + (5.718 - 32.993) * 0.5 / 0.75)]]);
 
-const mixed = JSON.parse(JSON.stringify(D));
-mixed.backtest.rows[0].miss_fo_cr = 5;
-check('when F&O only was not low every time, it says so', M.quarterLede(mixed, 'fo').deck.split('. ').slice(1).join('. '),
-  'This basis leaves out non-F&O revenue; over the last five quarters it missed reported profit by ₹30 Cr on average, landing below it in four.');
+  check('year: this year’s average quarter against each estimate', [y.n, y.ahead, r2(y.pace), y.mid, y.top.broker, M.yearAnswer(y)], [6, 5, 75.13, 67.5, 'Haitong', 'Ahead of 5 of 6']);
+  check('year: what Q4 has to earn, beside last year’s Q4', [y.toCome, Math.round(y.needMid.total), Math.round(y.needTop.total), y.ago.pat_cr], [['Q4'], 284, 516, 530]);
+  check('year: ahead of all, behind all, no estimates, no feed', [M.yearAnswer(M.yearOf(now, [{ eps27: 50 }, { eps27: 60 }])), M.yearAnswer(M.yearOf(now, [{ eps27: 90 }, { eps27: 95 }])), M.yearOf(now, [{ eps28: 90 }]), M.yearOf(now, null)], ['Ahead of all two', 'Behind all two', null, null]);
+  const half = M.yearOf(Q({ fy_projection: { ...now.fy_projection, quarters_actual: [{ quarter: 'Q1 FY27', pat_cr: 413 }], projected_quarter: { quarter: 'Q2 FY27', pat_cr: 455 }, fy_pat_cr: 868 } }), BROKERS);
+  check('year: two quarters to come share what is left', [half.toCome, Math.round(half.needMid.per), half.ago], [['Q3', 'Q4'], Math.round((67.5 * 25.4992 - 868) / 2), null]);
+  const full = M.yearOf(Q({ fy_projection: { ...now.fy_projection, is_complete: true, projected_quarter: null, quarters_actual: [1, 2, 3, 4].map(n => ({ quarter: `Q${n} FY27`, pat_cr: 480 })), fy_pat_cr: 1920, fy_eps: 75.3 } }), BROKERS);
+  check('year: complete, nothing left to earn', [full.complete, full.toCome, r2(full.pace)], [true, [], 75.3]);
+  check('levels: today', M.quarterLevels(v, c, y).map(l => [l.what, l.now, l.level]), [
+    ['Q3 profit matches Q2’s ₹455 Cr', '₹797 Cr of F&O revenue booked', '₹719 Cr, already passed'],
+    ['Q3 trading ends', '7 sessions left', '31 December 2026'], ['Q3 results', 'Still trading', 'Due by 14 Feb 2027'],
+    ['FY27 reaches the middle estimate, ₹67.50 a share', '₹56.35 a share after three quarters', '₹284 Cr from Q4'],
+    ['FY27 reaches the highest estimate, ₹76.60 a share', '₹56.35 a share after three quarters', '₹516 Cr from Q4']]);
+
+  // ── January: Q3 has finished, its results are not in, Q4 is two sessions old ──
+  const JAN = Q({ awaiting: { current_quarter: { ...now.current_quarter, trading_days_elapsed: 65, completion_pct: 100, revenue_actual_cr: 884.5, revenue_projected_cr: 884.5 }, non_fo: { share: 0.0794, pat_projected_cr: 567.4, pat_low_cr: 545.5, pat_high_cr: 581.5 } },
+    fy_projection: { ...now.fy_projection, awaiting_quarter: { quarter: 'Q3 FY27', pat_cr: 567.4 }, projected_quarter: { quarter: 'Q4 FY27', pat_cr: 492.7 }, fy_pat_cr: 1928.1, fy_eps: 75.61 } },
+    { quarter: 'Q4 FY27', label: 'Mar 2027', q_num: 4, trading_days_elapsed: 2, trading_days_total: 64, completion_pct: 3.1, results_due: '2027-05-30', revenue_actual_cr: 25.08, revenue_projected_cr: 791.4 }, { pat_projected_cr: 492.7, pat_low_cr: 426.9, pat_high_cr: 726.3 });
+  const jv = M.quarterView(JAN), jr = M.quarterView(JAN, true), jy = M.yearOf(JAN, BROKERS), jc = M.changeOf(JAN, jv), rc = M.changeOf(JAN, jr);
+  check('January: the finished quarter leads', M.quarterHead(jv, jc), { head: 'Q3 trading is complete: profit is estimated at about ₹567 Cr, 25% above Q2.', deck: 'The likely range is ₹546 to 582 Cr. Results are due by 14 Feb.' });
+  check('January: Q4 is set against Q3’s estimate, not Q2', [jr.p.key, jr.p.prev.quarter, jr.p.prev.estimated, M.quarterHead(jr, rc).head], ['CLOSE', 'Q3 FY27', true, 'Q4 profit is heading for about ₹493 Cr, 13% below Q3, but the likely range is too wide to call it.']);
+  check('January: the model card reads the end for Q3 and the start for Q4', [M.modelOf(JAN, jv).b.point, M.modelOf(JAN, jr).a.point], [1, 0]);
+  check('January: all four quarters count, and Q4 is what is still open', [jy.counted.map(x => x.state), jy.toCome, Math.round(jy.needMid.total), jy.heading.pat_cr], [['reported', 'reported', 'estimated', 'projected'], ['Q4'], 286, 492.7]);
+  check('January: levels', [M.quarterLevels(jv, jc, jy).map(l => l.level), M.quarterLevels(jr, rc, jy)[0].level.replace(/₹[\d.]+ Cr a day/, 'PACE')], [['Due by 14 Feb 2027', '₹286 Cr from Q4', '₹518 Cr from Q4'], '₹902 Cr, PACE from here']);
+  const gap = M.quarterView({ ...JAN, awaiting: { ...JAN.awaiting, current_quarter: { ...JAN.awaiting.current_quarter, trading_days_elapsed: 64, missing_dates: ['2026-12-31'] } } });
+  check('a finished quarter with a missing day is still over, and says so', [gap.over, M.quarterHead(gap, null).deck], [true, 'The likely range is ₹546 to 582 Cr. One session has no revenue recorded yet and is estimated. Results are due by 14 Feb.']);
+}
 
 const adj = M.adjusted(D);
 check('both bases adjusted for past misses', [Math.round(adj.fo), Math.round(adj.all), adj.close], [487, 493, true]);

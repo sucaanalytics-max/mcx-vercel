@@ -210,6 +210,35 @@
     }
     return null;
   }
+  // Is profit growing? /api/quarterly's projection against the quarter before: the whole likely range has
+  // to clear it. A finished quarter leads until its results are entered (`awaiting`), so 1 January does
+  // not swap a finished quarter for one with two sessions in it. Signals and Quarter share the answer.
+  // running: the quarter now trading instead; its comparison is then the finished quarter's estimate.
+  function profitOf(d, running) {
+    const aw = d && d.awaiting, v = aw && !running ? aw : d, cq = v && v.current_quarter;
+    const num = x => typeof x === 'number' && isFinite(x), reported = ((d && d.actuals) || []).filter(a => num(a.pat_cr) && a.pat_cr > 0);
+    const est = aw && running && { quarter: aw.current_quarter.quarter, pat_cr: (aw.non_fo || aw.current_quarter).pat_projected_cr, fo_revenue_cr: aw.current_quarter.revenue_actual_cr, estimated: true };
+    const prev = est || reported[reported.length - 1];
+    if (!cq || !prev) return null;
+    const src = v.non_fo || cq, pat = src.pat_projected_cr, lo = src.pat_low_cr, hi = src.pat_high_cr;
+    if (![pat, lo, hi].every(num)) return null;
+    const ago = reported.find(a => a.q_num === cq.q_num && +String(a.fy).slice(2) === +String(cq.fy).slice(2) - 1) || null;
+    // How often past projections called profit up or down on the quarter before, by share of the quarter done
+    const at = {}, k = Object.fromEntries(reported.map((a, i) => [a.quarter, i]));
+    ((d.runrate_backtest || {}).rows || []).forEach(r => {
+      const before = reported[k[r.quarter] - 1];
+      if (!before || typeof r.pat_projected_cr !== 'number' || typeof r.reported_pat_cr !== 'number') return;
+      const c = at[r.point] = at[r.point] || { point: r.point, ok: 0, n: 0 };
+      c.n++;
+      if ((r.pat_projected_cr > before.pat_cr) === (r.reported_pat_cr > before.pat_cr)) c.ok++;
+    });
+    return { key: lo > prev.pat_cr ? 'YES' : hi < prev.pat_cr ? 'NO' : 'CLOSE', pat, lo, hi, quarter: cq.quarter, prev, ago,
+             onPrev: (pat / prev.pat_cr - 1) * 100, onAgo: ago ? (pat / ago.pat_cr - 1) * 100 : null,
+             left: cq.trading_days_total - cq.trading_days_elapsed, done: cq.completion_pct, booked: cq.revenue_actual_cr,
+             due: aw && !running ? cq.results_due : null, record: Object.values(at).sort((a, b) => a.point - b.point) };
+  }
+  MCX.profit = { of: profitOf, ANSWER: { YES: 'Yes', CLOSE: 'Too close to call', NO: 'No' } };
+
   MCX.trend = { up: trendUp, of: trendOf, turnsIn, ANSWER: { RISING: 'Yes', COOLING: 'Yes, but cooling', RECOVERING: 'No, but picking up', FALLING: 'No' },
     // Sessions until the trend turns, in words: at the pace of the last 10 days, and of the last 45
     turnText: t => {
@@ -724,6 +753,16 @@
     new MutationObserver(later).observe(document.body, { childList: true, subtree: true });
     window.addEventListener('resize', later);
   }
+
+  // ── Pieces the question pages share: a card, an evidence table, the levels to watch ──
+  // facts: [answer, key figure, compared with]
+  MCX.ui.card = (Q, facts, err, loaded) => `<span class="sv-c-k">${Q.name}</span><span class="sv-c-q">${Q.q}</span>` + (facts
+    ? `<span class="sv-c-a">${facts[0]}</span><span class="sv-c-f">${facts[1]}</span><span class="sv-c-s">${facts[2]}</span>`
+    : `<span class="sv-c-a sv-c-a--none">${err ? 'Could not load' : loaded ? 'No reading yet' : 'Loading…'}</span>`);
+  MCX.ui.evTable = (head, rows) => `<div class="table-scroll"><table class="v2-table sv-rec"><thead><tr>${head.map(h => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>`
+    + rows.map(r => `<tr${r.cls ? ` class="${r.cls}"` : ''}><th scope="row">${r.cells[0]}</th>${r.cells.slice(1).map(x => `<td>${x}</td>`).join('')}</tr>`).join('') + '</tbody></table></div>';
+  MCX.ui.levels = lv => '<div class="table-scroll"><table class="v2-table sv-levels"><thead><tr><th scope="col">What would change</th><th scope="col">Now</th><th scope="col">Level</th></tr></thead><tbody>'
+    + lv.map(r => `<tr><th scope="row">${MCX.svg.esc(r.what)}</th><td>${MCX.svg.esc(r.now)}</td><td>${MCX.svg.esc(r.level)}</td></tr>`).join('') + '</tbody></table></div>';
 
   // ── Toast: a short message that announces itself to screen readers ──────
   MCX.ui.toast = function (msg, kind) {

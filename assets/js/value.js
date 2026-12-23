@@ -1,6 +1,6 @@
-/* MCX Revenue Monitor: Earnings & value pages — Quarter P&L (this file), Fair value, Scenarios.
-   Data: /api/quarterly (reported quarters, the current quarter's projection on both revenue
-   bases, and a walk-forward backtest of each basis). Charts are SVG coloured by CSS variables. */
+/* MCX Revenue Monitor: Quarter, Valuation (price board), Scenarios.
+   Data: /api/quarterly (reported quarters, the current quarter's projection, a finished quarter
+   awaiting results, and backtests) and /api/valuation. Charts are SVG coloured by CSS variables. */
 (function () {
   'use strict';
   const fmt = MCX.fmt, num = fmt.num, V = MCX.svg, esc = V.esc;
@@ -17,38 +17,96 @@
     const n = rows.length, below = rows.filter(r => r[key] < 0).length, above = n - below;
     return { n, below, above };
   }
-
-  // Headline and deck for one revenue basis
-  function quarterLede(d, basis) {
-    const cq = d.current_quarter, bt = d.backtest, nf = d.non_fo;
-    const acts = d.actuals || [];
-    const prev = acts[acts.length - 1];
-    const all = basis === 'all' && nf;
-    const pat = all ? nf.pat_projected_cr : cq.pat_projected_cr;
-    const qShort = cq.quarter.split(' ')[0];
+  // ── The Quarter page's four answers ──
+  // d: /api/quarterly. A finished quarter leads until its results are entered (d.awaiting); running: the one trading now
+  const QEND = { 1: '30 June', 2: '30 September', 3: '31 December', 4: '31 March' };
+  const qn = q => String(q).split(' ')[0], cr0 = v => `₹${num(v, 0)} Cr`;
+  const sessions = n => `${words(n)} session${n === 1 ? '' : 's'}`;
+  function quarterView(d, running) {
+    const waiting = !!d.awaiting && !running, v = waiting ? d.awaiting : d, cq = v.current_quarter, p = MCX.profit.of(d, running);
     const left = cq.trading_days_total - cq.trading_days_elapsed;
-    const togo = left <= 0 ? 'with the quarter’s trading complete'
-      : `with ${words(left)} session${left === 1 ? '' : 's'} to go${cq.today_in_remaining ? ', including today' : ''}`;
-    const head = all ? `Including non-F&O revenue, the model projects ${qShort} profit of ${cr1(pat)}, ${togo}.`
-                     : `On F&O revenue alone, the model projects ${qShort} profit of ${cr1(pat)}, ${togo}.`;
-    const parts = [];
-    if (all) parts.push(`Non-F&O revenue is estimated at ${cr1(nf.estimate_cr)}, ${num(nf.share * 100, 1)}% of F&O revenue as in ${nf.share_from}.`);
-    if (prev && prev.pat_cr) {
-      const q = (pat / prev.pat_cr - 1) * 100;
-      parts.push(`That would ${all ? 'put profit' : 'be'} ${Math.abs(q).toFixed(0)}% ${q >= 0 ? 'above' : 'below'} ${prev.quarter.split(' ')[0]}’s reported ₹${num(prev.pat_cr, 0)} Cr.`);
-    }
-    if (bt && bt.rows && bt.rows.length) {
-      const key = all ? 'miss_all_cr' : 'miss_fo_cr';
-      const m = missStory(bt.rows, key);
-      const avg = all ? bt.abs_miss_all_avg_cr : bt.abs_miss_fo_avg_cr;
-      if (!all && m.below === m.n) parts.push(`This basis leaves out non-F&O revenue, and it has come in below reported profit in each of the last ${words(m.n)} quarters, by ₹${num(avg, 0)} Cr on average.`);
-      else if (!all) parts.push(`This basis leaves out non-F&O revenue; over the last ${words(m.n)} quarters it missed reported profit by ₹${num(avg, 0)} Cr on average, landing below it in ${words(m.below)}.`);
-      else parts.push(`On this basis the model has missed reported profit by ₹${num(avg, 0)} Cr on average over the last ${words(m.n)} quarters, landing above it in ${words(m.above)} of them.`);
-    }
-    return { head, deck: parts.join(' ') };
+    return { cq, nf: v.non_fo, p, q: qn(cq.quarter), left, waiting, over: waiting || left <= 0, missing: (cq.missing_dates || []).length };
   }
+  // How much of the projection is still open: the share of its F&O revenue already booked
+  const CHANGE = { DONE: 'Nothing but the results', LITTLE: 'Very little', SOME: 'Some', LOT: 'A lot' };
+  function changeOf(d, v) {
+    const booked = v.cq.revenue_actual_cr, projected = v.cq.revenue_projected_cr, em = d.expense_model;
+    if (!v.p || !(projected > 0) || !em) return null;
+    const share = booked / projected;
+    // Profit on each ₹1 Cr of F&O revenue: what is left after variable expenses, with the non-F&O revenue it brings
+    const each = em.pat_slope * (1 - em.variable_pct / 100) * (1 + (v.nf ? v.nf.share : 0));
+    return { key: v.over ? 'DONE' : share >= 0.85 ? 'LITTLE' : share >= 0.6 ? 'SOME' : 'LOT', booked, projected, share, each, left: v.left,
+             floor: v.p.pat - each * (projected - booked), perDay: each * v.left, pace: v.left > 0 ? (projected - booked) / v.left : null,
+             match: projected - (v.p.pat - v.p.prev.pat_cr) / each };        // F&O revenue at which profit equals the quarter before
+  }
+  // How far past projections landed from reported profit, by stage of the quarter, and at this one (read between stages)
+  function modelOf(d, v) {
+    if (!v.p || !v.nf) return null;
+    const calls = Object.fromEntries(v.p.record.map(r => [r.point, r])), by = {};
+    ((d.runrate_backtest || {}).rows || []).forEach(r => {
+      if (typeof r.pat_projected_cr === 'number' && r.reported_pat_cr > 0) (by[r.point] = by[r.point] || []).push(Math.abs(r.pat_projected_cr / r.reported_pat_cr - 1) * 100);
+    });
+    const stages = Object.keys(by).map(Number).sort((a, b) => a - b)
+      .map(point => ({ point, n: by[point].length, avg: by[point].reduce((a, b) => a + b, 0) / by[point].length, max: Math.max(...by[point]), ok: calls[point] ? calls[point].ok : 0, of: calls[point] ? calls[point].n : 0 }));
+    if (!stages.length) return null;
+    const done = v.over ? 1 : v.cq.completion_pct / 100, below = stages.filter(s => s.point <= done);
+    const a = below[below.length - 1] || stages[0], b = stages.find(s => s.point >= done) || a;
+    return { stages, done, a, b, miss: a === b ? a.avg : a.avg + (b.avg - a.avg) * (done - a.point) / (b.point - a.point) };
+  }
+  const missPct = m => (m < 0.5 ? 'under 1%' : `about ${num(m, 0)}%`);
+  const stageName = p => (p === 0 ? 'at the start' : p === 1 ? 'at the end' : `at ${num(p * 100, 0)}% of the quarter`);
+  // The year against each broker's estimate. pace: profit so far at this year's average quarter, a share. Arithmetic, not a forecast.
+  function yearOf(d, analysts) {
+    const fy = d && d.fy_projection, key = fy && 'eps' + String(fy.fy).slice(2);
+    const est = ((fy && analysts) || []).filter(a => typeof a[key] === 'number' && a[key] > 0).map(a => ({ broker: a.broker, eps: a[key], date: a.report_date })).sort((a, b) => b.eps - a.eps);
+    if (!est.length || !(fy.diluted_shares_cr > 0)) return null;
+    const counted = fy.quarters_actual.map(q => ({ ...q, state: 'reported' }))
+      .concat(fy.awaiting_quarter ? { ...fy.awaiting_quarter, state: 'estimated' } : [], fy.projected_quarter ? { ...fy.projected_quarter, state: 'projected' } : []);
+    if (!counted.length) return null;
+    const n = est.length, mid = n % 2 ? est[(n - 1) / 2].eps : (est[n / 2 - 1].eps + est[n / 2].eps) / 2, pace = fy.fy_pat_cr / counted.length * 4 / fy.diluted_shares_cr;
+    // What the quarters still to come have to earn; with all four counted, what the open one has to
+    const open = counted[counted.length - 1].state !== 'reported' ? counted[counted.length - 1] : null, names = counted.map(q => qn(q.quarter));
+    const rest = ['Q1', 'Q2', 'Q3', 'Q4'].filter(q => !names.includes(q)), last = !rest.length && open;
+    const toCome = last ? [qn(open.quarter)] : rest, have = fy.fy_pat_cr - (last ? open.pat_cr : 0);
+    const need = eps => { const total = eps * fy.diluted_shares_cr - have; return { eps, total, per: total / toCome.length }; };
+    const ago = toCome.length === 1 ? (d.actuals || []).find(a => a.quarter === `${toCome[0]} FY${+String(fy.fy).slice(2) - 1}`) : null;
+    return { fy: fy.fy, complete: fy.is_complete, eps: fy.fy_eps, pat: fy.fy_pat_cr, counted, pace, est, n, ahead: est.filter(e => pace > e.eps).length, mid, top: est[0], have,
+             toCome: fy.is_complete ? [] : toCome, needMid: need(mid), needTop: need(est[0].eps), heading: last ? open : null, ago: ago || null };
+  }
+  const yearAnswer = y => (y.ahead === y.n ? `Ahead of all ${words(y.n)}` : y.ahead ? `Ahead of ${y.ahead} of ${y.n}` : `Behind all ${words(y.n)}`);
+  const listed = a => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
 
-  // Both bases, adjusted for their average past miss
+  function quarterHead(v, c) {
+    const p = v.p;
+    if (!p) return null;
+    const k = Math.round(Math.abs(p.onPrev)), pq = qn(p.prev.quarter), at = k ? `${k}% ${p.onPrev > 0 ? 'above' : 'below'} ${pq}` : `level with ${pq}`;
+    const change = c && { LITTLE: ', and little can change it now', SOME: ', and some of it can still change', LOT: ', but a lot can still change' }[c.key];
+    const head = v.over ? `${v.q} trading is complete: profit is estimated at about ${cr0(p.pat)}, ${at}${p.key === 'CLOSE' ? ', but the likely range is too wide to call it' : ''}.`
+      : `${v.q} profit is heading for about ${cr0(p.pat)}, ${at}${p.key === 'CLOSE' ? ', but the likely range is too wide to call it' : change || ''}.`;
+    const deck = [`The likely range is ₹${num(p.lo, 0)} to ${num(p.hi, 0)} Cr.`];
+    if (c && !v.over) deck.push(`${cr0(c.booked)} of F&O revenue is booked, ${num(c.share * 100, 0)}% of the projection, with ${sessions(v.left)} to go${v.cq.today_in_remaining ? ', including today' : ''}.`);
+    if (!v.nf) deck.push('This leaves out non-F&O revenue, which could not be estimated.');
+    if (v.missing) deck.push(`${sessions(v.missing).replace(/^./, x => x.toUpperCase())} ${v.missing === 1 ? 'has' : 'have'} no revenue recorded yet and ${v.missing === 1 ? 'is' : 'are'} estimated.`);
+    if (v.cq.results_due) deck.push(`Results are due by ${fmt.dayMonth(v.cq.results_due)}.`);
+    return { head, deck: deck.join(' ') };
+  }
+  function quarterLevels(v, c, y) {
+    const out = [], p = v.p;
+    if (p && c && !v.over) {
+      const gap = c.match - c.booked;
+      out.push({ what: `${v.q} profit matches ${qn(p.prev.quarter)}’s ${cr0(p.prev.pat_cr)}`, now: `${cr0(c.booked)} of F&O revenue booked`,
+                 level: `${cr0(c.match)}, ${gap <= 0 ? 'already passed' : `₹${num(gap / v.left, 2)} Cr a day from here`}` },
+               { what: `${v.q} trading ends`, now: `${v.left} session${v.left === 1 ? '' : 's'} left`, level: `${QEND[v.cq.q_num]} ${String(v.cq.label).slice(-4)}` });
+    }
+    if (v.cq.results_due) out.push({ what: `${v.q} results`, now: v.over ? 'Trading complete' : 'Still trading', level: `Due by ${fmt.dayMonth(v.cq.results_due)} ${v.cq.results_due.slice(0, 4)}` });
+    if (y && y.toCome.length) {
+      const each = y.toCome.length > 1 ? ' each' : '', now = y.heading ? `${qn(y.heading.quarter)} heading for ${cr0(y.heading.pat_cr)}` : `₹${num(y.eps, 2)} a share after ${words(y.counted.length)} quarter${y.counted.length === 1 ? '' : 's'}`;
+      const add = (what, x) => out.push({ what: `${y.fy} reaches the ${what} estimate, ₹${num(x.eps, 2)} a share`, now, level: x.total <= 0 ? 'Already reached' : `${cr0(x.per)} from ${listed(y.toCome)}${each}` });
+      if (y.n > 1) add('middle', y.needMid);
+      add(y.n > 1 ? 'highest' : 'only', y.needTop);
+    }
+    return out;
+  }
   function adjusted(d) {
     const bt = d.backtest, nf = d.non_fo;
     if (!bt || !nf || bt.miss_fo_avg_cr === null) return null;
@@ -204,7 +262,7 @@
     });
   }
 
-  MCX.valueModel = { boardScale, boardLede, valueHead, scenarioCases, yearModel, impliedBy, trendRow, caseRow, quarterLede, adjusted, missStory, words, ddSignal, houseCalc, breakevenAdr, houseState, HOUSE_STATE, revenuePricedIn, fvLede, ttm, regressionCases };
+  MCX.valueModel = { boardScale, boardLede, valueHead, scenarioCases, yearModel, impliedBy, trendRow, caseRow, quarterView, changeOf, modelOf, yearOf, yearAnswer, quarterHead, quarterLevels, adjusted, missStory, words, ddSignal, houseCalc, breakevenAdr, houseState, HOUSE_STATE, revenuePricedIn, fvLede, ttm, regressionCases };
   if (window.MCX_TEST) return;
 
   // ════════════════════════════════════════════════════════════════════════
@@ -232,14 +290,15 @@
   // ════════════════════════════════════════════════════════════════════════
   //  Quarter P&L
   // ════════════════════════════════════════════════════════════════════════
-  // Opens on F&O plus estimated non-F&O: the basis the expense model is fitted on
-  const QS = { data: null, at: 0, basis: MCX.storage.get('mcx.quarter.basis', 'all') };
+  // Four question cards, the evidence for one, and the levels to watch. Figures include estimated non-F&O
+  // revenue, the basis the expense model is fitted on; F&O alone is in the table of past misses.
+  const QS = { data: null, at: 0, val: null, err: {}, sel: 'profit', running: false, r: {} };
 
   // Cumulative revenue this quarter, the projection to the end, and (all basis) the non-F&O block
   function buildupSvg(w, d, all) {
     const cq = d.current_quarter, nf = d.non_fo, ds = cq.daily_series || [];
     const nt = Math.max(cq.trading_days_total, ds.length, 1);
-    const compact = w < 520, h = compact ? 240 : 320;
+    const compact = w < 470, h = compact ? 240 : w < 640 ? 280 : 320;
     const hiRev = all && nf ? nf.revenue_high_cr : cq.revenue_high_cr;
     const vmax = hiRev * 1.08;
     const f = V.frame(w, h, vmax, [compact ? 40 : 48, compact ? 8 : 132, 16, 30]);
@@ -283,8 +342,8 @@
   }
 
   // Revenue and profit for the last seven reported quarters, then this quarter's model (hatched)
-  // range: { lo, hi } draws the last bar's likely range as a whisker
-  function panelSvg(w, labels, vals, uid, title, range) {
+  // range: { lo, hi } draws the last bar's likely range as a whisker; open: how many bars at the end are the model's
+  function panelSvg(w, labels, vals, uid, title, range, open = 1) {
     const h = 170, n = vals.length;
     const vmax = Math.max(...vals.concat(range ? range.hi : 0).filter(v => v !== null && v !== undefined)) * 1.2;
     const f = V.frame(w, h, vmax, [4, 4, 22, 24]);
@@ -292,14 +351,14 @@
     const s = [V.open(w, h, `${title} by quarter: ` + labels.map((l, i) => `${l} ${vals[i] === null ? 'n/a' : '₹' + num(vals[i], 0) + ' crore'}`).join(', ')), `<defs>${V.hatch(uid)}</defs>`];
     s.push(`<line x1="${f.pl}" x2="${f.w - f.pr}" y1="${f.y(0).toFixed(1)}" y2="${f.y(0).toFixed(1)}" class="c-axis"/>`);
     vals.forEach((v, i) => {
-      const cx = f.pl + bw * i + bw / 2, x0 = cx - wid / 2, proj = i === n - 1;
+      const cx = f.pl + bw * i + bw / 2, x0 = cx - wid / 2, proj = i >= n - open;
       if (v !== null && v !== undefined) {
         s.push(`<path d="${V.barPath(x0, f.y(v), f.y(0), wid, 3)}" ${proj ? `fill="url(#${uid})" class="c-proj"` : 'class="c-bar"'}><title>${esc(labels[i])}: ₹${num(v, 1)} Cr${proj ? ' (model)' : ''}</title></path>`);
-        if (proj && range) {
+        if (i === n - 1 && range) {
           const a = f.y(range.lo).toFixed(1), b = f.y(range.hi).toFixed(1), x = cx.toFixed(1), l = (cx - 6).toFixed(1), r = (cx + 6).toFixed(1);
           s.push(`<path d="M${x},${a}V${b}M${l},${a}H${r}M${l},${b}H${r}" class="c-whisk"><title>Likely range ₹${num(range.lo, 0)} to ${num(range.hi, 0)} Cr</title></path>`);
         }
-        s.push(V.text(cx, (proj && range ? f.y(range.hi) : f.y(v)) - 6, proj ? 'c-label' : 'c-label2', num(v, 0), 'middle'));
+        s.push(V.text(cx, (i === n - 1 && range ? f.y(range.hi) : f.y(v)) - 6, proj ? 'c-label' : 'c-label2', num(v, 0), 'middle'));
       } else {
         s.push(V.text(cx, f.y(0) - 6, 'c-label3', 'n/a', 'middle'));
       }
@@ -309,80 +368,30 @@
     return s.join('');
   }
 
-  function renderQuarter() {
-    const d = QS.data;
-    if (!d) return;
-    const cq = d.current_quarter, nf = d.non_fo, bt = d.backtest, em = d.expense_model;
-    const all = QS.basis === 'all' && !!nf;
-    document.querySelectorAll('#qpBasis button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.basis === (all ? 'all' : 'fo'))));
-    $('qpBasisAllSub').textContent = nf ? `Model · adds ${cr1(nf.estimate_cr)}` : 'Estimate unavailable';
-    $('qpBasis').querySelector('[data-basis="all"]').disabled = !nf;
+  const QCARDS = {
+    profit: { name: 'Profit', q: 'Will profit beat last quarter?', feed: 'data' },
+    change: { name: 'Still to come', q: 'How much can still change?', feed: 'data' },
+    model: { name: 'Model', q: 'How close has the model been?', feed: 'data' },
+    year: { name: 'Year', q: 'Is the year ahead of brokers?', feed: 'val' },
+  };
+  const qpCards = MCX.ui.tabCards({ list: 'qpCards', panel: 'qpPanel', flow: 'qpFlow', prefix: 'qpTab-', ids: Object.keys(QCARDS), pick: id => { QS.sel = id; renderQCards(); renderQPanel(); } });
+  const prevText = p => `${qn(p.prev.quarter)} ${p.prev.estimated ? `about ${cr0(p.prev.pat_cr)}, estimated` : cr0(p.prev.pat_cr)}`;
+  const QCARD = {
+    profit: p => [MCX.profit.ANSWER[p.key], `${cr0(p.pat)}, likely ₹${num(p.lo, 0)}–${num(p.hi, 0)} Cr`, prevText(p) + (p.ago ? `; a year ago ${cr0(p.ago.pat_cr)}` : '')],
+    change: c => [CHANGE[c.key], c.key === 'DONE' ? `${cr0(c.booked)} F&amp;O revenue booked` : `₹${num(c.booked, 0)} of ₹${num(c.projected, 0)} Cr F&amp;O revenue booked`,
+      c.key === 'DONE' ? 'Non-F&amp;O revenue and expenses are still estimates' : c.floor > 0 ? `${cr0(c.floor)} profit if nothing more came in` : `The projection needs ₹${num(c.pace, 2)} Cr a day`],
+    model: m => [missPct(m.miss).replace(/^./, x => x.toUpperCase()) + ' off', `Average miss at this stage, ${m.a.n} quarters`, `Direction right ${m.a.ok} of ${m.a.of} ${stageName(m.a.point)}`],
+    year: y => [yearAnswer(y), `₹${num(y.eps, 2)} a share in ${words(y.counted.length)} quarter${y.counted.length === 1 ? '' : 's'}`, `₹${num(y.mid, 2)} middle estimate for ${esc(y.fy)}`],
+  };
+  const renderQCards = () => qpCards.draw(QS.sel, id => {
+    const Q = QCARDS[id], r = QS.r[id];
+    return MCX.ui.card(Q, r && QCARD[id](r), QS.err.data || QS.err[Q.feed], QS.data && QS[Q.feed]);
+  });
 
-    const l = quarterLede(d, all ? 'all' : 'fo');
-    MCX.fresh.kicker($('qpKicker'), `${cq.quarter} · ${all ? 'F&O plus estimated non-F&O revenue' : 'F&O transaction revenue only'} · ${cq.trading_days_elapsed} of ${cq.trading_days_total} sessions`,
-      'revenue', cq.rows_through);
-    $('qpHead').textContent = l.head;
-    $('qpDeck').textContent = l.deck;
-
-    const pat = all ? nf.pat_projected_cr : cq.pat_projected_cr;
-    const miss = bt ? (all ? bt.miss_all_avg_cr : bt.miss_fo_avg_cr) : null;
-    $('qpStats').innerHTML =
-      stat('Profit after tax, model', `₹${num(pat, 1)}<small>Cr</small>`,
-           `Likely range ₹${num(all ? nf.pat_low_cr : cq.pat_low_cr, 0)} – ${num(all ? nf.pat_high_cr : cq.pat_high_cr, 0)} Cr · margin ${num(all ? nf.pat_margin_pct : cq.pat_margin_pct, 1)}%`, true)
-      + stat('Revenue, projected', `₹${num(all ? nf.revenue_projected_cr : cq.revenue_projected_cr, 1)}<small>Cr</small>`,
-             all ? `F&O ₹${num(cq.revenue_projected_cr, 1)} + non-F&O ₹${num(nf.estimate_cr, 1)} Cr` : `F&O only · ₹${num(cq.revenue_actual_cr, 1)} Cr booked`)
-      + stat('Expenses, model', `₹${num(all ? nf.expenses_projected_cr : cq.expenses_projected_cr, 1)}<small>Cr</small>`,
-             `₹${num(em.fixed_cr, 1)} Cr fixed + ${num(em.variable_pct, 1)}% of revenue${em.seasonal_adj_cr ? ` + ₹${em.seasonal_adj_cr} Cr (Q4)` : ''}`)
-      + stat('Past miss on this basis', miss === null ? '—' : `${sgn(miss, 0)}<small>Cr</small>`, bt && bt.rows.length ? `Average over the last ${words(bt.rows.length)} quarters, walk-forward` : '');
-
-    const box = $('qpChart');
-    box.innerHTML = buildupSvg(Math.round(box.clientWidth) || 800, d, all);
-    $('qpChartCap').innerHTML = `<strong>Revenue build-up</strong> · cumulative F&amp;O revenue, ₹ crore${all ? ', with estimated non-F&amp;O revenue added at the end' : ''}; the grey bar is the likely range for the quarter, from past quarters’ misses at the same point`;
-
-    // Quarter by quarter
-    const acts = (d.actuals || []).slice(-7);
-    const labels = acts.map(a => a.quarter).concat(cq.quarter);
-    const revVals = acts.map(a => (all ? a.revenue_cr : a.fo_revenue_cr)).concat(all ? nf.revenue_projected_cr : cq.revenue_projected_cr);
-    const patVals = acts.map(a => a.pat_cr).concat(pat);
-    const pw = Math.round(($('qpPanels').clientWidth - 48) / 2) || 500;
-    const narrow = $('qpPanels').clientWidth < 700;
-    const w2 = narrow ? $('qpPanels').clientWidth : pw;
-    $('qpPanels').innerHTML =
-      `<div><div class="panel-title">${all ? 'Revenue' : 'F&amp;O transaction revenue'} <span class="muted">₹ crore</span></div>${panelSvg(w2, labels, revVals, 'qpr', all ? 'Revenue' : 'F&O revenue')}</div>`
-      + `<div><div class="panel-title">Profit after tax <span class="muted">₹ crore</span></div>${panelSvg(w2, labels, patVals, 'qpp', 'Profit after tax')}</div>`;
-    $('qpPanelsSub').textContent = all ? 'Like for like: reported revenue for every quarter; the hatched bars are this quarter’s model'
-                                       : 'Like for like: F&O revenue for every quarter; the hatched bars are this quarter’s model';
-
-    // Year so far
-    const fy = d.fy_projection;
-    if (fy) {
-      const parts = fy.quarters_actual.map(q => `${esc(q.quarter)} reported ₹${num(q.pat_cr, 0)} Cr`);
-      if (fy.projected_quarter) parts.push(`${esc(fy.projected_quarter.quarter)} projected ₹${num(fy.projected_quarter.pat_cr, 1)} Cr (${fy.projected_quarter.basis === 'all' ? 'including non-F&amp;O' : 'F&amp;O only'})`);
-      $('qpYear').innerHTML = `<div class="qtr-line"><span><strong>₹${num(fy.fy_pat_cr, 1)} Cr</strong> <span class="muted">profit after tax in ${esc(fy.fy)} ${fy.is_complete ? '' : `so far, ${fy.quarters_actual.length + (fy.projected_quarter ? 1 : 0)} of 4 quarters`}</span></span>`
-        + `<span class="muted">EPS ₹${num(fy.fy_eps, 2)} on ${num(fy.diluted_shares_cr, 3)} Cr shares</span></div><p class="note">${parts.join(' · ')}.</p>`;
-    }
-
-    // How each basis has tracked reported profit
-    if (bt && bt.rows.length) {
-      const rows = bt.rows.map(r => [esc(r.quarter), num(r.fo_revenue_cr, 0), num(r.reported_revenue_cr, 0),
-        `${num(r.non_fo_cr, 0)} <span class="muted">(${num(r.non_fo_cr / r.fo_revenue_cr * 100, 1)}%)</span>`, num(r.reported_pat_cr, 0),
-        `${num(r.pat_fo_cr, 0)} <span class="muted">${sgn(r.miss_fo_cr, 0)}</span>`, `${num(r.pat_all_cr, 0)} <span class="muted">${sgn(r.miss_all_cr, 0)}</span>`]);
-      rows.push({ cls: 'total', cells: ['Average miss', '', '', '', '', sgn(bt.miss_fo_avg_cr, 0), sgn(bt.miss_all_avg_cr, 0)] });
-      $('qpBacktest').innerHTML = table(['Quarter', 'F&amp;O revenue', 'Reported revenue', 'Non-F&amp;O (share)', 'Reported PAT', 'F&amp;O-only model (miss)', 'Incl. non-F&amp;O model (miss)'], rows);
-      const fo = missStory(bt.rows, 'miss_fo_cr'), al = missStory(bt.rows, 'miss_all_cr'), adj = adjusted(d);
-      let p = `F&amp;O-only came in below reported profit in ${fo.below === fo.n ? 'every quarter' : `${words(fo.below)} of ${words(fo.n)} quarters`}; including non-F&amp;O came in above it in ${words(al.above)} of ${words(al.n)}, `
-        + `with an average miss of ₹${num(bt.abs_miss_all_avg_cr, 0)} Cr against ₹${num(bt.abs_miss_fo_avg_cr, 0)} Cr.`;
-      if (adj) p += adj.close ? ` Adjusted for their average past misses, both point to about <strong>₹${num((adj.fo + adj.all) / 2, 0)} Cr</strong> for ${esc(cq.quarter)} (₹${num(adj.fo, 0)} Cr and ₹${num(adj.all, 0)} Cr).`
-                              : ` Adjusted for their average past misses they point to ₹${num(adj.fo, 0)} Cr and ₹${num(adj.all, 0)} Cr for ${esc(cq.quarter)}.`;
-      $('qpBacktestNote').innerHTML = p;
-      const ex = (bt.excluded || []).map(e => `${esc(e.quarter)} (${esc(e.reason)})`);
-      $('qpBacktestBasis').innerHTML = INFO + `<span>Walk-forward: for each quarter, the expense model, profit model and non-F&amp;O share come only from earlier quarters. `
-        + `Non-F&amp;O revenue is the gap between reported revenue and the sum of daily F&amp;O revenue.${ex.length ? ' Left out: ' + ex.join('; ') + '.' : ''}</span>`;
-    }
-
-    // Every reported quarter
+  // Every reported quarter
+  function actualsHtml(d) {
     const allActs = (d.actuals || []).slice().reverse();
-    $('qpActuals').innerHTML = table(['Quarter', 'Revenue', 'Expenses', 'Profit after tax', 'Margin', 'F&amp;O revenue', 'Revenue vs a year before'],
+    return table(['Quarter', 'Revenue', 'Expenses', 'Profit after tax', 'Margin', 'F&amp;O revenue', 'Revenue vs a year before'],
       allActs.map((a, i) => {
         const ly = allActs[i + 4];
         const yoy = ly ? (a.revenue_cr / ly.revenue_cr - 1) * 100 : null;
@@ -391,25 +400,142 @@
                 yoy === null ? '<span class="muted">—</span>' : `<span class="${yoy >= 0 ? 'up' : 'down'}">${yoy >= 0 ? '▲' : '▼'} ${Math.abs(yoy).toFixed(0)}%</span>`];
       }));
   }
+  // How each revenue basis has tracked reported profit
+  function backtestHtml(bt) {
+    const rows = bt.rows.map(r => [esc(r.quarter), num(r.fo_revenue_cr, 0), num(r.reported_revenue_cr, 0),
+      `${num(r.non_fo_cr, 0)} <span class="muted">(${num(r.non_fo_cr / r.fo_revenue_cr * 100, 1)}%)</span>`, num(r.reported_pat_cr, 0),
+      `${num(r.pat_fo_cr, 0)} <span class="muted">${sgn(r.miss_fo_cr, 0)}</span>`, `${num(r.pat_all_cr, 0)} <span class="muted">${sgn(r.miss_all_cr, 0)}</span>`]);
+    rows.push({ cls: 'total', cells: ['Average miss', '', '', '', '', sgn(bt.miss_fo_avg_cr, 0), sgn(bt.miss_all_avg_cr, 0)] });
+    const tbl = table(['Quarter', 'F&amp;O revenue', 'Reported revenue', 'Non-F&amp;O (share)', 'Reported PAT', 'F&amp;O-only model (miss)', 'Incl. non-F&amp;O model (miss)'], rows);
+    const fo = missStory(bt.rows, 'miss_fo_cr'), al = missStory(bt.rows, 'miss_all_cr'), adj = adjusted({ backtest: bt, current_quarter: QS.r.v.cq, non_fo: QS.r.v.nf });
+    let p = `F&amp;O-only came in below reported profit in ${fo.below === fo.n ? 'every quarter' : `${words(fo.below)} of ${words(fo.n)} quarters`}; including non-F&amp;O came in above it in ${words(al.above)} of ${words(al.n)}, `
+      + `with an average miss of ₹${num(bt.abs_miss_all_avg_cr, 0)} Cr against ₹${num(bt.abs_miss_fo_avg_cr, 0)} Cr.`;
+    if (adj) p += adj.close ? ` Adjusted for their average past misses, both point to about <strong>₹${num((adj.fo + adj.all) / 2, 0)} Cr</strong> for ${esc(QS.r.v.cq.quarter)} (₹${num(adj.fo, 0)} Cr and ₹${num(adj.all, 0)} Cr).`
+                            : ` Adjusted for their average past misses they point to ₹${num(adj.fo, 0)} Cr and ₹${num(adj.all, 0)} Cr for ${esc(QS.r.v.cq.quarter)}.`;
+    const ex = (bt.excluded || []).map(e => `${esc(e.quarter)} (${esc(e.reason)})`);
+    return tbl + `<p class="note">${p}</p><div class="basis">${INFO}<span>Walk-forward: for each quarter, the expense model, profit model and non-F&amp;O share come only from earlier quarters. `
+      + `Non-F&amp;O revenue is the gap between reported revenue and the sum of daily F&amp;O revenue.${ex.length ? ' Left out: ' + ex.join('; ') + '.' : ''}</span></div>`;
+  }
+  const pctOff = (v, base) => `${num(Math.abs(v), 0)}% ${v >= 0 ? 'above' : 'below'} ${base}`;
+  // Evidence for one card: the whole panel as HTML; charts are drawn into it by drawQEv
+  const QEV = {
+    profit(p) {
+      const { v } = QS.r;
+      return `<h2>${QCARDS.profit.q}</h2><p class="sv-text">The model puts ${esc(p.quarter)} profit at <strong>₹${num(p.pat, 1)} Cr</strong>, most likely between ₹${num(p.lo, 0)} and ${num(p.hi, 0)} Cr. `
+        + `That is ${pctOff(p.onPrev, p.prev.estimated ? `the ₹${num(p.prev.pat_cr, 0)} Cr estimated for ${esc(p.prev.quarter)}` : `${esc(p.prev.quarter)}’s ₹${num(p.prev.pat_cr, 0)} Cr`)}`
+        + `${p.ago ? ` and ${pctOff(p.onAgo, `${esc(p.ago.quarter)}’s ₹${num(p.ago.pat_cr, 0)} Cr`)}` : ''}. The answer is yes or no only when the whole likely range is on one side of the quarter before.</p>`
+        + `<div class="panels" id="qpPanels"></div><p class="note">${v.nf ? 'Reported figures' : 'F&amp;O revenue and reported profit'} for past quarters. Hatched: the model${v.waiting ? ', until the results are in' : ''}.</p>`
+        + `<section class="sec" aria-labelledby="qpActTitle"><div class="sec-head"><div><h3 id="qpActTitle">Every reported quarter</h3><div class="sec-sub">₹ crore, consolidated, from MCX’s results</div></div></div>${actualsHtml(QS.data)}</section>`;
+    },
+    change(c) {
+      const { v } = QS.r, { cq, nf, p } = v, em = QS.data.expense_model, pq = qn(p.prev.quarter), side = c.floor > p.prev.pat_cr ? 'still above' : 'short of';
+      const text = c.key === 'DONE'
+        ? `Trading is complete: F&amp;O revenue came to <strong>₹${num(c.booked, 1)} Cr</strong>. ${v.missing ? `${sessions(v.missing)} without a record ${v.missing === 1 ? 'is' : 'are'} estimated. `.replace(/^./, x => x.toUpperCase()) : ''}What is left to learn is non-F&amp;O revenue and expenses, which only the results will show.`
+        : `₹${num(c.booked, 0)} Cr of F&amp;O revenue is booked, <strong>${num(c.share * 100, 0)}%</strong> of the ₹${num(c.projected, 0)} Cr projected.${c.floor > 0 ? ` If nothing more came in, profit would be about ₹${num(c.floor, 0)} Cr, ${side} ${pq}’s ₹${num(p.prev.pat_cr, 0)} Cr.` : ''}`;
+      const m = (label, x, sub) => ({ cells: [label + (sub ? `<small>${sub}</small>` : ''), num(x, 1)] });
+      const rows = [m('F&amp;O revenue booked', c.booked, `${cq.trading_days_elapsed} of ${cq.trading_days_total} sessions`)];
+      if (c.key !== 'DONE' || v.missing) rows.push(m('F&amp;O revenue, projected', c.projected, `Likely ₹${num(cq.revenue_low_cr, 0)}–${num(cq.revenue_high_cr, 0)} Cr`));
+      if (nf) rows.push(m('Non-F&amp;O revenue, estimated', nf.estimate_cr, `${num(nf.share * 100, 1)}% of F&amp;O${nf.fallback ? ', median of recent quarters' : ` as in ${esc(nf.share_from)}`}`), m('Total revenue', nf.revenue_projected_cr, `Likely ₹${num(nf.revenue_low_cr, 0)}–${num(nf.revenue_high_cr, 0)} Cr`));
+      const src = nf || cq, seasonal = cq.seasonal_adj_cr;
+      rows.push(m('Expenses', src.expenses_projected_cr, `₹${num(em.fixed_cr, 1)} Cr fixed + ${num(em.variable_pct, 1)}% of revenue${seasonal ? ` + ₹${seasonal} Cr (Q4)` : ''}`),
+        { cls: 'total', cells: [`Profit after tax<small>Margin ${num(src.pat_margin_pct, 1)}%</small>`, num(src.pat_projected_cr, 1)] });
+      return `<div class="sv-ev"><div><h2>${QCARDS.change.q}</h2><p class="sv-text">${text}</p><div class="chart-box" id="qpChart"></div>`
+        + `<p class="note"><strong>Revenue build-up.</strong> Cumulative F&amp;O revenue, ₹ crore${nf ? ', with estimated non-F&amp;O revenue added at the end' : ''}. The grey bar is the likely range for the quarter, from past quarters’ misses at the same point.</p></div>`
+        + `<div><h3>From revenue to profit</h3><p class="sec-sub">${esc(cq.quarter)}, ₹ crore</p>${MCX.ui.evTable(['', '₹ crore'], rows)}`
+        + (c.key === 'DONE' ? '' : `<p class="note"><strong>What a different finish is worth.</strong> The projection needs about ₹${num(c.pace, 2)} Cr a day over the ${sessions(c.left)} left. Each ₹1 Cr a day more or less would move profit by about ₹${num(c.perDay, 1)} Cr.</p>`) + '</div></div>';
+    },
+    model(m) {
+      const { v } = QS.r, bt = QS.data.backtest, cap = t => t.replace(/^./, x => x.toUpperCase()), ns = [Math.min, Math.max].map(f => f(...m.stages.map(s => s.n)));
+      const read = m.a === m.b ? '' : ` That is read between its average misses ${stageName(m.a.point)} (${num(m.a.avg, 1)}%) and ${stageName(m.b.point)} (${num(m.b.avg, 1)}%).`;
+      return `<div class="sv-ev"><div><h2>${QCARDS.model.q}</h2><p class="sv-text">At this stage of past quarters, the model’s profit was <strong>${missPct(m.miss)}</strong> away from what MCX reported, on average. ${v.q} is ${v.over ? 'complete' : `${num(v.cq.completion_pct, 0)}% through`}.${read}</p>`
+        + `<p class="note"><strong>Small sample.</strong> ${ns[0] === ns[1] ? cap(words(ns[0])) : `${cap(words(ns[0]))} ${ns[1] - ns[0] === 1 ? 'or' : 'to'} ${words(ns[1])}`} quarters at each stage, all while volumes were rising. Each projection used only what was known on the day. Some quarters missed by more than the average: see the largest.</p></div>`
+        + `<div><h3>By stage of the quarter</h3><p class="sec-sub">Projected against reported profit</p>`
+        + MCX.ui.evTable(['Projection made', 'Average miss', 'Largest', 'Direction right'], m.stages.map(s => ({ cells: [cap(stageName(s.point)), `${num(s.avg, 1)}%`, `${num(s.max, 1)}%`, `${s.ok} of ${s.of}`] })))
+        + '<p class="note">Direction: profit up or down on the quarter before.</p></div></div>'
+        + (bt && bt.rows.length ? `<section class="sec" aria-labelledby="qpBtTitle"><div class="sec-head"><div><h3 id="qpBtTitle">How each basis has tracked reported profit <button type="button" class="info-btn" data-method="quarter" aria-label="How the quarter is projected" title="How the quarter is projected">${INFO}</button></h3>`
+          + `<div class="sec-sub">₹ crore, at the end of each quarter, with all of its F&amp;O revenue known</div></div></div>${backtestHtml(bt)}</section>` : '');
+    },
+    year(y) {
+      const x = (a, dp = 0) => `₹${num(a, dp)}`, full = y.counted.length === 4, q = y.toCome, each = q.length > 1 ? ' each' : '';
+      const parts = y.counted.map(c => `${esc(c.quarter)} ${c.state} ${x(c.pat_cr, c.state === 'reported' ? 0 : 1)} Cr${c.basis === 'fo' ? ' (F&amp;O only)' : ''}`);
+      const text = y.complete ? `${esc(y.fy)} is complete: <strong>${x(y.eps, 2)}</strong> a share.`
+        : full ? `With ${listed(y.counted.filter(c => c.state !== 'reported').map(c => `${qn(c.quarter)} ${c.state}`))}, ${esc(y.fy)} profit comes to <strong>${x(y.eps, 2)}</strong> a share, against a middle estimate of ${x(y.mid, 2)}.`
+        : `${cap1(words(y.counted.length))} quarter${y.counted.length === 1 ? '' : 's'} into ${esc(y.fy)}, profit comes to <strong>${x(y.eps, 2)}</strong> a share. At that average the year would reach ${x(y.pace, 1)}, against a middle estimate of ${x(y.mid, 2)}.`;
+      const need = n => (n.total <= 0 ? 'Already reached' : `${x(n.per)} Cr${each}`), dates = y.est.map(e => e.date).filter(Boolean).sort();
+      const after = (QS.data.actuals || []).filter(a => a.fy === y.fy && a.reported && dates.length && a.reported > dates[dates.length - 1]).map(a => qn(a.quarter));
+      const rows = q.length ? [{ cells: [`To reach the middle estimate<small>${x(y.mid, 2)} a share</small>`, need(y.needMid)] }, { cells: [`To reach the highest<small>${x(y.top.eps, 2)}, ${esc(y.top.broker)}</small>`, need(y.needTop)] }] : [];
+      if (rows.length && y.ago) rows.push({ cells: [`For comparison<small>${esc(y.ago.quarter)}, reported</small>`, `${x(y.ago.pat_cr)} Cr`] });
+      const open = y.heading || y.counted.filter(c => c.state !== 'reported').pop();
+      if (rows.length && open) rows.push({ cells: [`${y.heading ? 'Heading for' : 'For comparison'}<small>${esc(open.quarter)}, ${open.state}</small>`, `${x(open.pat_cr)} Cr`] });
+      return `<div class="sv-ev"><div><h2>${QCARDS.year.q}</h2><p class="sv-text">${text}</p>`
+        + `<div class="qtr-line"><span><strong>${x(y.pat, 1)} Cr</strong> <span class="muted">profit after tax in ${esc(y.fy)}${y.complete ? '' : ` so far, ${y.counted.length} of 4 quarters`}</span></span></div><p class="note">${parts.join(' · ')}. ${num(QS.data.fy_projection.diluted_shares_cr, 3)} Cr shares.</p>`
+        + (rows.length ? `<h3>What ${listed(q)} ${q.length > 1 ? 'need' : 'needs'} to earn</h3>${MCX.ui.evTable(['', 'Profit after tax'], rows)}` : '')
+        + (full ? '' : '<p class="note"><strong>Arithmetic, not a forecast.</strong> It spreads this year’s average quarter over four, without allowing for season or trend.</p>') + '</div>'
+        + `<div><h3>Broker estimates for ${esc(y.fy)}</h3><p class="sec-sub">Profit a share, highest first</p>${MCX.ui.evTable(['Broker', 'Estimate', y.complete ? 'Result against it' : full ? 'This total against it' : 'This pace against it'], y.est.map(e => { const g = Math.round((y.pace / e.eps - 1) * 100);
+          return { cells: [`${esc(e.broker)}${e.date ? `<small>${fmt.dayMonth(e.date)} ${e.date.slice(0, 4)}</small>` : ''}`, x(e.eps, 1), `${g > 0 ? '+' : g < 0 ? '−' : ''}${Math.abs(g)}%`] }; }))}`
+        + (dates.length ? `<p class="note"><strong>Dated estimates.</strong> Published ${fmt.dayMonth(dates[0])} to ${fmt.dayMonth(dates[dates.length - 1])} ${dates[dates.length - 1].slice(0, 4)}${after.length ? `, before the ${listed(after)} results` : ''}, so brokers may have raised or cut them since. <a href="#/value/brokers">Broker targets</a></p>` : '') + '</div></div>';
+    },
+  };
+  const cap1 = t => t[0].toUpperCase() + t.slice(1);
+  function renderQPanel() {
+    const id = QS.sel, Q = QCARDS[id], r = QS.r[id], ev = $('qpEv');
+    $('qpPanel').setAttribute('aria-labelledby', 'qpTab-' + id);
+    if (r) { ev.innerHTML = QEV[id](r); drawQEv(); return; }
+    ev.innerHTML = `<h2>${Q.q}</h2><div id="qpEvFail"></div>`;
+    const err = QS.err.data || QS.err[Q.feed];
+    if (err) MCX.ui.fail($('qpEvFail'), QS.err.data ? 'the quarter' : 'the broker estimates', err, mountQuarter);
+    else $('qpEvFail').innerHTML = `<p class="note">${QS.data && QS[Q.feed] ? 'There is not enough data for this yet.' : 'Loading…'}</p>`;
+  }
+  function drawQEv() {
+    const { v } = QS.r, { cq, nf } = v, d = QS.data;
+    if (QS.sel === 'change') { const box = $('qpChart'); box.innerHTML = buildupSvg(Math.round(box.clientWidth) || 800, { current_quarter: cq, non_fo: nf }, !!nf); }
+    if (QS.sel !== 'profit') return;
+    // Quarter by quarter: reported, then the model's (two of them while a finished quarter awaits results)
+    const box = $('qpPanels'), acts = (d.actuals || []).slice(-7), model = [v].concat(d.awaiting && !v.waiting ? quarterView(d, false) : []).reverse(), src = m => m.nf || m.cq;
+    const labels = acts.map(a => a.quarter).concat(model.map(m => m.cq.quarter)), all = !!nf;
+    const rev = acts.map(a => (all ? a.revenue_cr : a.fo_revenue_cr)).concat(model.map(m => src(m).revenue_projected_cr)), pat = acts.map(a => a.pat_cr).concat(model.map(m => src(m).pat_projected_cr));
+    const w = box.clientWidth < 700 ? box.clientWidth : Math.round((box.clientWidth - 48) / 2) || 500;
+    box.innerHTML = `<div><div class="panel-title">${all ? 'Revenue' : 'F&amp;O transaction revenue'} <span class="muted">₹ crore</span></div>${panelSvg(w, labels, rev, 'qpr', all ? 'Revenue' : 'F&O revenue', null, model.length)}</div>`
+      + `<div><div class="panel-title">Profit after tax <span class="muted">₹ crore</span></div>${panelSvg(w, labels, pat, 'qpp', 'Profit after tax', null, model.length)}</div>`;
+  }
+  function renderQuarter() {
+    const d = QS.data, aw = d && d.awaiting;
+    if (!aw) QS.running = false;
+    const v = d && quarterView(d, QS.running), change = v && changeOf(d, v);
+    QS.r = v ? { v, profit: v.p, change, model: modelOf(d, v), year: yearOf(d, ((QS.val && QS.val.house) || {}).analysts) } : {};
+    $('qpWhich').hidden = !aw;
+    if (aw) $('qpWhich').innerHTML = [[false, `${qn(aw.current_quarter.quarter)} · results due`], [true, `${qn(d.current_quarter.quarter)} · trading now`]]
+      .map(([k, t]) => `<button type="button" data-running="${k}" aria-pressed="${k === QS.running}">${t}</button>`).join('');
+    if (v) MCX.fresh.kicker($('qpKicker'), `${v.cq.quarter} · ${v.waiting ? 'trading complete' : `${v.cq.trading_days_elapsed} of ${v.cq.trading_days_total} sessions`}`, 'revenue', d.current_quarter.rows_through || v.cq.rows_through);
+    else $('qpKicker').textContent = 'Quarter';
+    const h = v && quarterHead(v, change);
+    $('qpHead').textContent = h ? h.head : QS.err.data ? 'The quarter could not be loaded.' : d ? 'There is no projection for this quarter yet.' : 'Loading…';
+    $('qpDeck').textContent = h ? h.deck : '';
+    renderQCards(); renderQPanel();
+    const lv = v ? quarterLevels(v, change, QS.r.year) : [];
+    $('qpLevelsSec').hidden = !lv.length;
+    $('qpLevels').innerHTML = MCX.ui.levels(lv);
+  }
 
+  // Two feeds: the quarter fills the page, the valuation's broker estimates one card
   function mountQuarter() {
-    if (QS.data && Date.now() - QS.at < 5 * 60 * 1000) { renderQuarter(); return; }
-    MCX.getJSON('/api/quarterly').then(d => {
-      if (!d.success) throw new Error(d.error || 'No data');
-      QS.data = d; QS.at = Date.now(); renderQuarter();
-    }).catch(e => MCX.ui.failPage('qp', { title: 'Quarter P&L', box: $('qpChart'), what: 'the quarter', err: e, retry: mountQuarter }));
+    const part = (k, pr) => pr.then(d => { if (!d.success) throw new Error(d.error || 'No data'); QS[k] = d; }).catch(e => { QS[k] = null; QS.err[k] = e.message || String(e); }).then(renderQuarter);
+    const fresh = QS.data && Date.now() - QS.at < 5 * 60 * 1000;
+    QS.err = {};
+    renderQuarter();          // what is known now; after Retry, “Loading…” at once
+    return Promise.all([part('data', fresh ? Promise.resolve(QS.data) : MCX.getJSON('/api/quarterly').then(d => { QS.at = Date.now(); return d; })), part('val', fetchRanged(valUrl()))]);
   }
   // After a refresh: the button re-reads the quarter; the 2-minute poll only once this copy is older
   // than the daily views' 30 minutes (the quarter's figures move once a day, at the close).
   const quarterDue = info => !!QS.data && (info.manual || Date.now() - QS.at >= MCX.range.DAILY_TTL);
   function refreshQuarter(info) { if (quarterDue(info)) { QS.at = 0; mountQuarter(); } }
 
-  $('qpBasis').addEventListener('click', e => {
-    const b = e.target.closest('button[data-basis]');
-    if (!b || b.disabled || b.dataset.basis === QS.basis) return;
-    QS.basis = b.dataset.basis;
-    MCX.storage.set('mcx.quarter.basis', QS.basis);
+  $('qpWhich').addEventListener('click', e => {
+    const b = e.target.closest('button[data-running]'), to = b && b.dataset.running === 'true';
+    if (!b || to === QS.running) return;
+    QS.running = to;
     renderQuarter();
+    $('qpWhich').querySelector('[aria-pressed="true"]').focus();
   });
   onResize($('quarter'), () => QS.data && renderQuarter());
 
