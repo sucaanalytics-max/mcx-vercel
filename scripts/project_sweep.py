@@ -35,6 +35,10 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import git_cleanup
+from git_cleanup import parse_worktrees
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOURCES = ("tests", "freshness", "api", "git", "launchd", "todo", "parity")
 PROD_URL = os.environ.get("MCX_PROD_URL", "https://mcx-vercel.vercel.app")
@@ -173,11 +177,6 @@ def sweep_api():
 
 
 # ── 4. git ──────────────────────────────────────────────────────────────────
-def is_ancestor(rev, base="main"):
-    rc, _ = sh(["git", "merge-base", "--is-ancestor", rev, base])
-    return rc == 0
-
-
 def pr_for_branch(branch):
     rc, text = sh(["gh", "pr", "list", "--head", branch, "--state", "all",
                    "--json", "number,state", "--limit", "1"], timeout=60)
@@ -186,19 +185,6 @@ def pr_for_branch(branch):
     except ValueError:
         prs = []
     return prs[0] if prs else None
-
-
-def parse_worktrees(porcelain):
-    wts, cur = [], {}
-    for line in porcelain.splitlines() + [""]:
-        if not line:
-            if cur:
-                wts.append(cur)
-            cur = {}
-            continue
-        k, _, v = line.partition(" ")
-        cur[k] = v or True
-    return wts
 
 
 def sweep_git():
@@ -213,40 +199,29 @@ def sweep_git():
         out.append(finding("git", "ops", f"untracked:{path}", f"Untracked: {path}",
                            "Commit, gitignore, or delete.", "low", "decision"))
 
-    # Branches checked out anywhere (this checkout or a worktree) can't be deleted.
-    _, porcelain = sh(["git", "worktree", "list", "--porcelain"])
-    worktrees = parse_worktrees(porcelain)
-    checked_out = {w["branch"].removeprefix("refs/heads/") for w in worktrees if isinstance(w.get("branch"), str)}
-    _, merged = sh(["git", "branch", "--merged", "main", "--format=%(refname:short)"])
-    for b in filter(None, merged.splitlines()):
-        if b != "main" and b not in checked_out:
-            out.append(finding("git", "ops", f"merged-branch:{b}",
-                               f"Local branch already in main: {b}",
-                               f"Safe: git branch -d {b}", "low", "agent"))
-
-    _, unmerged = sh(["git", "branch", "--no-merged", "main", "--format=%(refname:short)"])
-    for b in filter(None, unmerged.splitlines()):
-        _, ahead = sh(["git", "rev-list", "--count", f"main..{b}"])
-        pr = pr_for_branch(b)
-        pr_txt = f"PR #{pr['number']} {pr['state']}" if pr else "no PR"
-        out.append(finding("git", "ops", f"unmerged-branch:{b}",
-                           f"Branch not in main: {b} ({ahead} commits ahead, {pr_txt})",
-                           "Merge, open a PR, or delete — never auto-deleted.",
-                           "medium", "decision"))
-
-    for wt in worktrees[1:]:  # [0] is the main checkout
-        path, head = wt.get("worktree"), wt.get("HEAD", "")
-        _, dirty = sh(["git", "status", "--porcelain"], cwd=path) if os.path.isdir(path or "") else (0, "missing")
-        merged_in = bool(head) and is_ancestor(head)
-        rel = os.path.relpath(os.path.realpath(path), os.path.realpath(ROOT)) if path else "?"
-        if merged_in and not dirty:
-            out.append(finding("git", "ops", f"worktree:{rel}",
-                               f"Worktree already merged into main: {rel}",
-                               f"HEAD {head[:7]} is in main, clean. Safe: git worktree remove '{path}'",
-                               "low", "agent"))
-        else:
-            out.append(finding("git", "ops", f"worktree:{rel}", f"Worktree with unmerged or dirty work: {rel}",
-                               f"HEAD {head[:7]} in main={merged_in}; dirty={bool(dirty)}",
+    # scripts/git_cleanup.py decides what is safe: it also sees squash-merged work.
+    fix = "Safe: python3 scripts/git_cleanup.py --apply"
+    for it in git_cleanup.scan(ROOT):
+        if it["kind"] == "worktree":
+            rel = os.path.relpath(os.path.realpath(it["name"]), os.path.realpath(ROOT))
+            title = (f"Worktree already merged into main: {rel}" if it["remove"] else
+                     f"Merged worktree kept: {rel}" if it["landed"] else
+                     f"Worktree with unmerged work: {rel}")
+            out.append(finding("git", "ops", f"worktree:{rel}", title,
+                               f"HEAD {it['sha'][:7]}: {it['why']}." + (f" {fix}" if it["remove"] else ""),
+                               "low" if it["landed"] else "medium", "agent" if it["remove"] else "decision"))
+        elif it["remove"] and not it["worktree"]:   # one in a worktree goes with that worktree
+            out.append(finding("git", "ops", f"merged-branch:{it['name']}",
+                               f"Local branch already in main: {it['name']}",
+                               f"{it['why']}. {fix}", "low", "agent"))
+        elif not it["landed"]:
+            b = it["name"]
+            _, ahead = sh(["git", "rev-list", "--count", f"main..{b}"])
+            pr = pr_for_branch(b)
+            pr_txt = f"PR #{pr['number']} {pr['state']}" if pr else "no PR"
+            out.append(finding("git", "ops", f"unmerged-branch:{b}",
+                               f"Branch not in main: {b} ({ahead} commits ahead, {pr_txt})",
+                               f"{it['why']}. Merge, open a PR, or delete — never auto-deleted.",
                                "medium", "decision"))
 
     _, stash = sh(["git", "stash", "list"])

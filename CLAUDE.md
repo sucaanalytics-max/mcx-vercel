@@ -71,8 +71,9 @@ scripts/        Local jobs, never deployed (.vercelignore)
   bhav_refresh.py   per-commodity breakdown from MCX's historical report
   launchd/          plists + install.sh (logs: ~/Library/Logs/mcx/)
   run_tests.sh, mcx_uv.sh, mcx_python.sh, freshness_scan.py, project_sweep.py,
+  git_cleanup.py (merged branches, worktrees; `--apply`),
   health_monitor.py (run by .github/workflows/health-monitor.yml, stdlib only)
-  test_*.py / test_*_js.js   self-checking tests
+  test_*.py, test_*_js.js
 research/       one-off studies (not deployed)
 docs/           write-ups; tasks/  todo + reports (not deployed)
 .claude/        agents, commands (freshness-check, project-steward), manifest
@@ -82,10 +83,10 @@ docs/           write-ups; tasks/  todo + reports (not deployed)
 ## Commands
 
 ```bash
-scripts/run_tests.sh -q                       # all tests; must be green before a push (hook)
-scripts/mcx_uv.sh python scripts/<job>.py     # any script with the locked deps
+scripts/run_tests.sh -q                       # must be green before a push (hook)
+scripts/mcx_uv.sh python scripts/<job>.py     # with the locked deps
 scripts/mcx_uv.sh --extra research python -I research/<study>.py
-python3 scripts/freshness_scan.py             # freshness + 60-day gaps per domain (read-only)
+python3 scripts/freshness_scan.py             # freshness + 60-day gaps (read-only)
 scripts/run_cron.py valuation|models|momentum|commodity_signals|margins|oi [recent|latest|backfill]
 vercel deploy                                 # preview; previews are behind Vercel auth:
 vercel curl /api/quarterly --deployment <preview-url>
