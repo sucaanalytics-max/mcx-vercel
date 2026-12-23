@@ -74,5 +74,19 @@ if op:
     check("note: 2 trades, counted once, 2/2 winners", note.splitlines()[-1],
           "Paper record: 2 closed trades (a trade both signals took counts once), mean +39.6% per trade, 2/2 winners.")
 
+    # ── NSE's 2027 holidays (circular NSE/FAOP/78112): entry and exit days count NSE sessions ──
+    D = _dt.date.fromisoformat
+    h27 = sorted(h for h in op.NSE_HOLIDAYS if h.startswith("2027-"))
+    check("2027: ten NSE holidays, all on weekdays", (len(h27), all(D(h).weekday() < 5 for h in h27)), (10, True))
+    check("covered to 31 Dec 2027", op.HOLIDAY_COVERAGE_END, D("2027-12-31"))
+    check("open 31 Dec, 1 Jan; closed Republic Day, Diwali; open 31 Dec 2027",
+          [op.is_trading_day(D(d)) for d in ("2026-12-31", "2027-01-01", "2027-01-26", "2027-10-29", "2027-12-31")],
+          [True, True, False, False, True])
+    days = lambda e: tuple(op.shift_trading_days(D(e), n).isoformat() for n in (op.ENTRY_OFFSET, op.EXIT_OFFSET))
+    check("series with holidays before expiry: entry and exit days",
+          [days(e) for e in ("2027-03-30", "2027-04-27", "2027-05-25", "2027-06-29")],
+          [("2027-03-12", "2027-03-25"), ("2027-04-08", "2027-04-23"),
+           ("2027-05-10", "2027-05-21"), ("2027-06-14", "2027-06-25")])
+
 print(f"\n{failed} FAILED" if failed else "\nAll options feed tests passed.")
 sys.exit(1 if failed else 0)
