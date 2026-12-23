@@ -360,7 +360,26 @@ _MACRO_EVENTS_BY_YEAR = {
                    "2026-09-14", "2026-10-12", "2026-11-12", "2026-12-14"],
         "nfp":    ["2026-01-09", "2026-03-06", "2026-04-02", "2026-04-30",
                    "2026-07-10", "2026-09-04", "2026-10-01", "2026-11-06"],
-        # ── 2027: add a `2027: {...}` block when the schedule is published ──
+    },
+    # As published on 23 Dec 2026. Still to come: RBI's and MoSPI's FY28 calendars
+    # (about March 2027), for rbi / gdp / cpi from April, and natgas from June.
+    2027: {
+        # MCXCCL's daily margin file (mcx_margin_daily.expiry). Left out: 25 Jan and
+        # 25 Mar, also silver options expiries. MEDIUM (1.00x) outranks BULLION_EXPIRY
+        # (1.10x) in get_day_type, so listing them would lower those days' projection.
+        "natgas": ["2027-02-23", "2027-04-27", "2027-05-25"],
+        # The Fed's calendar: the decision day, US date. Each is tentative until the
+        # meeting before it.
+        "fomc":   ["2027-01-27", "2027-03-17", "2027-04-28", "2027-06-09",
+                   "2027-07-28", "2027-09-15", "2027-10-27", "2027-11-17"],
+        "rbi":    ["2027-02-05"],
+        "budget": ["2027-02-01"],   # the fixed date since 2017; not yet announced
+        "gdp":    ["2027-02-26"],
+        "cpi":    ["2027-01-12", "2027-02-12", "2027-03-12"],
+        # US jobs report, BLS schedule
+        "nfp":    ["2027-01-08", "2027-02-05", "2027-03-05", "2027-04-02",
+                   "2027-05-07", "2027-06-04", "2027-07-02", "2027-08-06",
+                   "2027-09-03", "2027-10-08", "2027-11-05", "2027-12-03"],
     },
 }
 
