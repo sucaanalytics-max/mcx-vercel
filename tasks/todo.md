@@ -7,11 +7,11 @@ Open items first, then the evidence behind them. Finished sections were cut on
 
 - [ ] Relay Mac, outside market hours: pull `main`, then
       `scripts/launchd/install.sh relay`. **Before 1 Jan 2027** for MCX's 2027
-      holidays (PR #143; 1 Jan is itself a part day), and again **before 27 Jan**
-      once the 2027 macro dates (PR #145) are merged.
+      holidays (PR #143; 1 Jan is itself a part day). The same pull brings the
+      2027 macro dates (PR #145), needed by 27 Jan.
 - [ ] JVB's MacBook: pull `main` **before 1 Jan 15:10**, for NSE's 2027 holidays
       in `scripts/options_paper.py` (PR #140).
-- [ ] Once PR #144 is merged, on each Mac: `python3 scripts/git_cleanup.py`, read
+- [ ] On each Mac, after pulling `main` (PR #147 or later): `python3 scripts/git_cleanup.py`, read
       the list, then add `--apply`. It keeps `wip/partial-session-may-2026` (never
       merged); 167c231 replaced that prototype, so delete it by hand if you agree.
 - [ ] HUMAN: in the Vercel dashboard, check every team / account for a second
@@ -52,28 +52,17 @@ Open items first, then the evidence behind them. Finished sections were cut on
       to "mean".
 - [ ] **About March 2027:** when RBI's and MoSPI's FY28 calendars are out, add the
       `rbi`, `gdp` and `cpi` dates from April to `_MACRO_EVENTS_BY_YEAR[2027]`, and
-      the NatGas expiries from June (`mcx_margin_daily.expiry`). Leave out a NatGas,
-      CPI or US jobs date that is also a gold / silver options expiry: MEDIUM would
-      take away its 1.10x.
+      the NatGas expiries from June (`mcx_margin_daily.expiry`).
 - [ ] **Each spring / autumn (US clock change):** re-run
       `research/calibrate_bucket_shape.py` for the season just ended; US events move an hour in IST, so 17:00-19:30 and 19:30-22:00
       change shape between seasons.
-- [ ] Re-run `research/calibrate_day_types.py` by mid-2027. The HIGH effect is
-      fading: Jan-Jul 2026 HIGH days averaged 1.15x their month's LOW mean,
-      Aug-Nov 1.02x (9 days). Replay the projection on HIGH days before
-      changing it: the multiplier also scales the curve, so the day level is not
+- [ ] Re-run `research/calibrate_day_types.py` and `research/macro_dates_replay.py`
+      by mid-2027. On the corrected 2026 dates HIGH days averaged 1.13x their month's
+      LOW mean in Jan-Jul and 1.09x in Aug-Dec (13 days), so it fades less than first
+      thought. Replay the projection on HIGH days before changing it: the multiplier also scales the curve, so the day level is not
       automatically the right value.
 - [ ] **Mid-2027 (~15 expiry days with full snapshots):** re-test the evening-heavier
       expiry curve with the same leave-one-out replay (see "Day-type multipliers").
-
-## Decide
-
-- [ ] Correct the stored **2026** macro dates? Found 23 Dec against the official
-      calendars: Fed 6 May (actual 29 Apr); RBI 9 Apr, 7 Aug, 9 Oct (actual 8 Apr,
-      5 Aug, 7 Oct); GDP 29 May (actual 5 Jun). The Fed list also mixes US dates with
-      one India date (29 Jan). All are past, so no live projection moves, but they fed
-      the 1.11x HIGH calibration: correct them together with a re-run of
-      `research/calibrate_day_types.py`.
 
 ## Standing
 

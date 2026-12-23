@@ -4,14 +4,9 @@ _2026-12-23 · checked by hand from a cloud session, not a full `/project-stewar
 
 **Status: healthy; waiting on you.** Tests green · 14/14 endpoints healthy · 15/15 freshness domains OK · relay live (snapshot 1 minute old at 10:58 IST).
 
-## PRs awaiting your merge
+## Needs you
 
-- [#144](https://github.com/sucaanalytics-max/mcx-vercel/pull/144): `scripts/git_cleanup.py`, which clears merged branches and worktrees on the Macs
-- [#145](https://github.com/sucaanalytics-max/mcx-vercel/pull/145): 2027 macro event dates (merge and restart the relay before 27 Jan)
-
-## Needs you / Decisions
-
-See "Needs you" and "Decide" at the top of `tasks/todo.md`.
+See "Needs you" at the top of `tasks/todo.md`.
 
 ## Checked
 
