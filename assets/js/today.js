@@ -305,7 +305,7 @@
 
   // ── Worth a look: what changed, what is close, what is coming ─────────────
   // At most LOOK_MAX rows, in that order, one per date; the rest go in one line below. The rules are Signals' own
-  // (an answer that differs within 5 trading days; a price within 2% of stretched), plus the revenue trend turning
+  // (an answer that differs within 5 trading days; a price within 2% of stretched, or of Value's next worse answer), plus the revenue trend turning
   // within TURN_SOON trading days at the last 10 days' pace (tested 23 Dec 2026: 50 of 56 such days turned within 10).
   const LOOK_MAX = 5, TURN_SOON = 5;
   const LOOK_PAGE = { revenue: '#/revenue/trends', profit: '#/value/quarter', value: '#/value/fair-value', price: '#/signals/overview' };
@@ -322,8 +322,11 @@
   // c: the chain (MCX.signalsModel.chainOf); turn: sessions to a trend turn at the 10-day pace; ahead: view=home's
   function lookOf(c, turn, ahead, todayIso) {
     const rows = [], cap = t => t[0].toUpperCase() + t.slice(1), SM = MCX.signalsModel;
+    const v = c && c.by.value, vn = v && v.key ? SM.valueNear(v.d) : null;
     ((c && c.links) || []).filter(l => l.was).forEach(l => rows.push({ kind: 'changed', tag: `${SM.LINK[l.id].name} changed`, href: LOOK_PAGE[l.id],
-      q: SM.LINK[l.id].q, text: `Now “${l.answer}”, was “${l.was.answer}” on ${fmt.dayMonth(l.was.date)}` }));
+      q: SM.LINK[l.id].q, text: `Now “${l.answer}”, was “${l.was.answer}” on ${fmt.dayMonth(l.was.date)}`
+        + (l.id === 'value' && vn ? `. Turns to “${vn.next}” above ₹${num(vn.level, 0)}, ${num(vn.room, 1)}% away` : '') }));
+    if (vn && !v.was) rows.push({ kind: 'close', tag: 'Value', href: LOOK_PAGE.value, text: `The price is ${num(vn.room, 1)}% below ₹${num(vn.level, 0)}; above that the answer turns to “${vn.next}”` });
     const x = c && c.by.price, t = c && c.by.revenue;
     if (x && x.key === 'NEAR' && !x.was) rows.push({ kind: 'close', tag: 'Price', href: LOOK_PAGE.price, text: `${num(x.d.room, 1)}% below ₹${num(x.d.level, 0)}, where it counts as stretched` });
     if (t && t.key && turn !== null && turn !== undefined && turn <= TURN_SOON) {

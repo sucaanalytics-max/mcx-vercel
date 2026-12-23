@@ -235,7 +235,7 @@ check('a special session (Muhurat) is skipped by the rolling mean',
 
 // ── Worth a look: rows, order, the limit and what is left over ──
 const link = (id, key, answer, was, d) => ({ id, key, answer, was: was || null, d: d || {} });
-const chain = (o = {}) => { const links = [link('revenue', 'RISING', 'Yes', o.rev, { up: o.up !== false }), link('profit', 'YES', 'Yes'), link('value', 'YES', 'Yes', o.val), link('price', o.price || 'NORMAL', 'Yes', o.pr, { room: 1.2, level: 4098.8 })];
+const chain = (o = {}) => { const links = [link('revenue', 'RISING', 'Yes', o.rev, { up: o.up !== false }), link('profit', 'YES', 'Yes'), link('value', o.vk || 'YES', o.vk === 'NOT_QUITE' ? 'Not quite' : 'Yes', o.val, { key: o.vk || 'YES', price: 4000, fair: 4200, bull: 4500, ...o.vd }), link('price', o.price || 'NORMAL', 'Yes', o.pr, { room: 1.2, level: 4098.8 })];
   return { links, by: Object.fromEntries(links.map(l => [l.id, l])) }; };
 const W = (answer, date) => ({ answer, date });
 const day = (date, ...kinds) => ({ date, kinds });
@@ -248,6 +248,13 @@ check('look: a change links to its own page and carries the question; a date has
 check('look: nothing to flag', M.lookOf(chain(), 11, { dates: [], uncovered_year: null }, '2026-08-05'), { rows: [], rest: [] });
 check('look: just short of stretched', rowsOf(M.lookOf(chain({ price: 'NEAR' }), null, null, '2026-12-23')), ['Price | 1.2% below ₹4,099, where it counts as stretched']);
 check('look: a price that just moved there is said once', rowsOf(M.lookOf(chain({ price: 'NEAR', pr: W('No', '2026-12-21') }), null, null, '2026-12-23')).length, 1);
+check('look: Value close to a worse answer, not yet changed', [['YES', { fair: 4014.95 }], ['NOT_QUITE', { fair: 3900, bull: 4060 }]].map(([vk, vd]) => rowsOf(M.lookOf(chain({ vk, vd }), null, null, 'x'))), [
+  ['Value | The price is 0.4% below ₹4,015; above that the answer turns to “Not quite”'], ['Value | The price is 1.5% below ₹4,060; above that the answer turns to “No”']]);
+check('look: a Value that changed and could change back is one row', rowsOf(M.lookOf(chain({ val: W('Not quite', '2026-12-21'), vd: { fair: 4014.95 } }), null, null, 'x')),
+  ['Value changed | Now “Yes”, was “Not quite” on 21 Dec. Turns to “Not quite” above ₹4,015, 0.4% away']);
+const VN = MCX.signalsModel.valueNear, vd = (key, fair, bull) => VN({ key, price: 4000, fair, bull });
+check('value near: just under 2% counts, more does not; nothing below No', [!!vd('YES', 4079, 4500), vd('YES', 4081, 4500), vd('NO', 3600, 3800), VN(null)], [true, null, null, null]);
+check('value near: with no room for Not quite, the next answer is No', vd('YES', 4040, 4020).next, 'No');
 check('look: the trend turns within 5 sessions, not 6, and says which way', [5, 6, 1].map(n => rowsOf(M.lookOf(chain({ up: n !== 1 }), n, null, 'x'))), [
   ['Revenue | The 45-day trend turns down in about 5 trading days at the pace of the last 10'], [], ['Revenue | The 45-day trend turns up in about 1 trading day at the pace of the last 10']]);
 const end = { dates: [day('2026-12-29', 'silver_expiry'), day('2026-12-30', 'crude_expiry'), day('2026-12-31', 'gold_expiry', 'quarter_end'), day('2027-01-01', 'us_holiday')], uncovered_year: 2027 };
