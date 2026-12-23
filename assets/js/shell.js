@@ -11,7 +11,7 @@
   // tab: the page's own chip beside its sections. blurb: the section's line on its "Go deeper" card.
   const ROUTES = [
     { id: 'today', path: '/today', section: 'today', title: 'Today', pages: ['tabPredictor'], legacy: 'tabPredictor',
-      mount: () => MCX.today.mount(), onRefresh: () => {} },     // Today redraws itself from the 'refresh' store
+      mount: () => MCX.today.mount(), onRefresh: info => MCX.today.refresh(info) },     // the live snapshot arrives by the 'refresh' store
 
     { id: 'rev-trends', path: '/revenue/trends', section: 'revenue', title: 'Revenue', tab: 'Trends', pages: ['tabExchange'], legacy: 'tabExchange',
       mount: () => MCX.revenue.trends.mount() },

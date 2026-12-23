@@ -586,6 +586,17 @@
     return { all: ev.all, rows: order.map(key => ({ key, n: 0, avg: null, up: null, ...ev.rows.find(r => r.key === key), spells: spells[key] || 0 })) };
   }
 
+  // The chain in words, shared with the Today page: MARK by how weak a link is, LINK by id
+  const MARK = [['yes', '✓'], ['ok', '✓'], ['mid', '!'], ['no', '✕']];
+  const LINK = {
+    revenue: { name: 'Revenue', q: 'Is it rising?', title: 'Is MCX’s revenue rising?', feed: 'bands', what: 'the revenue trend' },
+    profit: { name: 'Profit', q: 'Is it growing?', title: 'Is profit growing?', feed: 'quarterly', what: 'the profit projection' },
+    value: { name: 'Value', q: 'Does revenue support the price?', title: 'Does revenue support the price?', feed: 'valuation', what: 'the valuation' },
+    price: { name: 'Price', q: 'Is there room before it is stretched?', title: 'Is there room before the price is stretched?', feed: 'bands', what: 'the price against its revenue line' },
+  };
+  // MCX's entry in the bands feed, if it can be read
+  const mcxOf = d => { const m = d && d.stocks && d.stocks.find(x => x.name === 'MCX'); return m && m.available && m.today && (m.history || []).length ? m : null; };
+
   // The last different answer within the past few sessions; hist: [{ date, key }], oldest first, today left out
   function wasOther(id, key, hist) {
     const now = ANSWERS[id][key][1], last = hist.slice(-RECENT).reverse().find(h => h.key && ANSWERS[id][h.key][1] !== now);
@@ -665,7 +676,7 @@
              mean: n ? track.reduce((a, t) => a + t.n * t.mean_ret, 0) / n * 100 : null, wins: Math.round(track.reduce((a, t) => a + t.n * t.hit, 0)) };
   }
 
-  MCX.signalsModel = { trendOf, stretchOf, turnsIn, likeToday, valueOf, valueRows, valueRecord, chainOf, chainLede, levelsOf, ANSWERS, bookOf, VIEW_RULES_FIXED, VTREND, VPRICE, SCORE, HOT, COLD, W, streak, cushion, changes, momLede, overlayText, forward, contributions, ensLede, ecmText, pill,
+  MCX.signalsModel = { LINK, MARK, mcxOf, trendOf, stretchOf, turnsIn, likeToday, valueOf, valueRows, valueRecord, chainOf, chainLede, levelsOf, ANSWERS, bookOf, VIEW_RULES_FIXED, VTREND, VPRICE, SCORE, HOT, COLD, W, streak, cushion, changes, momLede, overlayText, forward, contributions, ensLede, ecmText, pill,
                        MOM_RULES_FIXED, afterRules, inStudy, tradeBacktest, momCaveat,
                        COMPOSITE, REGIME, OVERLAY, ECM, ACTIVITY, optLede, legsText, trackRows, mergeVariants, recKey, posKey, variantText, eventStat, BOOK, BAND, bandHead, snapRow, fitOk, turnUpText,
                        gaugeX, stateRuns, calcLine, bandMethodText, BAND_VIEWS, viewRows, bandThrough, bandDateText,
@@ -759,13 +770,7 @@
   // headline, the weakest link and its evidence wait for all of them, so they are written once. Every link uses the bands' stored close, so the page speaks of one price.
   const SV = { data: {}, err: {}, sel: null, picked: false, done: false, width: 0 };
   const SV_FEEDS = { bands: '/api/models?view=bands&range=Max', quarterly: '/api/quarterly', valuation: '/api/valuation?range=Max', book: '/api/models?view=options' };
-  const LINK = {
-    revenue: { name: 'Revenue', q: 'Is it rising?', title: 'Is MCX’s revenue rising?', feed: 'bands', what: 'the revenue trend' },
-    profit: { name: 'Profit', q: 'Is it growing?', title: 'Is profit growing?', feed: 'quarterly', what: 'the profit projection' },
-    value: { name: 'Value', q: 'Does revenue support the price?', title: 'Does revenue support the price?', feed: 'valuation', what: 'the valuation' },
-    price: { name: 'Price', q: 'Is there room before it is stretched?', title: 'Is there room before the price is stretched?', feed: 'bands', what: 'the price against its revenue line' },
-  };
-  const svMcx = () => { const m = SV.data.bands && SV.data.bands.stocks.find(x => x.name === 'MCX'); return m && m.available && m.today && (m.history || []).length ? m : null; };
+  const svMcx = () => mcxOf(SV.data.bands);
   function loadView() {
     SV.err = {};
     SV.done = false;
@@ -815,7 +820,6 @@
       price: () => [`₹${num(SV.chain.close, 0)}`, d.key === 'STRETCHED' ? `Stretched from ₹${num(d.level, 0)}` : `Stretched from ₹${num(d.level, 0)}, ${num(d.room, 1)}% away`],
     }[l.id]();
   }
-  const MARK = [['yes', '✓'], ['ok', '✓'], ['mid', '!'], ['no', '✕']];
   const svCards = MCX.ui.tabCards({ list: 'svChain', panel: 'svPanel', flow: 'svFlow', prefix: 'svTab-', ids: LINKS, pick: id => { SV.sel = id; SV.picked = true; renderCards(); renderPanel(); } });
   function renderCards() {
     const c = SV.chain;

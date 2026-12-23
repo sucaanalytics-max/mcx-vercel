@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* Unit tests for the Lab pages' wording and calculations (MCX.labModel in assets/js/lab.js).
-   Fixtures: /api/exchange_dashboard?view=home, /api/analytics and /api/commodity_dashboard on 29 Sep 2026.
+   Fixtures: /api/analytics and /api/commodity_dashboard on 29 Sep 2026.
    Run:  node scripts/test_lab_js.js */
 const fs = require('fs');
 const path = require('path');
@@ -24,20 +24,11 @@ function check(name, got, want) {
 }
 
 // Diagnostics
-const grid = [
-  { min: 30, time: '09:30', n: 64, q10_pct: 11.85, median_pct: 71.97, q90_pct: 151.35, p90_abs_pct: 151.35 },
-  { min: 180, time: '12:00', n: 72, q10_pct: -22.1, median_pct: 6.2, q90_pct: 41.0, p90_abs_pct: 41.0 },
-  { min: 390, time: '15:30', n: 77, q10_pct: -27.27, median_pct: -3.62, q90_pct: 22.05, p90_abs_pct: 30.31 },
-  { min: 630, time: '19:30', n: 76, q10_pct: -10.22, median_pct: 1.08, q90_pct: 8.75, p90_abs_pct: 14.42 },
-  { min: 720, time: '21:00', n: 75, q10_pct: -6.8, median_pct: 3.4, q90_pct: 8.1, p90_abs_pct: 9.4 },
-];
 const an = { weight_sensitivity: [{ ecm_weight: 0.3, ic: 0.1583, is_current: true }], rolling_ic: [{ ensemble_ic: 0.2 }, { ensemble_ic: 0.0624 }] };
-const dl = M.diagLede({ grid }, an);
-const PROJ = 'By 21:00 the live projection has landed within 9% of the final on 9 days in 10; at noon a miss of 41% is still possible.';
+const dl = M.diagLede(an);
 check('signal checks headline: the score\'s own record', dl.head, 'The activity score has had a modest link to the share price over the following week.');
-check('signal checks deck: the record, then the projection', dl.deck, 'Its correlation with that week’s move is +0.16 over the full history, the same history its weights were chosen on, weaker over the last 60 signal days (+0.06). ' + PROJ
-  + ' The first projection of the day (09:30) has run high: on the median day it was 72% above the final. From 15:00 the median miss stays within 4% either way.');
-check('without analytics, only the projection', [M.diagLede({ grid }, null).deck.startsWith(PROJ), /score/.test(M.diagLede({ grid }, null).deck)], [true, false]);
+check('signal checks deck: the record', dl.deck, 'Its correlation with that week’s move is +0.16 over the full history, the same history its weights were chosen on, weaker over the last 60 signal days (+0.06).');
+check('without a current weight, a neutral headline and no deck', M.diagLede({}), { head: 'Do the signals work?', deck: '' });
 
 check('correlation of a line with itself', Math.round(M.corr([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], [2, 4, 6, 8, 10, 12, 14, 16, 18, 20]) * 1000) / 1000, 1);
 check('correlation skips missing pairs', Math.round(M.corr([1, 2, null, 4, 5, 6, 7, 8, 9, 10, 11], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) * 1000) / 1000, 1);

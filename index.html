@@ -20,11 +20,11 @@
 <script defer src="/_vercel/insights/script.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400&family=Source+Serif+4:opsz,wght@8..60,600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/assets/css/tokens.css?v=67046404">
-<link rel="stylesheet" href="/assets/css/base.css?v=67046404">
-<link rel="stylesheet" href="/assets/css/components.css?v=67046404">
-<link rel="stylesheet" href="/assets/css/shell.css?v=67046404">
-<link rel="stylesheet" href="/assets/css/v2.css?v=67046404">
+<link rel="stylesheet" href="/assets/css/tokens.css?v=67046405">
+<link rel="stylesheet" href="/assets/css/base.css?v=67046405">
+<link rel="stylesheet" href="/assets/css/components.css?v=67046405">
+<link rel="stylesheet" href="/assets/css/shell.css?v=67046405">
+<link rel="stylesheet" href="/assets/css/v2.css?v=67046405">
 </head>
 <body>
 
@@ -90,6 +90,18 @@
   <div class="basis td-note" id="tdNote" hidden></div>
 </div>
 
+<section class="td-card td-case" aria-labelledby="tdCaseTitle">
+  <div class="sec-head"><div><h2 id="tdCaseTitle">The case for MCX</h2><div class="sec-sub" id="tdCaseAt">The same four questions as Signals</div></div>
+    <a class="td-case-link" href="#/signals/overview">Open Signals</a></div>
+  <p class="takeaway" id="tdCaseHead"><span class="skel"></span></p>
+  <div class="td-chain" id="tdChain"></div>
+  <div id="tdCaseErr"></div>
+  <h2 class="td-look-title" id="tdLookTitle">Worth a look</h2>
+  <div class="sec-sub">Changes in the last 5 trading days, levels close by and dates in the next 7 days. Things to check, not trade signals</div>
+  <ul class="td-look" id="tdLook" aria-labelledby="tdLookTitle"><li><span class="skel"></span></li></ul>
+  <p class="note" id="tdLookNote" hidden></p>
+</section>
+
 <section class="td-card" aria-labelledby="tdAvgTitle">
   <div class="sec-head"><div><h2 id="tdAvgTitle">Average revenue per trading day <button type="button" class="info-btn" data-method="averages" aria-label="How the averages are worked out" title="How the averages are worked out"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/></svg></button></h2><div class="sec-sub">₹ crore, from the shortest window to the longest, read against today</div></div></div>
   <p class="takeaway" id="tdTakeaway"></p>
@@ -103,52 +115,50 @@
   <div class="basis" id="tdAvgBasis"></div>
 </section>
 
-<div class="td-more">
-  <div><h2 class="td-more-title">More detail</h2><div class="td-more-sub">How far to trust the projection, revenue per day, what is driving today and the quarter so far</div></div>
-  <button type="button" class="more-btn td-more-btn" id="tdMoreBtn" aria-expanded="false" aria-controls="tdRest">Show</button>
-</div>
-<div class="td-rest" id="tdRest">
-
-<section class="sec" aria-labelledby="tdTrustTitle">
-  <div class="sec-head"><div><h2 id="tdTrustTitle">How far to trust the projection <button type="button" class="info-btn" data-method="range" aria-label="How the likely range is measured" title="How the likely range is measured"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/></svg></button></h2>
-    <div class="sec-sub">Where the final figure landed relative to the projection made at each time of day, on 8 of 10 past days. The line is the median: below zero means projections ran high</div></div></div>
-  <div class="trust">
-    <div class="chart-box" id="tdTrust"></div>
-    <div id="tdTrustSide"></div>
+<div class="td-folds">
+<details class="v2-details td-fold" id="tdFoldDrv">
+  <summary>What is driving today <small id="tdFoldDrvSum"></small></summary>
+  <div class="v2-details-body">
+    <div class="two-col">
+      <section aria-labelledby="tdDrvTitle">
+        <div class="sec-head"><div><h2 id="tdDrvTitle">By commodity</h2><div class="sec-sub" id="tdDrvSub">Revenue booked so far today, by commodity</div></div></div>
+        <div id="tdDrivers"></div>
+      </section>
+      <section aria-labelledby="tdCtrTitle">
+        <div class="sec-head"><div><h2 id="tdCtrTitle">Most active contracts</h2><div class="sec-sub" id="tdCtrSub">Ranked by option premium traded today</div></div>
+          <div class="seg" role="tablist" aria-label="Contract type" id="tdCtrSeg">
+            <button type="button" role="tab" aria-selected="false" aria-controls="tdContracts" data-kind="futures">Futures</button>
+            <button type="button" role="tab" aria-selected="true" aria-controls="tdContracts" data-kind="options">Options</button>
+          </div></div>
+        <div id="tdContracts" role="tabpanel"></div>
+      </section>
+    </div>
   </div>
-</section>
-
-<section class="sec" aria-labelledby="tdDailyTitle">
-  <div class="sec-head"><div><h2 id="tdDailyTitle">Revenue per trading day <span id="tdDailyRangeLabel">(60 days)</span> <button type="button" class="info-btn" data-method="revenue" aria-label="How revenue is worked out from turnover" title="How revenue is worked out from turnover"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/></svg></button></h2>
-    <div class="sec-sub">₹ crore: each day’s futures and options, with the rolling 20-day average (the trend) and 45-day average</div></div>
-    <span id="tdDailyRange"></span></div>
-  <div class="chart-box" id="tdDaily"></div>
-  <div class="legend"><span><i class="sw sw--soft-fut"></i>Futures</span><span><i class="sw sw--soft-opt"></i>Options</span>
+</details>
+<details class="v2-details td-fold" id="tdFoldTrust">
+  <summary>How far to trust the projection <small id="tdFoldTrustSum"></small></summary>
+  <div class="v2-details-body">
+    <div class="sec-head"><div><div class="sec-sub">Where the final figure landed relative to the projection made at each time of day, on 8 of 10 past days. The line is the median: below zero means projections ran high <button type="button" class="info-btn" data-method="range" aria-label="How the likely range is measured" title="How the likely range is measured"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/></svg></button></div></div></div>
+    <div class="trust">
+      <div class="chart-box" id="tdTrust"></div>
+      <div id="tdTrustSide"></div>
+    </div>
+    <div id="tdTrustTable"></div>
+    <div class="basis" id="tdTrustBasis"></div>
+  </div>
+</details>
+<details class="v2-details td-fold" id="tdFoldDaily">
+  <summary>Revenue per trading day <small id="tdFoldDailySum"></small></summary>
+  <div class="v2-details-body">
+    <div class="sec-head"><div><div class="sec-sub">₹ crore <span id="tdDailyRangeLabel">(60 days)</span>: each day’s futures and options, with the rolling 20-day average (the trend) and 45-day average <button type="button" class="info-btn" data-method="revenue" aria-label="How revenue is worked out from turnover" title="How revenue is worked out from turnover"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/></svg></button></div></div>
+      <span id="tdDailyRange"></span></div>
+    <div class="chart-box" id="tdDaily"></div>
+    <div class="legend"><span><i class="sw sw--soft-fut"></i>Futures</span><span><i class="sw sw--soft-opt"></i>Options</span>
     <span><i class="sw sw--line"></i>20-day average</span><span><i class="sw sw--typical"></i>45-day average</span>
     <span id="tdDailyTodayKey"><i class="sw sw--hatch"></i>Today, projected</span><span id="tdDailyRangeKey"><i class="sw sw--whisker"></i>Likely range (8 in 10)</span></div>
-</section>
-
-<div class="two-col">
-  <section class="sec" aria-labelledby="tdDrvTitle">
-    <div class="sec-head"><div><h2 id="tdDrvTitle">What is driving it</h2><div class="sec-sub" id="tdDrvSub">Revenue booked so far today, by commodity</div></div></div>
-    <div id="tdDrivers"></div>
-  </section>
-  <section class="sec" aria-labelledby="tdCtrTitle">
-    <div class="sec-head"><div><h2 id="tdCtrTitle">Most active contracts</h2><div class="sec-sub" id="tdCtrSub">Ranked by option premium traded today</div></div>
-      <div class="seg" role="tablist" aria-label="Contract type" id="tdCtrSeg">
-        <button type="button" role="tab" aria-selected="false" aria-controls="tdContracts" data-kind="futures">Futures</button>
-        <button type="button" role="tab" aria-selected="true" aria-controls="tdContracts" data-kind="options">Options</button>
-      </div></div>
-    <div id="tdContracts" role="tabpanel"></div>
-  </section>
-</div>
-
-<section class="sec" aria-labelledby="tdQtrTitle">
-  <div class="sec-head"><div><h2 id="tdQtrTitle">This quarter so far</h2></div></div>
-  <div id="tdQuarter"></div>
-</section>
-
-<details class="v2-details" id="tdProfile">
+  </div>
+</details>
+<details class="v2-details td-fold" id="tdProfile">
   <summary>Session profile <small>How a day’s trading is spread through the session</small></summary>
   <div class="v2-details-body">
     <div class="sec-head"><div><p class="sg-para" id="tdProfLede"></p><div class="sec-sub">Median day over the last <span id="tdProfRangeLabel">(30 days)</span></div></div><span id="tdProfRange"></span></div>
@@ -159,12 +169,10 @@
     <div class="basis" id="tdProfBasis"></div>
   </div>
 </details>
-
-</div><!-- /tdRest -->
+</div><!-- /td-folds -->
 
 <footer class="v2-foot">
   <span id="tdFoot">MCX market data via relay, every 15 minutes.</span>
-  <a href="#/lab/diagnostics">Projection accuracy in Diagnostics</a>
 </footer>
 
 </div>
@@ -543,15 +551,7 @@
   <div class="basis" id="dgHourlyBasis"></div>
 </section>
 
-<section class="sec" aria-labelledby="dgTrustTitle">
-  <div class="sec-head"><div><h2 id="dgTrustTitle">How far to trust the live projection <button type="button" class="info-btn" data-method="range" aria-label="How the likely range is measured" title="How the likely range is measured"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/></svg></button></h2>
-    <div class="sec-sub">Where each day’s final revenue landed relative to the projection made at each time of day, on 8 of 10 past days; the line is the median</div></div></div>
-  <div class="chart-box" id="dgTrust"><div class="skel skel--block"></div></div>
-  <div id="dgTrustTable"></div>
-  <div class="basis" id="dgTrustBasis"></div>
-</section>
-
-<footer class="v2-foot"><span>Projection error from the stored live projections; signal checks from the model history and NSE closes.</span><a href="#/today">Today</a></footer>
+<footer class="v2-foot"><span>Signal checks from the model history and NSE closes. How far to trust the live projection is on Today.</span><a href="#/today">Today</a></footer>
 </div>
 </div><!-- /tabAnalytics -->
 
@@ -1106,7 +1106,7 @@ event factor = 1 + (day-type multiplier − 1) × (1 − share of hours gone)</p
       <pre class="md-formula">error = projection ÷ final − 1
 likely range = projection ÷ (1 + q90)  to  projection ÷ (1 + q10)</pre>
       <p>q10 and q90 are the 10th and 90th percentile errors for projections made at the same half hour, so on 8 days in 10 the final landed inside the range. Because the error is measured against the final, the range reaches further up than down.</p>
-      <p>Part-day sessions and US market holidays are left out, and there is no range before 09:30. The same figures drive the chart “How far to trust the projection” and Signals › Diagnostics.</p>
+      <p>Part-day sessions and US market holidays are left out, and there is no range before 09:30. The same figures drive “How far to trust the projection” on Today.</p>
     </section>
     <section class="md-topic" id="md-averages" hidden>
       <h3>Completed days and averages</h3>
@@ -1187,15 +1187,15 @@ ratio:    z = (ln(close &divide; fit) &minus; mean) &divide; SD of that log rati
 </dialog>
 
 <!-- ═══ JAVASCRIPT ═══════════════════════════════════════════════════════════ -->
-<script src="/assets/js/core.js?v=67046404"></script>
-<script src="/assets/js/today.js?v=67046404"></script>
-<script src="/assets/js/revenue.js?v=67046404"></script>
-<script src="/assets/js/drivers.js?v=67046404"></script>
-<script src="/assets/js/competition.js?v=67046404"></script>
-<script src="/assets/js/value_tusk.js?v=67046404"></script>
-<script src="/assets/js/value.js?v=67046404"></script>
-<script src="/assets/js/lab.js?v=67046404"></script>
-<script src="/assets/js/signals.js?v=67046404"></script>
-<script src="/assets/js/shell.js?v=67046404"></script>
+<script src="/assets/js/core.js?v=67046405"></script>
+<script src="/assets/js/today.js?v=67046405"></script>
+<script src="/assets/js/revenue.js?v=67046405"></script>
+<script src="/assets/js/drivers.js?v=67046405"></script>
+<script src="/assets/js/competition.js?v=67046405"></script>
+<script src="/assets/js/value_tusk.js?v=67046405"></script>
+<script src="/assets/js/value.js?v=67046405"></script>
+<script src="/assets/js/lab.js?v=67046405"></script>
+<script src="/assets/js/signals.js?v=67046405"></script>
+<script src="/assets/js/shell.js?v=67046405"></script>
 </body>
 </html>

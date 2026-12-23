@@ -7,6 +7,8 @@ Figures for the Today page (/api/exchange_dashboard?view=home).
 - Six averages of revenue per trading day: the last 5, 10, 20 and 45 days, the
   quarter so far and the financial year so far, each with what it is compared
   against.
+- `ahead`: the next 7 days' calendar dates worth knowing (closures, part days, US market
+  holidays, options expiries, the quarter's last session), for the page's "Worth a look".
 - How far past live projections landed from the final figure, by time of day,
   measured from the projections users actually saw (mcx_snapshots.proj_total_rev).
   error = projection / final - 1. With q10 and q90 the 10th and 90th percentiles
@@ -58,7 +60,11 @@ FLAG_DAY_TYPES = ("MEDIUM", "HIGH", "EXPIRY", "AFTER_OPT_EXPIRY", "BULLION_EXPIR
 
 
 # ─── Calendar helpers ──────────────────────────────────────────────────────
-from lib.calendar import fy_label, fy_start, quarter_start, quarter_label  # noqa: E402,F401
+from lib.calendar import (  # noqa: E402,F401
+    fy_label, fy_start, quarter_start, quarter_label, session_shape, is_us_market_holiday,
+    SESSION_CLOSED, SESSION_EVENING_ONLY, SESSION_MORNING_ONLY, MCX_CALENDAR_YEARS,
+    CRUDE_OPTIONS_EXPIRIES, GOLD_OPTIONS_EXPIRIES, SILVER_OPTIONS_EXPIRIES,
+)
 
 
 def add_months(d, k):
@@ -69,6 +75,46 @@ def add_months(d, k):
 def minutes_to_clock(m):
     t = SESSION_START + m
     return f"{t // 60:02d}:{t % 60:02d}"
+
+
+AHEAD_DAYS = 7
+AHEAD_EXPIRIES = (("crude_expiry", CRUDE_OPTIONS_EXPIRIES), ("gold_expiry", GOLD_OPTIONS_EXPIRIES),
+                  ("silver_expiry", SILVER_OPTIONS_EXPIRIES))
+AHEAD_SHAPES = {SESSION_CLOSED: "closed", SESSION_EVENING_ONLY: "evening_only", SESSION_MORNING_ONLY: "morning_only"}
+
+
+def dates_ahead(today, days=AHEAD_DAYS):
+    """Calendar dates from today to `days` days on that a reader should know about.
+
+    {"dates": [{"date", "kinds": [...], "special": name}], "uncovered_year": year or None}. Kinds: closed,
+    evening_only, morning_only (MCX), special (Muhurat and the like), us_holiday, crude_expiry,
+    gold_expiry, silver_expiry, quarter_end (the quarter's last session). uncovered_year: the
+    first year in the window whose MCX holidays are not loaded, so a closure could be missing."""
+    out, uncovered = [], None
+    for i in range(days + 1):
+        d = today + timedelta(days=i)
+        iso, kinds = d.isoformat(), []
+        if d.year not in MCX_CALENDAR_YEARS and uncovered is None:
+            uncovered = d.year
+        if iso in MCX_SPECIAL_SESSIONS:
+            kinds.append("special")
+        elif d.weekday() < 5:
+            shape = AHEAD_SHAPES.get(session_shape(d)["type"])
+            if shape:
+                kinds.append(shape)
+            if shape not in ("closed", "morning_only") and is_us_market_holiday(d):    # it only thins the evening
+                kinds.append("us_holiday")
+        kinds += [k for k, expiries in AHEAD_EXPIRIES if iso in expiries]
+        if is_trading_day(d):
+            nxt = d + timedelta(days=1)
+            while not is_trading_day(nxt):
+                nxt += timedelta(days=1)
+            if quarter_start(nxt) != quarter_start(d):
+                kinds.append("quarter_end")
+        if kinds:
+            out.append({"date": iso, "kinds": kinds,
+                        **({"special": MCX_SPECIAL_SESSIONS[iso].split(" (")[0]} if "special" in kinds else {})})
+    return {"dates": out, "uncovered_year": uncovered}
 
 
 # ─── Rows ──────────────────────────────────────────────────────────────────
@@ -349,5 +395,6 @@ def generate_home(now=None, rows=None, snaps=None):
                   for r in days[-DAILY_KEEP:]],
         "averages": averages(typical, today),
         "missing_sessions": missing_sessions(days, today),
+        "ahead": dates_ahead(today),
         "accuracy": projection_accuracy(snaps, days, today),
     }

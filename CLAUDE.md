@@ -22,11 +22,11 @@ with "Go deeper" sections below it:
 Routes: `assets/js/shell.js` (sections have `parent`); keep every address. MCX's Akamai front end blocks Vercel and
 other cloud IPs, so **every MCX fetch runs locally**. Vercel
 reads Supabase (plus yfinance for the share price); its only writer is
-`/api/cron`. `/api/refresh` is GET-only: the refresh button re-reads the
-relay's latest snapshot; `?health=1` is the health check (`healthy` +
+`/api/cron`. `/api/refresh` (GET-only) re-reads the relay's
+snapshot; `?health=1` is the health check (`healthy` +
 `reasons`: snapshot age, heartbeat status / `last_error` while MCX trades,
 calendar; `&full=1` adds freshness per domain), polled by GitHub Actions
-because all other watchers run on the relay Mac.
+(all other watchers run on the relay Mac).
 
 ## Layout
 
@@ -184,13 +184,13 @@ table, for backtests; history starts when
   Quarter). `awaiting`: a finished quarter, no results yet.
 - **Frontend fetches**: `fetchRanged` caches per URL; the 2-minute refresh
   drops only `exchange_dashboard` views (and anything over 30 min old).
-  `view=home` loads on Today (off Today only before the open, for the header);
+  `view=home` loads on Today (off it only before the open); Today's case and list use
+  Signals' feeds and answers (`MCX.signalsModel`);
   `/api/mcxprice` only on Valuation. A refresh redraws the page
   on screen if it dropped a view that page reads (`MCX.router.refreshed`).
 - **Freshness labels**: each page but Today ends its kicker with "data to
   <date>" (`MCX.fresh` in `core.js`), amber when behind; `MCX.fresh.GRACE`
-  mirrors `grace_days` in `lib/freshness.py` (tested). Errors on screen:
-  `MCX.ui.fail`.
+  mirrors `grace_days` in `lib/freshness.py` (tested). Errors: `MCX.ui.fail`.
 - The **production checkout is the Dropbox folder** that launchd runs. Never
   switch branches there; work in a worktree. One PR per change; the user merges.
 - **Do not write production data** (backfills, deletes, SQL) without asking.
