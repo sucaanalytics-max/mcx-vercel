@@ -521,7 +521,7 @@
   // book's 45-day trend (today against 20 sessions earlier) and the bands' own ±1 SD. Nothing here is fitted.
   // They were combined on 22 Dec 2026 after looking at the history, so only signal days from then on are a fair test.
   const VIEW_RULES_FIXED = '2026-12-22', VIEW_RULES_FIXED_TEXT = '22 December 2026';
-  const VIEW_H = 20, STRETCH = 1, { up: trendUp, of: trendOf, turnsIn } = MCX.trend;      // the trend rule: core.js
+  const VIEW_H = 20, STRETCH = 1, NEAR_PCT = 2, { up: trendUp, of: trendOf, turnsIn } = MCX.trend;      // the trend rule: core.js
   const VTREND = { RISING: ['up', '▲', 'Rising'], COOLING: ['', '▲', 'Rising, cooling'], FALLING: ['down', '▼', 'Falling'], RECOVERING: ['', '▼', 'Falling, picking up'] };
   const VPRICE = { STRETCHED: ['caution', '!', 'Stretched'], NEAR: ['', '■', 'Just short of stretched'], NORMAL: ['', '■', 'Not stretched'], LOW: ['', '■', 'Low for its revenue'] };
 
@@ -530,7 +530,7 @@
     if (!t || t.z === null || t.z === undefined) return null;
     const room = (t.hi1 / t.close - 1) * 100;
     return { room, level: t.hi1, gap: (t.close / t.line - 1) * 100, z: t.z,
-             key: t.z >= STRETCH ? 'STRETCHED' : t.z <= -STRETCH ? 'LOW' : room <= 2 ? 'NEAR' : 'NORMAL' };
+             key: t.z >= STRETCH ? 'STRETCHED' : t.z <= -STRETCH ? 'LOW' : room <= NEAR_PCT ? 'NEAR' : 'NORMAL' };
   }
   // What followed each combination: the share from the next close over 20 sessions (forward()), the next 20
   // sessions' revenue against that day's 45-day average, and how many separate spells the days come from.
@@ -596,6 +596,14 @@
   };
   // MCX's entry in the bands feed, if it can be read
   const mcxOf = d => { const m = d && d.stocks && d.stocks.find(x => x.name === 'MCX'); return m && m.available && m.today && (m.history || []).length ? m : null; };
+
+  // Value's next worse answer, when the price is within NEAR_PCT below where it starts; o: valueOf(). Tested 23 Dec 2026
+  // on 425 days: the answer got worse within 5 trading days after 18 of 34 such days, against 30 of 269 others.
+  function valueNear(o) {
+    if (!o || o.key === 'NO') return null;
+    const level = o.key === 'YES' ? o.fair : o.bull, room = (level / o.price - 1) * 100;
+    return room >= 0 && room <= NEAR_PCT ? { level, room, next: ANSWERS.value[o.key === 'YES' && o.fair < o.bull ? 'NOT_QUITE' : 'NO'][1] } : null;
+  }
 
   // The last different answer within the past few sessions; hist: [{ date, key }], oldest first, today left out
   function wasOther(id, key, hist) {
@@ -676,7 +684,7 @@
              mean: n ? track.reduce((a, t) => a + t.n * t.mean_ret, 0) / n * 100 : null, wins: Math.round(track.reduce((a, t) => a + t.n * t.hit, 0)) };
   }
 
-  MCX.signalsModel = { LINK, MARK, mcxOf, trendOf, stretchOf, turnsIn, likeToday, valueOf, valueRows, valueRecord, chainOf, chainLede, levelsOf, ANSWERS, bookOf, VIEW_RULES_FIXED, VTREND, VPRICE, SCORE, HOT, COLD, W, streak, cushion, changes, momLede, overlayText, forward, contributions, ensLede, ecmText, pill,
+  MCX.signalsModel = { LINK, MARK, mcxOf, valueNear, trendOf, stretchOf, turnsIn, likeToday, valueOf, valueRows, valueRecord, chainOf, chainLede, levelsOf, ANSWERS, bookOf, VIEW_RULES_FIXED, VTREND, VPRICE, SCORE, HOT, COLD, W, streak, cushion, changes, momLede, overlayText, forward, contributions, ensLede, ecmText, pill,
                        MOM_RULES_FIXED, afterRules, inStudy, tradeBacktest, momCaveat,
                        COMPOSITE, REGIME, OVERLAY, ECM, ACTIVITY, optLede, legsText, trackRows, mergeVariants, recKey, posKey, variantText, eventStat, BOOK, BAND, bandHead, snapRow, fitOk, turnUpText,
                        gaugeX, stateRuns, calcLine, bandMethodText, BAND_VIEWS, viewRows, bandThrough, bandDateText,
