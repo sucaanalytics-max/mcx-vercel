@@ -16,7 +16,7 @@ Crossing the bid/ask on a whole structure in the near month cost **0.8% of capit
 ## Rules
 
 1. **Series:** MCX Ltd stock options, nearest expiry (from Dhan `expiry_list`).
-2. **Calendar:** entry = the 10th NSE trading day before expiry. Exit = the 2nd NSE trading day before expiry. Uses the NSE holiday list in the script. **2027 holidays must be added before the January 2027 series.** The script refuses to run past its holiday coverage.
+2. **Calendar:** entry = the 10th NSE trading day before expiry. Exit = the 2nd NSE trading day before expiry. Uses the NSE holiday list in the script. The list covers 2027 (NSE circular NSE/FAOP/78112); add 2028 when NSE publishes it, in December 2027. The script refuses to run past its holiday coverage.
 3. **Fill time:** the job runs at 15:10 IST. Fills only count between 14:45 and 15:29. A missed entry is logged as `missed`, not filled late. A missed exit is filled at the next run before expiry and flagged `late_exit`.
 4. **Signals:** computed for each variant from `mcx_daily_revenue`, using MCX days strictly before the entry day:
    - **v45/20** = ln(ADR45 ÷ ADR45 20 days earlier)
