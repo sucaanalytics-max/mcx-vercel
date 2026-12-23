@@ -117,6 +117,28 @@ with tempfile.TemporaryDirectory() as tmp:
             rc = gc.main()
         return rc, out.getvalue()
 
+    marked = gc.scan(repo)                     # then something happens before the removal
+
+    def late(change, undo):
+        change()
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            gc.apply(repo, [i for i in marked if i["name"].endswith("clean")])
+        kept = os.path.exists(clean) and "clean" in git("branch", "--format=%(refname:short)").split()
+        undo()
+        return kept, out.getvalue().splitlines()[0].split(": ", 1)[1]
+
+    env = os.path.join(clean, ".env.local")
+    check("a .env.local written after the scan is not deleted", late(lambda: write(env), lambda: os.remove(env)),
+          (True, "holds ignored files: .env.local"))
+    check("nor a worktree locked after the scan",
+          late(lambda: git("worktree", "lock", clean), lambda: git("worktree", "unlock", clean)),
+          (True, "locked (a session may be using it)"))
+    check("nor one with a new commit", late(lambda: git("commit", "-q", "--allow-empty", "-m", "new", cwd=clean),
+                                            lambda: git("reset", "-q", "--hard", "HEAD~1", cwd=clean)),
+          (True, "it moved since it was checked"))
+    for f in ("HEAD", os.path.join("logs", "HEAD")):
+        os.utime(os.path.join(repo, ".git", "worktrees", "clean", f), (old, old))
+
     before = state()
     rc, out = main()
     check("a plain run changes nothing", (rc, state() == before, "Nothing was changed" in out), (0, True, True))
