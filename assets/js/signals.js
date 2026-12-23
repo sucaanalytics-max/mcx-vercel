@@ -558,35 +558,13 @@
   const LINKS = ['revenue', 'profit', 'value', 'price'];
   const ANSWERS = {
     revenue: Object.fromEntries(['RISING', 'COOLING', 'RECOVERING', 'FALLING'].map((k, i) => [k, [i, MCX.trend.ANSWER[k]]])),
-    profit: { YES: [0, 'Yes'], CLOSE: [2, 'Too close to call'], NO: [3, 'No'] },
+    profit: { YES: [0, MCX.profit.ANSWER.YES], CLOSE: [2, MCX.profit.ANSWER.CLOSE], NO: [3, MCX.profit.ANSWER.NO] },
     value: { YES: [0, 'Yes'], NOT_QUITE: [2, 'Not quite'], NO: [3, 'No'] },
     price: { NORMAL: [0, 'Yes'], LOW: [0, 'Yes'], NEAR: [2, 'Barely'], STRETCHED: [3, 'No'] },
   };
   const VALUE_RULES_FIXED = '2026-12-23', VALUE_RULES_FIXED_TEXT = '23 December 2026';   // the value split joined later
   const VALUE_FROM = '2025-04-01', FAIR_TOP = 1.05, RECENT = 5;
   const pos = v => typeof v === 'number' && isFinite(v) && v > 0;
-
-  // This quarter's projected profit against the last reported quarter: the whole likely range has to clear it.
-  function profitOf(d) {
-    const cq = d && d.current_quarter, acts = ((d && d.actuals) || []).filter(a => pos(a.pat_cr)), prev = acts[acts.length - 1];
-    if (!cq || !prev) return null;
-    const src = d.non_fo || cq, pat = src.pat_projected_cr, lo = src.pat_low_cr, hi = src.pat_high_cr;
-    if (![pat, lo, hi].every(v => typeof v === 'number')) return null;
-    const ago = acts.find(a => a.q_num === cq.q_num && +String(a.fy).slice(2) === +String(cq.fy).slice(2) - 1) || null;
-    // How often past projections called profit up or down on the quarter before, by share of the quarter done
-    const at = {}, k = Object.fromEntries(acts.map((a, i) => [a.quarter, i]));
-    ((d.runrate_backtest || {}).rows || []).forEach(r => {
-      const before = acts[k[r.quarter] - 1];
-      if (!before || typeof r.pat_projected_cr !== 'number' || typeof r.reported_pat_cr !== 'number') return;
-      const c = at[r.point] = at[r.point] || { point: r.point, ok: 0, n: 0 };
-      c.n++;
-      if ((r.pat_projected_cr > before.pat_cr) === (r.reported_pat_cr > before.pat_cr)) c.ok++;
-    });
-    return { key: lo > prev.pat_cr ? 'YES' : hi < prev.pat_cr ? 'NO' : 'CLOSE', pat, lo, hi, quarter: cq.quarter, prev, ago,
-             onPrev: (pat / prev.pat_cr - 1) * 100, onAgo: ago ? (pat / ago.pat_cr - 1) * 100 : null,
-             left: cq.trading_days_total - cq.trading_days_elapsed, done: cq.completion_pct, booked: cq.revenue_actual_cr,
-             record: Object.values(at).sort((a, b) => a.point - b.point) };
-  }
 
   // Does today's revenue support the price, on the data-driven model's own bear / base / bull?
   const valueKey = (price, fv) => ({ DEEP_VALUE: 'YES', UNDERVALUED: 'YES', FAIR: 'YES', OVERVALUED: 'NOT_QUITE', STRETCHED: 'NO' }[MCX.valueModel.ddSignal(price, fv)] || null);
@@ -617,7 +595,7 @@
   function chainOf(src) {
     const m = src.mcx, rows = m ? m.history : [], n = rows.length, close = m && m.today ? m.today.close : null, date = m && m.today ? m.today.date : null;
     const back = f => rows.slice(-RECENT - 1, -1).map((r, i, a) => ({ date: r.date, key: f(r, n - 1 - a.length + i) }));
-    const t = m ? trendOf(rows) : null, x = m && fitOk(m) ? stretchOf(m.today) : null, p = profitOf(src.quarterly), v = valueOf(src.valuation, close);
+    const t = m ? trendOf(rows) : null, x = m && fitOk(m) ? stretchOf(m.today) : null, p = MCX.profit.of(src.quarterly), v = valueOf(src.valuation, close);
     const keyOf = o => (o ? o.key : null);
     const got = {
       revenue: [t, () => back((r, i) => keyOf(trendOf(rows.slice(0, i + 1))))],
@@ -672,7 +650,7 @@
       out.push({ what: `Revenue trend turns ${t.d.up ? 'down' : 'up'}`, level: MCX.trend.turnText(turns),
         dist: `${t.d.up ? 'Rising' : 'Falling'} for ${t.d.capped ? 'more than ' : ''}${dayWord(t.d.days)}` });
     }
-    if (p.key) out.push({ what: `${qName(p.d.quarter)} ends`, level: p.d.left > 0 ? `${p.d.left} session${p.d.left === 1 ? '' : 's'} left` : 'Trading complete', dist: `Likely profit ₹${num(p.d.lo, 0)} to ${num(p.d.hi, 0)} Cr` });
+    if (p.key) out.push({ what: `${qName(p.d.quarter)} ${p.d.due ? 'results' : 'ends'}`, level: p.d.due ? `Due by ${fmt.dayMonth(p.d.due)}` : p.d.left > 0 ? `${p.d.left} session${p.d.left === 1 ? '' : 's'} left` : 'Trading complete', dist: `Likely profit ₹${num(p.d.lo, 0)} to ${num(p.d.hi, 0)} Cr` });
     if (book && book.held) out.push({ what: `${book.held} paper spread${book.held === 1 ? '' : 's'} close`, level: fmt.day(book.exit), dist: book.mtm === null ? '' : `Marked at ${book.mtm < 0 ? '−' : ''}₹${num(Math.abs(book.mtm), 0)}` });
     return out;
   }
@@ -687,7 +665,7 @@
              mean: n ? track.reduce((a, t) => a + t.n * t.mean_ret, 0) / n * 100 : null, wins: Math.round(track.reduce((a, t) => a + t.n * t.hit, 0)) };
   }
 
-  MCX.signalsModel = { trendOf, stretchOf, turnsIn, likeToday, profitOf, valueOf, valueRows, valueRecord, chainOf, chainLede, levelsOf, ANSWERS, bookOf, VIEW_RULES_FIXED, VTREND, VPRICE, SCORE, HOT, COLD, W, streak, cushion, changes, momLede, overlayText, forward, contributions, ensLede, ecmText, pill,
+  MCX.signalsModel = { trendOf, stretchOf, turnsIn, likeToday, valueOf, valueRows, valueRecord, chainOf, chainLede, levelsOf, ANSWERS, bookOf, VIEW_RULES_FIXED, VTREND, VPRICE, SCORE, HOT, COLD, W, streak, cushion, changes, momLede, overlayText, forward, contributions, ensLede, ecmText, pill,
                        MOM_RULES_FIXED, afterRules, inStudy, tradeBacktest, momCaveat,
                        COMPOSITE, REGIME, OVERLAY, ECM, ACTIVITY, optLede, legsText, trackRows, mergeVariants, recKey, posKey, variantText, eventStat, BOOK, BAND, bandHead, snapRow, fitOk, turnUpText,
                        gaugeX, stateRuns, calcLine, bandMethodText, BAND_VIEWS, viewRows, bandThrough, bandDateText,
@@ -864,8 +842,8 @@
       const done = p => (p === 0 ? 'At the start' : p === 1 ? 'At the end' : `${num(p * 100, 0)}% through`);
       return [`The model puts ${esc(d.quarter)} profit at <strong>₹${num(d.pat, 1)} Cr</strong>, most likely between ₹${num(d.lo, 0)} and ${num(d.hi, 0)} Cr. ${esc(pv.quarter)} reported ₹${num(pv.pat_cr, 0)} Cr.`
         + (over ? ` F&amp;O revenue booked so far, ₹${num(d.booked, 0)} Cr, already tops all of ${qName(pv.quarter)} (₹${num(pv.fo_revenue_cr, 0)} Cr).` : ''),
-        `<p class="note">₹ crore after tax. Hatched: this quarter’s projection, with its likely range. <a href="#/value/quarter">Open Quarter</a></p>`,
-        `<h3>How often it called the direction</h3><p class="sec-sub">Profit up or down on the quarter before, from past projections. This quarter is ${num(d.done, 0)}% through</p>`
+        `<p class="note">₹ crore after tax. Hatched: ${d.due ? qName(d.quarter) : 'this quarter'}’s projection, with its likely range. <a href="#/value/quarter">Open Quarter</a></p>`,
+        `<h3>How often it called the direction</h3><p class="sec-sub">Profit up or down on the quarter before, from past projections. ${d.due ? qName(d.quarter) : 'This quarter'} is ${num(d.done, 0)}% through</p>`
         + (d.record.length ? '<div class="table-scroll"><table class="v2-table sv-rec"><thead><tr><th scope="col">Projection made</th><th scope="col">Right</th></tr></thead><tbody>'
           + d.record.map(r => `<tr><th scope="row">${done(r.point)}</th><td>${r.ok} of ${r.n}</td></tr>`).join('') + '</tbody></table></div>' : '')
         + '<p class="note"><strong>Small sample.</strong> A handful of quarters. It says whether profit is growing, not whether the share will rise.</p>'];

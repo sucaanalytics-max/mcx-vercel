@@ -390,11 +390,16 @@ check('signals: verdict names exist in lib/strategy_bands.py', M.SIGNAL_RULES.ev
     non_fo: { pat_projected_cr: (lo + hi) / 2, pat_low_cr: lo, pat_high_cr: hi }, runrate_backtest: { rows: [
       { quarter: 'Q4 FY26', point: 0.5, pat_projected_cr: 105, reported_pat_cr: 130 }, { quarter: 'Q2 FY27', point: 0.5, pat_projected_cr: 150, reported_pat_cr: 200 },
       { quarter: 'Q2 FY27', point: 0, pat_projected_cr: null, reported_pat_cr: 200 }, { quarter: 'Q1 FY26', point: 0, pat_projected_cr: 1, reported_pat_cr: 100 }] }, ...o });
-  check('profit: the whole range has to clear the last reported quarter', [[201, 220], [200, 220], [180, 200], [180, 199]].map(([a, b]) => M.profitOf(qtr(a, b)).key), ['YES', 'CLOSE', 'CLOSE', 'NO']);
-  const pf = M.profitOf(qtr(210, 230));
+  check('profit: the whole range has to clear the last reported quarter', [[201, 220], [200, 220], [180, 200], [180, 199]].map(([a, b]) => MCX.profit.of(qtr(a, b)).key), ['YES', 'CLOSE', 'CLOSE', 'NO']);
+  const pf = MCX.profit.of(qtr(210, 230));
   check('profit: against the last quarter and the same quarter a year ago', [pf.prev.quarter, r2(pf.onPrev), pf.ago.quarter, r2(pf.onAgo), pf.left], ['Q2 FY27', 10, 'Q3 FY26', 100, 7]);
   check('profit: direction record leaves out quarters with no projection or no quarter before', pf.record, [{ point: 0.5, ok: 1, n: 2 }]);
-  check('profit: a new quarter with no projection, no feed', [M.profitOf(qtr(1, 2, { non_fo: null, current_quarter: { quarter: 'Q3 FY27', q_num: 3, fy: 'FY27', pat_projected_cr: null, pat_low_cr: null, pat_high_cr: null } })), M.profitOf(null)], [null, null]);
+  // Until a finished quarter's results are entered it is the one to judge, not the quarter just started
+  const jan = qtr(150, 260, { awaiting: { current_quarter: { quarter: 'Q3 FY27', q_num: 3, fy: 'FY27', trading_days_total: 65, trading_days_elapsed: 65, completion_pct: 100, revenue_actual_cr: 320, results_due: '2027-02-14' }, non_fo: { pat_projected_cr: 215, pat_low_cr: 205, pat_high_cr: 225 } } });
+  jan.current_quarter = { ...jan.current_quarter, quarter: 'Q4 FY27', q_num: 4, trading_days_elapsed: 2 };
+  check('profit: a finished quarter leads until its results are in', (p => [p.key, p.quarter, p.left, p.due, p.prev.quarter])(MCX.profit.of(jan)), ['YES', 'Q3 FY27', 0, '2027-02-14', 'Q2 FY27']);
+  check('profit: the running quarter, on request, against the finished one\'s estimate', (p => [p.key, p.quarter, p.prev.quarter, p.prev.pat_cr, p.due, p.ago.quarter])(MCX.profit.of(jan, true)), ['CLOSE', 'Q4 FY27', 'Q3 FY27', 215, null, 'Q4 FY26']);
+  check('profit: a new quarter with no projection, no feed', [MCX.profit.of(qtr(1, 2, { non_fo: null, current_quarter: { quarter: 'Q3 FY27', q_num: 3, fy: 'FY27', pat_projected_cr: null, pat_low_cr: null, pat_high_cr: null } })), MCX.profit.of(null)], [null, null]);
 
   const vRow = (date, price, base = 100) => ({ date, price, fair_bear: base * 0.8, fair_base: base, fair_bull: base * 1.2 });
   const valn = (o = {}) => ({ snapshot: { latest_price: 110, latest_price_date: day(79), fair_value: { bear: 80, base: 100, bull: 120 },

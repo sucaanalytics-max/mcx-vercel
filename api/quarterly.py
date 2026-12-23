@@ -413,7 +413,7 @@ def _reported_on(a):
     """The date a quarter's results were public (its "reported" date, else SEBI's deadline)."""
     if a.get("reported"):
         return date.fromisoformat(a["reported"])
-    return date.fromisoformat(a["end"]) + timedelta(days=RESULTS_DEADLINE_DAYS[a["q_num"]])
+    return _results_due(a["q_num"], date.fromisoformat(a["end"]))
 
 
 def _pct(xs, p):
@@ -530,6 +530,98 @@ def _range(value, band):
     return round(value / (1 + q90), 1), round(value / (1 + q10), 1)
 
 
+def _results_due(q_num, q_end):
+    """SEBI's deadline for a quarter's results."""
+    return q_end + timedelta(days=RESULTS_DEADLINE_DAYS[q_num])
+
+
+def _quarter_view(bounds, now, rows, fo, rbt, read_prior, errors):
+    """(current_quarter, non_fo, _project's output): one quarter as the page shows it at `now`.
+    bounds: _get_quarter_bounds; rows: its daily rows; rbt: _runrate_backtest, for the ranges."""
+    q_label, q_num, fy, q_start, q_end = bounds
+    pr = _project(q_start, q_end, q_num, now, rows, QUARTERLY_ACTUALS, fo, read_prior, errors)
+    daily_rows, total_rev, completion = pr["daily_rows"], pr["total_rev"], pr["completion"]
+    elapsed_trading, remaining_trading, total_trading = pr["elapsed"], pr["remaining_trading"], pr["total"]
+    expenses_proj, pat_proj = pr["expenses"], pr["pat"]
+    pat_margin = round(pat_proj / total_rev * 100, 1) if total_rev > 0 else 0
+    seasonal_adj = Q4_EXPENSE_ADJ_CR if q_num == 4 else 0
+
+    # Ranges: the 10th-90th percentile of past errors at this completion (run-rate backtest)
+    bands = {key: _band_at(rbt, key, completion) for key in BAND_SERIES}
+    if any(v is None for v in bands.values()):
+        errors.append("run-rate backtest unavailable: ranges use the old uncalibrated ±(2% + 18% × sessions left)")
+        u = 0.02 + 0.18 * (1 - completion)
+        bands = {key: (v if v is not None else (-u, u)) for key, v in bands.items()}
+    rev_low, rev_high = _range(total_rev, bands["fo_revenue"])
+    pat_low, pat_high = _range(pat_proj, bands["pat_fo"])
+    band = {
+        "method": "10th-90th percentile of the run-rate backtest's errors at this completion, linear between "
+                  "measured points: projection ÷ (1 + q90) to projection ÷ (1 + q10)",
+        "completion": round(completion, 4),
+        "calibrated": rbt is not None and all(_band_at(rbt, k, completion) is not None for k in BAND_SERIES),
+        "errors": {key: {"q10": round(v[0], 4), "q90": round(v[1], 4)} for key, v in bands.items()},
+        "quarters": rbt["quarters"] if rbt else [],
+        "n": {key: [p[key]["n"] for p in rbt["points"]] for key in BAND_SERIES} if rbt else {},
+        "points": list(BAND_POINTS),
+    }
+
+    # ── Revenue basis including estimated non-F&O revenue ──
+    non_fo = None
+    if pr["rev_all"] is not None:
+        rev_b, exp_b, pat_b = pr["rev_all"], pr["expenses_all"], pr["pat_all"]
+        lo_b, hi_b = _range(rev_b, bands["revenue"])
+        plo_b, phi_b = _range(pat_b, bands["pat"])
+        non_fo = {
+            "share": round(pr["share"], 4), "share_from": pr["share_from"], "fallback": pr["share_fallback"],
+            "estimate_cr": round(total_rev * pr["share"], 1),
+            "revenue_projected_cr": round(rev_b, 1),
+            "revenue_low_cr": lo_b, "revenue_high_cr": hi_b,
+            "expenses_projected_cr": round(exp_b, 1),
+            "pat_projected_cr": round(pat_b, 1),
+            "pat_low_cr": plo_b, "pat_high_cr": phi_b,
+            "pat_margin_pct": round(pat_b / rev_b * 100, 1),
+        }
+
+    # Daily series for chart
+    cumul = 0
+    daily_series = []
+    for r in daily_rows:
+        cumul += r["total_rev_cr"]
+        daily_series.append({
+            "date": r["trading_date"],
+            "rev_cr": round(r["total_rev_cr"], 2),
+            "cumul_cr": round(cumul, 2),
+        })
+
+    q_month = ["", "Jun", "Sep", "Dec", "Mar"][q_num]
+    current_quarter = {
+        "quarter": q_label, "label": f"{q_month} {q_end.year}",
+        "q_num": q_num, "fy": fy,
+        "trading_days_elapsed": elapsed_trading,
+        "trading_days_total": total_trading,
+        "trading_days_remaining": remaining_trading,
+        "today_status": pr["today_status"],
+        "today_in_remaining": pr["today_status"] in ("pre_open", "live", "closed_awaiting_eod"),
+        "missing_dates": pr["missing_dates"],
+        "rows_through": daily_rows[-1]["trading_date"] if daily_rows else None,
+        "revenue_actual_cr": pr["actual_rev"],
+        "revenue_daily_avg_cr": pr["daily_avg"],
+        "revenue_ma10_cr": pr["ma10"],
+        "revenue_projected_cr": total_rev,
+        "revenue_low_cr": rev_low, "revenue_high_cr": rev_high,
+        "expenses_projected_cr": expenses_proj,
+        "pat_projected_cr": pat_proj,
+        "pat_low_cr": pat_low, "pat_high_cr": pat_high,
+        "pat_margin_pct": pat_margin,
+        "completion_pct": round(completion * 100, 1),
+        "band": band,
+        "daily_series": daily_series,
+        "results_due": _results_due(q_num, q_end).isoformat(),
+        "seasonal_adj_cr": seasonal_adj,
+    }
+    return current_quarter, non_fo, pr
+
+
 # ─── Main computation ────────────────────────────────────────────────────────
 
 def generate_quarterly(today=None, now=None):
@@ -550,7 +642,7 @@ def generate_quarterly(today=None, now=None):
             "q_num": a["q_num"], "fy": a["fy"],
             "revenue_cr": a["revenue_cr"], "expenses_cr": a["expenses_cr"],
             "pat_cr": a["pat_cr"], "pat_margin_pct": margin,
-            "is_actual": True,
+            "is_actual": True, "reported": a.get("reported"),   # results date, where known
         })
 
     # Fetch daily revenue for current quarter
@@ -599,90 +691,36 @@ def generate_quarterly(today=None, now=None):
             f"&order=trading_date.desc&limit=10"
         )
 
-    pr = _project(q_start, q_end, q_num, now, fetched, QUARTERLY_ACTUALS, fo, read_prior, errors)
-    daily_rows, total_rev, completion = pr["daily_rows"], pr["total_rev"], pr["completion"]
-    elapsed_trading, remaining_trading, total_trading = pr["elapsed"], pr["remaining_trading"], pr["total"]
+    current_quarter, non_fo, pr = _quarter_view((q_label, q_num, fy, q_start, q_end), now, fetched, fo, rbt, read_prior, errors)
     alpha, beta, r_sq, pat_fit = pr["alpha"], pr["beta"], pr["r_sq"], pr["pat_fit"]
-    expenses_proj, pat_proj = pr["expenses"], pr["pat"]
-    pat_margin = round(pat_proj / total_rev * 100, 1) if total_rev > 0 else 0
-    seasonal_adj = Q4_EXPENSE_ADJ_CR if q_num == 4 else 0
-
-    # Ranges: the 10th-90th percentile of past errors at this completion (run-rate backtest)
-    bands = {key: _band_at(rbt, key, completion) for key in BAND_SERIES}
-    if any(v is None for v in bands.values()):
-        errors.append("run-rate backtest unavailable: ranges use the old uncalibrated ±(2% + 18% × sessions left)")
-        u = 0.02 + 0.18 * (1 - completion)
-        bands = {key: (v if v is not None else (-u, u)) for key, v in bands.items()}
-    rev_low, rev_high = _range(total_rev, bands["fo_revenue"])
-    pat_low, pat_high = _range(pat_proj, bands["pat_fo"])
-    band = {
-        "method": "10th-90th percentile of the run-rate backtest's errors at this completion, linear between "
-                  "measured points: projection ÷ (1 + q90) to projection ÷ (1 + q10)",
-        "completion": round(completion, 4),
-        "calibrated": rbt is not None and all(_band_at(rbt, k, completion) is not None for k in BAND_SERIES),
-        "errors": {key: {"q10": round(v[0], 4), "q90": round(v[1], 4)} for key, v in bands.items()},
-        "quarters": rbt["quarters"] if rbt else [],
-        "n": {key: [p[key]["n"] for p in rbt["points"]] for key in BAND_SERIES} if rbt else {},
-        "points": list(BAND_POINTS),
-    }
-
-    # ── Revenue basis including estimated non-F&O revenue ──
-    non_fo = None
-    if pr["rev_all"] is not None:
-        rev_b, exp_b, pat_b = pr["rev_all"], pr["expenses_all"], pr["pat_all"]
-        lo_b, hi_b = _range(rev_b, bands["revenue"])
-        plo_b, phi_b = _range(pat_b, bands["pat"])
-        non_fo = {
-            "share": round(pr["share"], 4), "share_from": pr["share_from"], "fallback": pr["share_fallback"],
-            "estimate_cr": round(total_rev * pr["share"], 1),
-            "revenue_projected_cr": round(rev_b, 1),
-            "revenue_low_cr": lo_b, "revenue_high_cr": hi_b,
-            "expenses_projected_cr": round(exp_b, 1),
-            "pat_projected_cr": round(pat_b, 1),
-            "pat_low_cr": plo_b, "pat_high_cr": phi_b,
-            "pat_margin_pct": round(pat_b / rev_b * 100, 1),
-        }
     for a in actuals_resp:
         f = fo.get(a["quarter"])
         if f:
             a["fo_revenue_cr"] = f["fo_cr"] if f["complete"] else None
             a["non_fo_share"] = f["share"]
 
-    # Daily series for chart
-    cumul = 0
-    daily_series = []
-    for r in daily_rows:
-        cumul += r["total_rev_cr"]
-        daily_series.append({
-            "date": r["trading_date"],
-            "rev_cr": round(r["total_rev_cr"], 2),
-            "cumul_cr": round(cumul, 2),
-        })
-
-    q_month = ["", "Jun", "Sep", "Dec", "Mar"][q_num]
-    current_quarter = {
-        "quarter": q_label, "label": f"{q_month} {today.year}",
-        "q_num": q_num, "fy": fy,
-        "trading_days_elapsed": elapsed_trading,
-        "trading_days_total": total_trading,
-        "trading_days_remaining": remaining_trading,
-        "today_status": pr["today_status"],
-        "today_in_remaining": pr["today_status"] in ("pre_open", "live", "closed_awaiting_eod"),
-        "missing_dates": pr["missing_dates"],
-        "rows_through": daily_rows[-1]["trading_date"] if daily_rows else None,
-        "revenue_actual_cr": pr["actual_rev"],
-        "revenue_daily_avg_cr": pr["daily_avg"],
-        "revenue_ma10_cr": pr["ma10"],
-        "revenue_projected_cr": total_rev,
-        "revenue_low_cr": rev_low, "revenue_high_cr": rev_high,
-        "expenses_projected_cr": expenses_proj,
-        "pat_projected_cr": pat_proj,
-        "pat_low_cr": pat_low, "pat_high_cr": pat_high,
-        "pat_margin_pct": pat_margin,
-        "completion_pct": round(completion * 100, 1),
-        "band": band,
-        "daily_series": daily_series,
-    }
+    # ── A finished quarter whose results are not entered yet ────────────────
+    # From its last day until QUARTERLY_ACTUALS has it (up to 45-60 days) the current quarter is
+    # already the next one. Without this block the finished quarter was in neither the page nor
+    # the year's total. Its figures are the projection with every session done.
+    awaiting = None
+    done = _get_quarter_bounds(q_start - timedelta(days=1))
+    if done[0] not in {a["quarter"] for a in QUARTERLY_ACTUALS} and done[3].isoformat() > QUARTERLY_ACTUALS[-1]["end"]:
+        try:
+            rows = supabase_read(
+                "mcx_daily_revenue",
+                f"?select=trading_date,total_rev_cr,source"
+                f"&trading_date=gte.{done[3].isoformat()}&trading_date=lte.{done[4].isoformat()}"
+                f"&order=trading_date.asc&limit=100"
+            )
+            rows = [r for r in rows if r.get("total_rev_cr") and r["total_rev_cr"] > 0]
+            if rows:
+                cq_done, nf_done, _ = _quarter_view(done, now, rows, fo, rbt, lambda: [], errors)
+                awaiting = {"current_quarter": cq_done, "non_fo": nf_done}
+            else:
+                errors.append(f"{done[0]} awaits results but has no daily rows")
+        except Exception as e:
+            errors.append(f"{done[0]} (awaiting results): {e}")
 
     # ── Full-year projection (fiscal-year generic) ──────────────────────────
     # Target the current FY once it has any reported quarter; until then show the
@@ -707,7 +745,7 @@ def generate_quarterly(today=None, now=None):
         if non_fo:
             q_rev, q_pat, q_basis = non_fo["revenue_projected_cr"], non_fo["pat_projected_cr"], "all"
         else:
-            q_rev, q_pat, q_basis = total_rev, pat_proj, "fo"
+            q_rev, q_pat, q_basis = current_quarter["revenue_projected_cr"], current_quarter["pat_projected_cr"], "fo"
             errors.append("non-F&O share unavailable: full-year projection uses F&O revenue only")
         fy_total_rev = round(fy_actual_rev + q_rev, 1)
         fy_total_pat = round(fy_actual_pat + q_pat, 1)
@@ -716,6 +754,14 @@ def generate_quarterly(today=None, now=None):
         fy_total_rev = round(float(fy_actual_rev), 1)
         fy_total_pat = round(float(fy_actual_pat), 1)
         projected_q = None
+    awaiting_q = None
+    if awaiting and awaiting["current_quarter"]["fy"] == target_fy:
+        cq_done, nf_done = awaiting["current_quarter"], awaiting["non_fo"]
+        src = nf_done or cq_done
+        awaiting_q = {"quarter": cq_done["quarter"], "pat_cr": src["pat_projected_cr"],
+                      "revenue_cr": src["revenue_projected_cr"], "basis": "all" if nf_done else "fo"}
+        fy_total_rev = round(fy_total_rev + awaiting_q["revenue_cr"], 1)
+        fy_total_pat = round(fy_total_pat + awaiting_q["pat_cr"], 1)
     fy_eps = round(fy_total_pat / DILUTED_SHARES_CR, 2)
     fy_is_complete = (len(fy_actuals) == 4) and not project_current
 
@@ -724,6 +770,7 @@ def generate_quarterly(today=None, now=None):
         "is_complete": fy_is_complete,
         "quarters_actual": [{"quarter": a["quarter"], "pat_cr": a["pat_cr"],
                              "revenue_cr": a["revenue_cr"]} for a in fy_actuals],
+        "awaiting_quarter": awaiting_q,      # finished, results not entered yet; in the totals
         "projected_quarter": projected_q,   # None when the FY is complete
         "q4_projected": projected_q,         # back-compat alias (may be None)
         "fy_revenue_cr": fy_total_rev,
@@ -737,11 +784,12 @@ def generate_quarterly(today=None, now=None):
         "as_of": now_ist().strftime("%Y-%m-%d %H:%M IST"),
         "actuals": actuals_resp,
         "current_quarter": current_quarter,
+        "awaiting": awaiting,       # a finished quarter without results, same shape; None otherwise
         "expense_model": {
             "method": "ols_regression_seasonal",
             "fixed_cr": alpha,
             "variable_pct": round(beta * 100, 1),
-            "seasonal_adj_cr": seasonal_adj,
+            "seasonal_adj_cr": current_quarter["seasonal_adj_cr"],
             "pat_intercept_cr": pat_fit[0],
             "pat_slope": pat_fit[1],
             "pat_method": "PAT = intercept + slope × (revenue − expenses), least squares on reported quarters",

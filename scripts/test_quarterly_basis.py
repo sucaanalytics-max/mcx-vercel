@@ -92,7 +92,9 @@ check("PAT fit skips loss quarters", q._fit_pat_model(LINE + [{"revenue_cr": 60,
 
 # generate_quarterly on the real actuals: F&O history at 90% of reported revenue in every
 # quarter, Q2 FY27 at ₹11/session. The model's projection (non_fo) is F&O ÷ 0.9, and the
-# full-year total adds that projection, not the F&O-only one, to the reported quarters.
+# full-year total adds that projection, not the F&O-only one, to the reported quarters. On
+# 30 Oct 2026 Q2 FY27 had finished but was not reported: it counts too (until 23 Dec 2026 the
+# total left it out).
 q.QUARTERLY_ACTUALS = ACTUALS
 hist = []
 for a in ACTUALS:
@@ -108,7 +110,43 @@ check("model revenue = F&O sum ÷ the F&O-to-reported ratio", round(nf["revenue_
 check("model PAT above F&O-only PAT", nf["pat_projected_cr"] > cq["pat_projected_cr"], True)
 check("full year adds the quarter including non-F&O",
       (fy["projected_quarter"]["basis"], fy["projected_quarter"]["pat_cr"], fy["fy_pat_cr"]),
-      ("all", nf["pat_projected_cr"], round(413 + nf["pat_projected_cr"], 1)))
+      ("all", nf["pat_projected_cr"], round(413 + res["awaiting"]["non_fo"]["pat_projected_cr"] + nf["pat_projected_cr"], 1)))
+
+# ── A finished quarter stays until its results are entered ──
+aw = res["awaiting"]
+check("the finished quarter, every session done", (aw["current_quarter"]["quarter"], aw["current_quarter"]["label"], aw["current_quarter"]["completion_pct"], aw["current_quarter"]["trading_days_remaining"]),
+      ("Q2 FY27", "Sep 2026", 100.0, 0))
+check("its F&O revenue is the sum of its rows", round(aw["current_quarter"]["revenue_projected_cr"], 1), round(11.0 * len(q2), 1))
+check("results due by SEBI's 45 days, 60 after March", (aw["current_quarter"]["results_due"], q._results_due(4, date(2027, 3, 31)).isoformat()), ("2026-11-14", "2027-05-30"))
+check("the year lists it apart from reported and running quarters",
+      ([x["quarter"] for x in fy["quarters_actual"]], fy["awaiting_quarter"]["quarter"], fy["projected_quarter"]["quarter"]), (["Q1 FY27"], "Q2 FY27", "Q3 FY27"))
+
+by_quarter = lambda rows: (lambda table, params, **kw: [r for r in rows if params.split("trading_date=gte.")[1][:10] <= r["trading_date"] <= params.split("trading_date=lte.")[1][:10]]
+                           if "trading_date=gte." in params else [r for r in rows if r["trading_date"] < params.split("trading_date=lt.")[1][:10]][::-1][:10])
+year = [dict(r, source="mcx_relay_eod") for r in daily("2026-07-01", "2027-04-09", 11.0)]
+q.supabase_read = by_quarter(year)
+last = q.generate_quarterly(now=q.datetime(2026, 9, 30, 23, 59))
+next_ = q.generate_quarterly(now=q.datetime(2026, 10, 5, 12))
+check("nothing awaits results on the quarter's last day", (last["awaiting"], last["fy_projection"]["awaiting_quarter"]), (None, None))
+same = ("revenue_projected_cr", "pat_projected_cr", "pat_low_cr", "pat_high_cr")
+check("overnight the finished quarter keeps its figures", [next_["awaiting"]["non_fo"][k] for k in same], [last["non_fo"][k] for k in same])
+check("...and stays in the year", next_["fy_projection"]["fy_pat_cr"], round(last["fy_projection"]["fy_pat_cr"] + next_["non_fo"]["pat_projected_cr"], 1))
+R = lambda quarter, n, start, end: {"quarter": quarter, "label": "", "fy": "FY27", "q_num": n, "start": start, "end": end, "revenue_cr": 800, "expenses_cr": 189, "pat_cr": 455}
+q.QUARTERLY_ACTUALS = ACTUALS + [R("Q2 FY27", 2, "2026-07-01", "2026-09-30")]
+got = q.generate_quarterly(now=q.datetime(2026, 11, 3, 12))
+check("once its results are entered, nothing awaits", (got["awaiting"], got["fy_projection"]["fy_pat_cr"]), (None, round(413 + 455 + got["non_fo"]["pat_projected_cr"], 1)))
+q.QUARTERLY_ACTUALS = q.QUARTERLY_ACTUALS + [R("Q3 FY27", 3, "2026-10-01", "2026-12-31")]
+apr = q.generate_quarterly(now=q.datetime(2027, 4, 9, 12))
+f27 = apr["fy_projection"]
+check("April: Q4 awaits, and the year is still FY27 with all four quarters",
+      (apr["current_quarter"]["quarter"], apr["awaiting"]["current_quarter"]["quarter"], apr["awaiting"]["current_quarter"]["seasonal_adj_cr"], apr["expense_model"]["seasonal_adj_cr"],
+       f27["fy"], f27["projected_quarter"], f27["is_complete"], f27["fy_pat_cr"]),
+      ("Q1 FY28", "Q4 FY27", q.Q4_EXPENSE_ADJ_CR, 0, "FY27", None, False, round(413 + 455 + 455 + apr["awaiting"]["non_fo"]["pat_projected_cr"], 1)))
+q.supabase_read = lambda table, params, **kw: by_quarter(year)(table, params) if "gte.2027-04" in params else []
+none = q.generate_quarterly(now=q.datetime(2027, 4, 9, 12))
+check("a finished quarter with no rows is reported as a problem", (none["awaiting"], [e for e in none["errors"] if "awaits" in e]), (None, ["Q4 FY27 awaits results but has no daily rows"]))
+q.QUARTERLY_ACTUALS = ACTUALS
+q.supabase_read = lambda table, params, **kw: q2
 check("no basis error when the share is sound", [e for e in res["errors"] if "non-F&O" in e], [])
 
 def no_history(table, params, **kw):

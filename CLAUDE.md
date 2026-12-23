@@ -72,9 +72,9 @@ scripts/        Local jobs, never deployed (.vercelignore)
   launchd/          plists + install.sh (logs: ~/Library/Logs/mcx/)
   run_tests.sh, mcx_uv.sh, mcx_python.sh, freshness_scan.py, project_sweep.py,
   health_monitor.py (run by .github/workflows/health-monitor.yml, stdlib only)
-  test_*.py / test_*_js.js   self-checking tests (run_tests.sh runs them all)
-research/       one-off studies (not scheduled, not deployed)
-docs/           write-ups (not deployed); tasks/  todo + reports (not deployed)
+  test_*.py / test_*_js.js   self-checking tests
+research/       one-off studies (not deployed)
+docs/           write-ups; tasks/  todo + reports (not deployed)
 .claude/        agents, commands (freshness-check, project-steward), manifest
 .github/        workflows/health-monitor.yml (the only GitHub Action)
 ```
@@ -180,7 +180,8 @@ table, for backtests; history starts when
   analytics, `exchange_dashboard` for Trends and Seasonality); the full payload
   stays the default. Commodities reads `commodity_dashboard?range=2Y` once and
   its chips slice it in the browser.
-- **Trend rule** (Signals, Revenue): `MCX.trend`, `core.js`.
+- **Shared rules** in `core.js`: `MCX.trend` (Signals, Revenue), `MCX.profit` (Signals,
+  Quarter). `awaiting`: a finished quarter, no results yet.
 - **Frontend fetches**: `fetchRanged` caches per URL; the 2-minute refresh
   drops only `exchange_dashboard` views (and anything over 30 min old).
   `view=home` loads on Today (off Today only before the open, for the header);
@@ -188,8 +189,8 @@ table, for backtests; history starts when
   on screen if it dropped a view that page reads (`MCX.router.refreshed`).
 - **Freshness labels**: each page but Today ends its kicker with "data to
   <date>" (`MCX.fresh` in `core.js`), amber when behind; `MCX.fresh.GRACE`
-  mirrors `grace_days` in `lib/freshness.py` (tested). On-screen errors are
-  plain (`MCX.ui.fail`); details go to the console.
+  mirrors `grace_days` in `lib/freshness.py` (tested). Errors on screen:
+  `MCX.ui.fail`.
 - The **production checkout is the Dropbox folder** that launchd runs. Never
   switch branches there; work in a worktree. One PR per change; the user merges.
 - **Do not write production data** (backfills, deletes, SQL) without asking.
