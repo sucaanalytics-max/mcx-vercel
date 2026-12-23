@@ -65,7 +65,7 @@ for d, want in [("2026-01-14", "HIGH"), ("2026-01-15", A), ("2026-01-16", "EXPIR
                 ("2026-12-16", "HIGH"), ("2026-12-17", A), ("2026-12-18", "EXPIRY"),
                 ("2027-06-17", "HIGH"), ("2027-06-18", "US_HOLIDAY"), ("2027-06-21", "EXPIRY"),
                 # precedence: an FOMC day stays HIGH; NatGas / CPI / NFP stay MEDIUM
-                ("2026-03-18", "HIGH"), ("2026-06-17", "HIGH"), ("2026-12-14", "MEDIUM"), ("2026-12-24", "MEDIUM")]:
+                ("2026-03-18", "HIGH"), ("2026-06-17", "HIGH"), ("2026-12-14", "MEDIUM"), ("2026-11-24", "MEDIUM")]:
     check(f"{d} is {want}", m.get_day_type(dt(d)) == want, m.get_day_type(dt(d)))
 check("the session after the options expiry is its own type, at 0.92 like EXPIRY",
       m.DAY_MULTIPLIER[A] == 0.92 and A in m.DAY_DESCRIPTION and m.calc_uncertainty(0.5, A) == m.calc_uncertainty(0.5, "MEDIUM"))

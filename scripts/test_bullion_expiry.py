@@ -59,14 +59,14 @@ check("BULLION_OPTIONS_EXPIRIES is both lists", cal.BULLION_OPTIONS_EXPIRIES
 print("\n[2] day types")
 for d, want in [("2026-10-27", B), ("2026-10-30", B), ("2026-11-27", B),   # silver, gold, both
                 ("2026-12-28", B), ("2026-12-31", B), ("2027-01-25", B), ("2027-01-29", B),
-                # a day already typed keeps it: FOMC / GDP days stay HIGH, NatGas / CPI / NFP MEDIUM
-                ("2026-08-31", "HIGH"), ("2026-07-29", "HIGH"), ("2026-09-25", "MEDIUM"), ("2026-04-30", "MEDIUM"),
+                # FOMC / GDP days stay HIGH; a NatGas expiry or US jobs day gives way (23 Dec 2026)
+                ("2026-08-31", "HIGH"), ("2026-07-29", "HIGH"), ("2026-09-25", B), ("2026-04-30", B),
                 # around them nothing changes
                 ("2026-10-26", "LOW"), ("2026-10-29", "LOW"), ("2026-12-29", "LOW"), ("2026-12-30", "LOW")]:
     check(f"{d} is {want}", m.get_day_type(dt(d)) == want, m.get_day_type(dt(d)))
 n_low = sum(m.get_day_type(dt(d)) == B for d in cal.BULLION_OPTIONS_EXPIRIES if "2026-02" <= d <= "2026-11-30")
-check("Feb-Nov 2026: 13 of the 19 expiry dates are BULLION_EXPIRY (3 HIGH, 3 MEDIUM)",
-      n_low == 13, n_low)
+check("Feb-Nov 2026: 16 of the 19 expiry dates are BULLION_EXPIRY (3 HIGH)",
+      n_low == 16, n_low)
 
 print("\n[3] the multiplier and what uses it")
 check("1.10, as the replay chose", m.DAY_MULTIPLIER[B] == 1.10)

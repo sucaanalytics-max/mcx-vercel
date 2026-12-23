@@ -243,9 +243,28 @@ def bucket_labels(d=None):
 #     better and ran +8 to +17% high at 55% in Feb-Jul.
 # 1.10 applied, shrunk toward 1 for the small sample; it still leaves these
 # days 8-19% low before 85%. Re-run as expiry days accumulate. A day already
-# HIGH / MEDIUM / EXPIRY / AFTER_OPT_EXPIRY / US_HOLIDAY keeps that type (of the
-# 19 gold / silver expiry dates in Feb-Nov 2026, 3 HIGH and 3 MEDIUM; 10 of the
-# other 13 had snapshots through the session).
+# HIGH / EXPIRY / AFTER_OPT_EXPIRY / US_HOLIDAY keeps that type; MEDIUM kept it
+# too until 23 Dec 2026 (next note). Of the 19 gold / silver expiry dates in
+# Feb-Nov 2026, 3 were HIGH and 3 MEDIUM; 10 of the other 13 had snapshots
+# through the session.
+#
+# 23 Dec 2026: the 2026 macro dates corrected (_MACRO_EVENTS_BY_YEAR; the figures
+# above used the old ones) and everything re-fitted. Every multiplier is unchanged.
+# Level, 569 days (Oct 2024 - 22 Dec 2026), old dates -> corrected:
+#   HIGH   n=31 1.153 -> n=30 1.112 (95% CI 1.017-1.206); Jan-Jul 2026 1.13, Aug-Dec 1.09
+#   MEDIUM n=31 1.071 -> n=24 0.976 (0.901-1.051)
+#   EXPIRY n=12 0.894 -> 0.880 (0.797-0.962)
+#   AFTER_OPT_EXPIRY n=10 0.851 -> 0.832 (0.740-0.925)
+#   BULLION_EXPIRY n=36 1.038 -> n=39 1.042 (0.955-1.128); LOW n=439
+# Point-in-time replay (research/macro_dates_replay.py), 22 corrected HIGH days,
+# total-revenue MAE averaged over 10 / 25 / 40 / 55 / 70 / 85% of the session:
+#   1.00 8.87, 1.05 7.69, 1.08 7.35, 1.11 7.27, 1.15 7.59, 1.20 8.45. 1.08 and 1.11
+#   are within 1 se nearly everywhere (1.08 better in Aug-Dec by 0.04, 1.11 in
+#   Feb-Jul by 0.26). Held at 1.11. The four replayed days that stopped being HIGH
+#   scored 7.66 with 1.00 and 11.33 with 1.11.
+# BULLION_EXPIRY now outranks MEDIUM: seven of the corrected NatGas expiries would
+# otherwise have lost its 1.10 (28 Dec 2026 among them). On the three such days with
+# usable snapshots 1.00 scored 12.4 and 1.11 9.2: few days, but the same way as above.
 #
 # US_HOLIDAY (Dec 2026): a full or evening-only MCX session on a day the NYSE is
 # shut (lib.calendar.us_market_holidays: MLK, Presidents', Memorial, Juneteenth,
@@ -279,12 +298,12 @@ DAY_MULTIPLIER = {"HIGH": 1.11, "MEDIUM": 1.00, "EXPIRY": 0.92, "AFTER_OPT_EXPIR
                   "BULLION_EXPIRY": 1.10, "US_HOLIDAY": US_HOLIDAY_REVENUE_WEIGHT}   # 0.70, lib.calendar
 US_HOLIDAY_EVENING_FACTOR = 0.55
 DAY_DESCRIPTION = {
-    "HIGH":   "High-event — major macro (RBI/FOMC/Budget/GDP) or CrudeOil options expiry. Observed +14% vs baseline (n=29); 1.11x applied, which projected best.",
-    "MEDIUM": "Medium — NatGas expiry · CPI · NFP. Observed +5% (n=30, not significant); held at 1.0x, as 1.05x projected worse after the morning.",
-    "AFTER_OPT_EXPIRY": "First session after the CrudeOil options expiry, usually about 15% below an ordinary day. Observed -16% vs baseline (n=9); 0.92x applied.",
-    "EXPIRY": "CrudeOil futures expiry, usually about 10% below an ordinary day. Observed -11% vs baseline (n=11); 0.92x applied.",
+    "HIGH":   "High-event — major macro (RBI/FOMC/Budget/GDP) or CrudeOil options expiry. Observed +11% vs baseline (n=30); 1.11x applied, which projected best.",
+    "MEDIUM": "Medium — NatGas expiry · CPI · NFP. Observed -2% (n=24, not significant); held at 1.0x, as 1.05x projected worse.",
+    "AFTER_OPT_EXPIRY": "First session after the CrudeOil options expiry, usually about 15% below an ordinary day. Observed -17% vs baseline (n=10); 0.92x applied.",
+    "EXPIRY": "CrudeOil futures expiry, usually about 10% below an ordinary day. Observed -12% vs baseline (n=12); 0.92x applied.",
     "BULLION_EXPIRY": "Gold or silver options expiry, when their options revenue runs about 4x a normal session's. The projection ran 14-26% low until mid-session on these days (n=10); 1.10x applied.",
-    "LOW":    "No scheduled catalyst — baseline (n=465).",
+    "LOW":    "No scheduled catalyst — baseline (n=439).",
     "US_HOLIDAY": "COMEX / NYMEX shut or closing early for a US market holiday, so the evening session runs thin. Observed -29% vs nearby days (n=15); 0.70x applied, evening buckets at 0.55x.",
 }
 
@@ -344,30 +363,35 @@ def _get_trading_day_before(d: datetime, n: int = 1) -> datetime:
 # when its schedule is published. Years absent here get no macro HIGH/MEDIUM tags
 # (those days fall back to LOW), but the CrudeOil expiry cycle still applies.
 _MACRO_EVENTS_BY_YEAR = {
+    # Corrected 23 Dec 2026 against the official calendars: 11 of the 12 NatGas
+    # expiries ("4th Friday or nearby") and 12 other dates were wrong, 3 were missing.
     2026: {
-        # NatGas expiry (~20th-26th, approximate: 4th Friday or nearby)
-        "natgas": ["2026-01-23", "2026-02-20", "2026-03-20", "2026-04-24",
-                   "2026-05-22", "2026-06-26", "2026-07-24", "2026-08-21",
-                   "2026-09-25", "2026-10-23", "2026-11-20", "2026-12-24"],
-        "fomc":   ["2026-01-29", "2026-03-18", "2026-05-06", "2026-06-17",
+        # MCXCCL's daily margin file (mcx_margin_daily.expiry) from March; Jan and
+        # Feb from broker contract lists, Feb also MCXCCL's due-date-rate circular
+        "natgas": ["2026-01-27", "2026-02-24", "2026-03-26", "2026-04-27",
+                   "2026-05-26", "2026-06-25", "2026-07-28", "2026-08-26",
+                   "2026-09-25", "2026-10-27", "2026-11-24", "2026-12-28"],
+        # The Fed's calendar: the decision day, US date
+        "fomc":   ["2026-01-28", "2026-03-18", "2026-04-29", "2026-06-17",
                    "2026-07-29", "2026-09-16", "2026-10-28", "2026-12-09"],
-        "rbi":    ["2026-02-06", "2026-04-09", "2026-06-05", "2026-08-07",
-                   "2026-10-09", "2026-12-04"],
-        "budget": ["2026-02-02"],
-        "gdp":    ["2026-02-27", "2026-05-29", "2026-08-31", "2026-11-30"],
-        "cpi":    ["2026-01-13", "2026-02-12", "2026-03-12", "2026-04-13",
-                   "2026-05-12", "2026-06-12", "2026-07-14", "2026-08-12",
+        "rbi":    ["2026-02-06", "2026-04-08", "2026-06-05", "2026-08-05",
+                   "2026-10-07", "2026-12-04"],
+        "budget": ["2026-02-02"],   # presented Sun 1 Feb (a special session): the next full one
+        "gdp":    ["2026-02-27", "2026-06-05", "2026-08-31", "2026-11-30"],
+        "cpi":    ["2026-01-12", "2026-02-12", "2026-03-12", "2026-04-13",
+                   "2026-05-12", "2026-06-12", "2026-07-13", "2026-08-12",
                    "2026-09-14", "2026-10-12", "2026-11-12", "2026-12-14"],
-        "nfp":    ["2026-01-09", "2026-03-06", "2026-04-02", "2026-04-30",
-                   "2026-07-10", "2026-09-04", "2026-10-01", "2026-11-06"],
+        # US jobs report, BLS schedule. Left out: 3 Apr and 2 Oct, MCX holidays
+        "nfp":    ["2026-01-09", "2026-02-11", "2026-03-06", "2026-05-08",
+                   "2026-06-05", "2026-07-02", "2026-08-07", "2026-09-04",
+                   "2026-11-06", "2026-12-04"],
     },
     # As published on 23 Dec 2026. Still to come: RBI's and MoSPI's FY28 calendars
     # (about March 2027), for rbi / gdp / cpi from April, and natgas from June.
     2027: {
-        # MCXCCL's daily margin file (mcx_margin_daily.expiry). Left out: 25 Jan and
-        # 25 Mar, also silver options expiries. MEDIUM (1.00x) outranks BULLION_EXPIRY
-        # (1.10x) in get_day_type, so listing them would lower those days' projection.
-        "natgas": ["2027-02-23", "2027-04-27", "2027-05-25"],
+        # MCXCCL's daily margin file (mcx_margin_daily.expiry). 25 Jan and 25 Mar are
+        # also silver options expiries, so they stay BULLION_EXPIRY.
+        "natgas": ["2027-01-25", "2027-02-23", "2027-03-25", "2027-04-27", "2027-05-25"],
         # The Fed's calendar: the decision day, US date. Each is tentative until the
         # meeting before it.
         "fomc":   ["2027-01-27", "2027-03-17", "2027-04-28", "2027-06-09",
@@ -474,14 +498,16 @@ for _yr in sorted({2026, _current_ist_year(), _current_ist_year() + 1}):
 #   10 Dec 2026     gold / silver options expiry days as BULLION_EXPIRY at 1.10
 #                   (first live: 28 Dec 2026). Set to the first full session after
 #                   the merge; move it if the merge is later than 10 Dec.
+#   23 Dec 2026     2026 macro dates corrected, BULLION_EXPIRY above MEDIUM. No session
+#                   from 11 Dec on changes multiplier, so the date stays.
 PROJECTION_MODEL_SINCE = "2026-12-11"
 
 _warn_if_calendar_stale()
 
 
 def get_day_type(dt: datetime) -> str:
-    """Classify a trading day: US_HOLIDAY, HIGH, AFTER_OPT_EXPIRY, MEDIUM, EXPIRY,
-    BULLION_EXPIRY or LOW."""
+    """Classify a trading day: US_HOLIDAY, HIGH, AFTER_OPT_EXPIRY, EXPIRY,
+    BULLION_EXPIRY, MEDIUM or LOW (a CrudeOil expiry on a MEDIUM date is MEDIUM)."""
     date_str = dt.strftime("%Y-%m-%d")
     # A US holiday thins the evening whatever else is scheduled (19 Jun 2026
     # was also a CrudeOil expiry); a morning-only session has no evening.
@@ -491,12 +517,14 @@ def get_day_type(dt: datetime) -> str:
         return "HIGH"
     if date_str in _AFTER_OPT_EVENTS:
         return "AFTER_OPT_EXPIRY"
+    # Above MEDIUM: NatGas futures often expire with silver options, and MEDIUM
+    # carries no multiplier while a gold / silver options expiry does.
+    if date_str in BULLION_OPTIONS_EXPIRIES and date_str not in _EXPIRY_EVENTS:
+        return "BULLION_EXPIRY"
     if date_str in _MEDIUM_EVENTS:
         return "MEDIUM"
     if date_str in _EXPIRY_EVENTS:
         return "EXPIRY"
-    if date_str in BULLION_OPTIONS_EXPIRIES:
-        return "BULLION_EXPIRY"
     return "LOW"
 
 
