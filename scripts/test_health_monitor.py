@@ -12,7 +12,8 @@ The off-machine health monitor (8 Dec 2026, review P0 item 3):
   3. lib.freshness.DOMAINS matches .claude/state/freshness-manifest.json on
      every field the scan reads (Vercel cannot read .claude/).
   4. scripts/health_monitor.py: one retry, opens / updates / closes a single
-     health-alert issue, and a check clears only the kinds it judged.
+     health-alert issue, and a check clears only the kinds it judged; it also
+     alerts when Supabase stops starting the workflow (kind `trigger`).
 
 Pure: Supabase, the clock, HTTP and gh are stubbed.
 """
@@ -236,8 +237,13 @@ def test_endpoint():
 # ── scripts/health_monitor.py ───────────────────────────────────────────────
 
 class FakeGH:
-    def __init__(self, issue=None):
-        self.issue, self.calls = issue, []
+    def __init__(self, issue=None, last=None):
+        self.issue, self.calls, self.last = issue, [], last
+
+    def last_trigger(self):
+        if isinstance(self.last, Exception):
+            raise self.last
+        return self.last
 
     def open_issue(self):
         return self.issue
@@ -392,6 +398,70 @@ def test_monitor_freshness_flow():
           str(calls))
 
 
+def test_monitor_trigger():
+    print("\n[8] the Supabase trigger")
+    URL, logs = hm.DEFAULT_URL, []
+    ago = lambda now, m: now - timedelta(minutes=m)
+    noon = NOW_UTC                                                  # Tue 12:40 IST
+    utc = lambda *a: datetime(*a, tzinfo=timezone.utc)
+
+    check("recent run: judged, fine", hm.judge_trigger(ago(noon, 40), noon) == (True, None))
+    on, why = hm.judge_trigger(ago(noon, 130), noon)
+    check("late on a weekday: a reason, of its own kind", on and hm.kind_of(why) == "trigger" and "Vault" in why, str(why))
+    check("never seen: not judged", hm.judge_trigger(None, noon) == (False, None))
+    before, after = utc(2026, 12, 8, 5, 44), utc(2026, 12, 8, 5, 45)   # 11:14 / 11:15 IST
+    check("overnight gap not judged before 11:15 IST", hm.judge_trigger(utc(2026, 12, 7, 18, 45), before) == (False, None))
+    check("judged from 11:15 IST", hm.judge_trigger(utc(2026, 12, 7, 18, 45), after)[1] is not None)
+    check("11:15 with only the 09:30 run: late", hm.judge_trigger(utc(2026, 12, 8, 4, 0), after)[1] is not None)
+    check("not judged after midnight IST or at the weekend",
+          hm.judge_trigger(ago(noon, 9000), utc(2026, 12, 8, 18, 31)) == (False, None)
+          and hm.judge_trigger(ago(noon, 9000), utc(2026, 12, 12, 7, 0)) == (False, None))
+
+    def run(gh, now, payload=HEALTHY_OPEN, err=None):
+        gh.calls.clear()
+        hm.run(URL, False, gh, fetch_fn=_fetcher(payload, err), now=now, log=logs.append)
+        return [c[0] for c in gh.calls]
+
+    gh = FakeGH(last=ago(noon, 130))
+    check("late: alert opened", run(gh, noon) == ["label", "create"] and set(hm.parse_state(gh.issue["body"])) == {"trigger"})
+    gh.last = ago(noon, 9000)
+    check("still open overnight, when it cannot be judged",
+          run(gh, utc(2026, 12, 8, 19, 0), HEALTHY_CLOSED) == ["edit"] and gh.issue is not None)
+    now = utc(2026, 12, 9, 3, 45)                                   # the daily 09:15 IST run
+    gh.last = ago(now, 0)
+    check("Supabase starts a run again: closed, whatever the hour", run(gh, now, HEALTHY_CLOSED) == ["close"] and gh.issue is None)
+
+    gh = FakeGH(last=ago(noon, 130))
+    run(gh, noon, None, "HTTP 504")
+    check("endpoint down and trigger late: both recorded", set(hm.parse_state(gh.issue["body"])) == {"endpoint", "trigger"})
+    gh = FakeGH(last=RuntimeError("gh api: HTTP 403"))
+    check("GitHub's run list unreadable: the health check still works",
+          run(gh, noon, RELAY_BAD) == ["label", "create"] and set(hm.parse_state(gh.issue["body"])) == {"relay"}
+          and any("trigger not judged" in s for s in logs))
+
+    calls = []
+    class P:
+        returncode, stderr = 0, ""
+        stdout = json.dumps({"workflow_runs": [
+            {"display_title": "health-monitor", "created_at": "2026-12-08T07:00:00Z"},
+            {"display_title": hm.TRIGGER_RUN, "created_at": "2026-12-08T06:30:09Z"},
+            {"display_title": hm.TRIGGER_RUN, "created_at": "2026-12-08T06:00:08Z"}]})
+    real = hm.GH(repo="o/r", run=lambda cmd, **k: calls.append(cmd) or P())
+    check("the newest Supabase run, not a run started by hand", real.last_trigger() == utc(2026, 12, 8, 6, 30, 9))
+    check("gh api takes no --repo", calls[0][:2] == ["gh", "api"] and "--repo" not in calls[0]
+          and "repos/o/r/actions/workflows/health-monitor.yml/runs" in calls[0][2], str(calls))
+    P.stdout = '{"workflow_runs": []}'
+    check("no such run: None", real.last_trigger() is None)
+
+    yml = open(os.path.join(ROOT, ".github", "workflows", "health-monitor.yml")).read()
+    sql = open(os.path.join(ROOT, "scripts", "sql", "create_health_trigger.sql")).read()
+    source = hm.TRIGGER_RUN[len("health-monitor ("):-1]
+    check("run name, SQL and script agree", "format('health-monitor ({0})', inputs.source)" in yml
+          and f"'source', '{source}'" in sql and f"/workflows/{hm.WORKFLOW}/dispatches" in sql)
+    check("Supabase's times are the workflow's", all(yml.count(f'"{c}"') == 1 and sql.count(f"'{c}'") == 1
+          for c in ("0,30 4-18 * * 1-5", "45 18 * * 1-5", "45 3 * * *")))
+
+
 if __name__ == "__main__":
     test_relay_verdict()
     test_compact()
@@ -400,6 +470,7 @@ if __name__ == "__main__":
     test_monitor_fetch()
     test_monitor_issue_flow()
     test_monitor_freshness_flow()
+    test_monitor_trigger()
     if FAILED:
         print(f"\n{len(FAILED)} FAILED: {FAILED}")
         sys.exit(1)

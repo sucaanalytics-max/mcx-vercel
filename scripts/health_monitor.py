@@ -16,6 +16,8 @@ Kinds of failure, by the prefix of each reason the endpoint gives:
              trades: a check with market_open false says nothing about it)
   calendar   a STALE holiday calendar (judged by every check)
   freshness  a stale data domain (judged only by a full check)
+  trigger    Supabase has stopped starting this workflow on time (not from the
+             endpoint: GitHub's list of past runs; see judge_trigger)
 A check clears only the kinds it judged, so the 30-min check never closes an
 issue the daily freshness check opened; while such an issue is open, the
 30-min checks run full so that it closes once the data is fixed. Outside
@@ -33,13 +35,19 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 DEFAULT_URL = "https://mcx-vercel.vercel.app/api/refresh?health=1"
 LABEL = "health-alert"
 TITLE = "MCX health alert"
 STATE_RE = re.compile(r"<!-- health-state: (\{.*?\}) -->", re.S)
-KINDS = ("endpoint", "relay", "calendar", "freshness")
+KINDS = ("endpoint", "relay", "calendar", "freshness", "trigger")
+# Runs started by scripts/sql/create_health_trigger.sql, by the workflow's run-name.
+WORKFLOW = "health-monitor.yml"
+TRIGGER_RUN = "health-monitor (supabase-cron)"
+TRIGGER_LIMIT_MIN = 100            # three 30-min runs missed
+TRIGGER_FROM_IST = 11 * 60 + 15    # the day's first run is due 09:30: judge from 11:15
+IST = timedelta(hours=5, minutes=30)
 
 
 def with_full(url, full):
@@ -106,6 +114,25 @@ def evaluate(payload, err, full):
     return judged, failing
 
 
+def judge_trigger(last, now):
+    """(judged, reason or None) from when Supabase last started a run.
+
+    Never seen (`last` None): not set up, so not judged. A recent run clears the
+    alert at any time; an old one is a failure only while runs are due, Mon-Fri
+    11:15-24:00 IST."""
+    if last is None:
+        return False, None
+    age = (now - last).total_seconds() / 60
+    if age <= TRIGGER_LIMIT_MIN:
+        return True, None
+    ist = now + IST
+    if ist.weekday() >= 5 or ist.hour * 60 + ist.minute < TRIGGER_FROM_IST:
+        return False, None
+    return True, (f"trigger: Supabase last started this check at {last:%Y-%m-%d %H:%M} UTC (due every "
+                  "30 min), so checks run only when GitHub's own schedule does. Usual cause: the GitHub "
+                  "token in Supabase Vault (github_health_monitor_token) has expired")
+
+
 def merge(old_state, judged, failing):
     """The issue's new state: kinds not judged now keep their old reasons."""
     new = {k: v for k, v in (old_state or {}).items() if k not in judged}
@@ -146,8 +173,8 @@ class GH:
     def __init__(self, repo=None, run=subprocess.run):
         self.repo, self.run = repo, run
 
-    def _gh(self, *args):
-        cmd = ["gh", *args] + (["--repo", self.repo] if self.repo else [])
+    def _gh(self, *args, scoped=True):
+        cmd = ["gh", *args] + (["--repo", self.repo] if self.repo and scoped else [])
         p = self.run(cmd, capture_output=True, text=True)
         if p.returncode != 0:
             raise RuntimeError(f"{' '.join(cmd[:3])}: {p.stderr.strip()[:300]}")
@@ -158,6 +185,15 @@ class GH:
                        "--json", "number,body", "--limit", "1")
         items = json.loads(out or "[]")
         return items[0] if items else None
+
+    def last_trigger(self):
+        """When Supabase last started a run, or None if it is not among the last 100
+        runs started through the API."""
+        out = self._gh("api", f"repos/{self.repo}/actions/workflows/{WORKFLOW}/runs"
+                       "?event=workflow_dispatch&per_page=100", scoped=False)
+        at = [r["created_at"] for r in json.loads(out).get("workflow_runs") or []
+              if r.get("display_title") == TRIGGER_RUN]
+        return datetime.fromisoformat(max(at).replace("Z", "+00:00")) if at else None
 
     def ensure_label(self):
         self._gh("label", "create", LABEL, "--color", "B60205", "--force",
@@ -178,6 +214,7 @@ class GH:
 
 def run(url, full, gh, fetch_fn=fetch, now=None, run_url=None, dry=False, log=print):
     """One check. Returns 0 healthy / nothing to do, 1 when an alert is open."""
+    now = now or datetime.now(timezone.utc)
     issue = gh.open_issue()
     old = parse_state(issue["body"]) if issue else {}
     # Keep checking freshness while an issue says it is stale.
@@ -194,8 +231,18 @@ def run(url, full, gh, fetch_fn=fetch, now=None, run_url=None, dry=False, log=pr
         judged &= {"endpoint", "calendar"}
         failing = {k: v for k, v in failing.items() if k in judged}
 
+    try:
+        on, late = judge_trigger(gh.last_trigger(), now)
+    except Exception as e:   # noqa: BLE001 — never lose the health check over this
+        on, late = False, None
+        log(f"trigger not judged: {type(e).__name__}: {str(e)[:200]}")
+    if on:
+        judged.add("trigger")
+        if late:
+            failing["trigger"] = [late]
+
     new = merge(old, judged, failing)
-    checked_at = (now or datetime.now(timezone.utc)).strftime("%Y-%m-%d %H:%M UTC")
+    checked_at = now.strftime("%Y-%m-%d %H:%M UTC")
     if dry:
         log(f"dry run: issue={issue and issue['number']} new state={json.dumps(new)}")
         return 1 if new else 0

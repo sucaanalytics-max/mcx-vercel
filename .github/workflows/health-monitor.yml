@@ -6,8 +6,12 @@
 # open while anything is wrong (logic and failure kinds: scripts/health_monitor.py).
 #   every 30 min, Mon-Fri 09:30-00:15 IST   relay: snapshot age, heartbeat status / last_error, calendar
 #   daily 09:15 IST                         &full=1: also data freshness per domain
-# Scheduled runs use the default branch only. GitHub may start them late.
+# GitHub starts scheduled runs late or not at all (0-3 a session in Dec 2026), so
+# Supabase starts the same checks on time with source=supabase-cron
+# (scripts/sql/create_health_trigger.sql); the schedule below is the fallback.
+# health_monitor.py finds those runs by this run name: keep the two in step.
 name: health-monitor
+run-name: ${{ inputs.source && format('health-monitor ({0})', inputs.source) || 'health-monitor' }}
 
 on:
   schedule:
@@ -25,8 +29,13 @@ on:
         type: boolean
         required: false
         default: false
+      source:
+        description: "What started this run (leave empty; Supabase sends supabase-cron)"
+        required: false
+        default: ""
 
 permissions:
+  actions: read      # when Supabase last started a run
   contents: read
   issues: write
 
