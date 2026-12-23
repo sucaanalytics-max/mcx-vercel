@@ -26,11 +26,24 @@ LEDGER, SPREADS, RUNLOG = OUT / "ledger.json", OUT / "spreads.csv", OUT / "runs.
 VARIANTS = {"v45_20": (45, 20), "v60_40": (60, 40)}
 ENTRY_OFFSET, EXIT_OFFSET = 10, 2
 FILL_WINDOW = (dt.time(14, 45), dt.time(15, 29))
-# NSE weekday closures still ahead in the covered period. Diwali Balipratipada is
-# listed as 10 Nov by most sources, 9 Nov by some — either way the Nov-2026 entry
-# day is 6 Nov. Add 2027 holidays before the January 2027 series.
-NSE_HOLIDAYS = {"2026-11-10", "2026-11-24", "2026-12-25"}
-HOLIDAY_COVERAGE_END = dt.date(2026, 12, 31)
+# NSE weekday closures in the covered period. 2027: NSE circular NSE/FAOP/78112
+# (22 Dec 2026), the same dates as BSE's notice 20261222-8; its other 2027 holidays
+# fall on weekends. 29 Oct 2027 has only a Muhurat session, so it counts as closed.
+# Add 2028 (dates and HOLIDAY_COVERAGE_END) when NSE publishes it, in December 2027.
+NSE_HOLIDAYS = {
+    "2026-11-10", "2026-11-24", "2026-12-25",
+    "2027-01-26",  # Republic Day
+    "2027-03-10",  # Id-ul-Fitr
+    "2027-03-22",  # Holi
+    "2027-03-26",  # Good Friday
+    "2027-04-14",  # Ambedkar Jayanti
+    "2027-04-15",  # Ram Navami
+    "2027-04-19",  # Mahavir Jayanti
+    "2027-05-17",  # Bakri Id
+    "2027-06-16",  # Muharram
+    "2027-10-29",  # Diwali Laxmi Pujan (Muhurat only)
+}
+HOLIDAY_COVERAGE_END = dt.date(2027, 12, 31)
 
 
 # ---------------------------------------------------------------- calendar
