@@ -193,6 +193,19 @@ def scan(root=ROOT):
     return items
 
 
+def changed_since(root, it):
+    """Why an item scan() marked must stay after all, or "". scan() can spend minutes
+    asking GitHub, and git deletes ignored files without a word, so look again."""
+    if it["kind"] == "branch":
+        moved = git(root, "rev-parse", f"refs/heads/{it['name']}")[1].strip() != it["sha"]
+        return "it moved since it was checked" if moved else ""
+    now = {w["worktree"]: w for w in parse_worktrees(git(root, "worktree", "list", "--porcelain")[1])}
+    wt = now.get(it["name"])
+    if not wt:
+        return "it is no longer a worktree"
+    return "it moved since it was checked" if wt.get("HEAD") != it["sha"] else keep_worktree(root, wt)
+
+
 def apply(root, items):
     """Remove what scan() marked, worktrees first (they hold branches). Returns the failures."""
     failed = 0
@@ -200,9 +213,9 @@ def apply(root, items):
         for it in items:
             if it["kind"] != kind or not it["remove"]:
                 continue
-            if kind == "branch" and git(root, "rev-parse", f"refs/heads/{it['name']}")[1].strip() != it["sha"]:
-                rc, err = 1, "it moved since it was checked"
-            else:
+            err = changed_since(root, it)
+            rc = 1
+            if not err:
                 rc, _, err = git(root, *cmd, it["name"])
             if rc != 0:
                 failed += 1
