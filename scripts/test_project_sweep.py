@@ -92,12 +92,22 @@ with tempfile.TemporaryDirectory() as tmp:
     git("add", ".gitignore"); git("commit", "-qm", "ignore worktrees")
     open(os.path.join(tmp, "stray.txt"), "w").write("x")
 
+    git("switch", "-qc", "squashed-one", "HEAD~1")   # its PR was squash-merged: the tip is not in main
+    open(os.path.join(tmp, "c"), "w").write("3")
+    git("add", "c"); git("commit", "-qm", "squashed")
+    squashed = subprocess.run(["git", "rev-parse", "HEAD"], cwd=tmp, capture_output=True, text=True).stdout.strip()
+    git("switch", "-q", "main")
+
+    ps.git_cleanup.MIN_AGE_HOURS = 0
+    ps.git_cleanup.merged_pr = lambda root, sha: (7, "") if sha == squashed else (None, "its last commit is in no merged PR")
     ps.ROOT = tmp
     ps.pr_for_branch = lambda b: None  # no GitHub in a temp repo
     found = {f["key"]: f for f in ps.sweep_git()}
     ps.ROOT = ROOT
 
 check("merged branch is safe for the agent", found.get("merged-branch:merged-one", {}).get("suggested_owner"), "agent")
+check("squash-merged branch is safe for the agent", found.get("merged-branch:squashed-one", {}).get("suggested_owner"), "agent")
+check("squash-merged branch is not called unmerged", "unmerged-branch:squashed-one" in found, False)
 check("unmerged branch needs a decision", found.get("unmerged-branch:ahead-one", {}).get("suggested_owner"), "decision")
 check("unmerged branch reports commits ahead", "1 commits ahead" in found["unmerged-branch:ahead-one"]["title"], True)
 check("branch checked out in a worktree is not offered for deletion",

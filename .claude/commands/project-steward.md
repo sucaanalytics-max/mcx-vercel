@@ -55,8 +55,8 @@ Merge findings into `items` by `id` (update `last_seen`, `evidence`). New ids �
 - **agent / fix** — reproducible locally, fix confined to this repo, provable by
   an offline test or a shell assertion. Failing tests, broken endpoints, wrong
   code, hardcoded foreign paths in shell wrappers.
-- **agent / local_op** — merged branches (`git branch -d`), clean merged
-  worktrees (`git worktree remove`), memory corrections.
+- **agent / local_op** — merged branches and clean merged worktrees
+  (`python3 scripts/git_cleanup.py --apply`), memory corrections.
 - **agent / investigate** — open questions answerable read-only (logs, git,
   Supabase reads, MCX circulars on the web). Result goes into `note`; then
   reclassify the item.
@@ -75,9 +75,9 @@ plain code bug.
 
 Highest severity first.
 
-1. **local_op** — do it yourself. Only `git branch -d` (never `-D`) on branches
-   `git branch --merged main` lists, only `git worktree remove` (never
-   `--force`) on clean worktrees whose HEAD is in main. Memory: edit the note.
+1. **local_op** — do it yourself. Branches and worktrees only through
+   `python3 scripts/git_cleanup.py` (read its list), then `--apply`; never
+   `git branch -D` or `git worktree remove` by hand. Memory: edit the note.
 2. **freshness** — read `.claude/commands/freshness-check.md` and run its
    PHASES 2–4 for exactly those domains (its fixers, its rules).
 3. **fix** — at most 2 bug-fixers at once, and never more than 3 open PRs with a
