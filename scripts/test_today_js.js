@@ -9,7 +9,7 @@ global.window = global;
 global.MCX_TEST = true;                       // load the model only, no page wiring
 global.document = { hidden: false, addEventListener() {}, documentElement: { dataset: {}, classList: { contains: () => false, toggle() {} } } };
 global.localStorage = { getItem: () => null, setItem() {} };
-for (const f of ['core.js', 'today.js']) {
+for (const f of ['core.js', 'today.js', 'value.js', 'signals.js']) {   // signals.js: the case's answers and wording
   const file = path.join(__dirname, '..', 'assets', 'js', f);   // our own sources, run in this context
   vm.runInThisContext(fs.readFileSync(file, 'utf8'), { filename: file });
 }
@@ -232,6 +232,35 @@ check('a special session (Muhurat) is never the headline day',
   M.typicalDays([{ total: 14 }, { total: 1, special: 'Muhurat' }]).map(x => x.total), [14]);
 check('a special session (Muhurat) is skipped by the rolling mean',
   M.rolling([...rows.slice(0, 4), { total: 0.5, special: 'Muhurat' }, ...rows.slice(4)], 3), [null, null, 2, 3, 3, 4, 5]);
+
+// ── Worth a look: rows, order, the limit and what is left over ──
+const link = (id, key, answer, was, d) => ({ id, key, answer, was: was || null, d: d || {} });
+const chain = (o = {}) => { const links = [link('revenue', 'RISING', 'Yes', o.rev, { up: o.up !== false }), link('profit', 'YES', 'Yes'), link('value', 'YES', 'Yes', o.val), link('price', o.price || 'NORMAL', 'Yes', o.pr, { room: 1.2, level: 4098.8 })];
+  return { links, by: Object.fromEntries(links.map(l => [l.id, l])) }; };
+const W = (answer, date) => ({ answer, date });
+const day = (date, ...kinds) => ({ date, kinds });
+const rowsOf = l => l.rows.map(r => `${r.tag} | ${r.text}`);
+const wk = { dates: [day('2026-12-25', 'closed'), day('2026-12-28', 'silver_expiry')], uncovered_year: null };
+let lk = M.lookOf(chain({ val: W('Not quite', '2026-12-21'), pr: W('Barely', '2026-12-21') }), 11, wk, '2026-12-23');
+check('look: changes first, then dates', rowsOf(lk), ['Value changed | Now “Yes”, was “Not quite” on 21 Dec', 'Price changed | Now “Yes”, was “Barely” on 21 Dec',
+  'Fri 25 Dec | MCX is closed all day', 'Mon 28 Dec | Silver options expire']);
+check('look: a change links to its own page and carries the question; a date has no link', lk.rows.slice(1, 3).map(r => [r.href, r.q || null]), [['#/signals/overview', 'Is there room before it is stretched?'], [null, null]]);
+check('look: nothing to flag', M.lookOf(chain(), 11, { dates: [], uncovered_year: null }, '2026-08-05'), { rows: [], rest: [] });
+check('look: just short of stretched', rowsOf(M.lookOf(chain({ price: 'NEAR' }), null, null, '2026-12-23')), ['Price | 1.2% below ₹4,099, where it counts as stretched']);
+check('look: a price that just moved there is said once', rowsOf(M.lookOf(chain({ price: 'NEAR', pr: W('No', '2026-12-21') }), null, null, '2026-12-23')).length, 1);
+check('look: the trend turns within 5 sessions, not 6, and says which way', [5, 6, 1].map(n => rowsOf(M.lookOf(chain({ up: n !== 1 }), n, null, 'x'))), [
+  ['Revenue | The 45-day trend turns down in about 5 trading days at the pace of the last 10'], [], ['Revenue | The 45-day trend turns up in about 1 trading day at the pace of the last 10']]);
+const end = { dates: [day('2026-12-29', 'silver_expiry'), day('2026-12-30', 'crude_expiry'), day('2026-12-31', 'gold_expiry', 'quarter_end'), day('2027-01-01', 'us_holiday')], uncovered_year: 2027 };
+lk = M.lookOf(chain({ val: W('No', '2026-12-28'), pr: W('No', '2026-12-28') }), 3, end, '2026-12-29');
+check('look: five rows at most, the calendar warning kept, later dates left over', [lk.rows.map(r => r.tag), lk.rest.map(r => r.tag)],
+  [['Value changed', 'Price changed', 'Revenue', 'Tue 29 Dec', 'Calendar'].map(t => (t === 'Tue 29 Dec' ? 'Today' : t)), ['Wed 30 Dec', 'Thu 31 Dec', 'Fri 1 Jan']]);
+check('look: the most rows that are not dates is five', M.lookOf(chain({ rev: W('No', '2026-12-28'), val: W('No', '2026-12-28'), pr: W('No', '2026-12-28'), price: 'NEAR' }), 3, end, 'x').rows.map(r => r.kind),
+  ['changed', 'changed', 'changed', 'close', 'gap']);
+check('look: without the chain, the dates still show', rowsOf(M.lookOf(MCX.signalsModel.chainOf({}), null, wk, '2026-12-23')).length, 2);
+check('dates in words', [day('2026-12-31', 'gold_expiry', 'quarter_end'), day('2026-01-01', 'morning_only'), day('2026-11-26', 'us_holiday'), day('2026-11-10', 'evening_only'), day('x', 'gold_expiry', 'silver_expiry'),
+  { date: '2026-11-08', kinds: ['special'], special: 'Muhurat trading' }].map(M.aheadText),
+  ['Last trading day of the quarter. Gold options expire', 'MCX closes at 17:00: no evening session', 'US markets are closed, so the evening is usually quiet',
+   'MCX opens at 17:00: the morning session is closed', 'Gold and silver options expire', 'Special MCX session: Muhurat trading']);
 
 console.log(failed ? `\n${failed} FAILED` : '\nAll Today model tests passed.');
 process.exit(failed ? 1 : 0);

@@ -18,22 +18,10 @@
   const pretty = c => NAMES[c] || (String(c).charAt(0) + String(c).slice(1).toLowerCase());
   const strength = ic => Math.abs(ic) < 0.05 ? 'no useful' : Math.abs(ic) < 0.1 ? 'a weak' : Math.abs(ic) < 0.2 ? 'a modest' : 'a fair';
 
-  // "Do the signals work?": whether the activity score has been any use, then how far to trust the live projection
-  function diagLede(acc, an) {
-    const grid = (acc && acc.grid) || [];
-    const at = m => grid.find(g => g.min === m && g.p90_abs_pct !== null);
-    const g21 = at(720), g12 = at(180), g0 = grid.find(g => g.median_pct !== null);
-    const proj = g21 && g12
-      ? `By 21:00 the live projection has landed within ${Math.round(g21.p90_abs_pct)}% of the final on 9 days in 10; at noon a miss of ${Math.round(g12.p90_abs_pct)}% is still possible.`
-      : '';
-    let head = 'Do the signals work, and how far can the projection be trusted?';
-    const parts = proj ? [proj] : [];
-    if (g0 && g0.median_pct > 10) parts.push(`The first projection of the day (${g0.time}) has run high: on the median day it was ${Math.round(g0.median_pct)}% above the final.`);
-    const later = grid.filter(g => g.min >= 360 && g.median_pct !== null);
-    if (later.length) {
-      const mx = Math.max(...later.map(g => Math.abs(g.median_pct)));
-      if (mx < 6) parts.push(`From 15:00 the median miss stays within ${Math.ceil(mx)}% either way.`);
-    }
+  // "Do the signals work?": whether the activity score has been any use
+  function diagLede(an) {
+    let head = 'Do the signals work?';
+    const parts = [];
     const cur = an && (an.weight_sensitivity || []).find(w => w.is_current);
     const ics = an ? (an.rolling_ic || []).filter(r => r.ensemble_ic !== null) : [];
     const last = ics.length ? ics[ics.length - 1].ensemble_ic : null;
@@ -41,7 +29,7 @@
       head = `The activity score has had ${strength(cur.ic)} link to the share price over the following week.`;
       let s = `Its correlation with that week’s move is ${signed(cur.ic, 2)} over the full history, the same history its weights were chosen on`;
       if (last !== null) s += last < cur.ic - 0.05 ? `, weaker over the last 60 signal days (${signed(last, 2)})` : last > cur.ic + 0.05 ? `, stronger over the last 60 signal days (${signed(last, 2)})` : `, much the same over the last 60 signal days (${signed(last, 2)})`;
-      parts.unshift(s + '.');
+      parts.push(s + '.');
     }
     return { head, deck: parts.join(' ') };
   }
@@ -179,58 +167,27 @@
   // ════════════════════════════════════════════════════════════════════════
   //  Diagnostics
   // ════════════════════════════════════════════════════════════════════════
-  const DG = { home: null, an: null, width: 0, hourly: null };
-  const TM = MCX.todayModel;
+  const DG = { an: null, width: 0, hourly: null };
 
-  // Two sources: the projection check (view=home's accuracy) and the signal diagnostics (analytics).
-  // Either can fail on its own; each failure shows where its sections would be, with Retry, and a
-  // page with neither says so in its headline instead of staying on "Loading…".
+  // The signal diagnostics (analytics). The live projection's record is on Today.
   function loadDiagnostics() {
-    const need = (url, key) => fetchRanged(url).then(d => { if (!d.success) throw new Error(d.error || 'No data'); DG[key] = d; });
-    const a = need('/api/exchange_dashboard?view=home', 'home'), b = need('/api/analytics?fields=page', 'an');
-    return Promise.allSettled([a, b]).then(rs => {
-      DG.homeErr = rs[0].status === 'rejected' ? rs[0].reason : null;
-      DG.anErr = rs[1].status === 'rejected' ? rs[1].reason : null;
-      DG.settled = true;       // a resize before both requests end must not draw the missing one as failed
-      renderDiagnostics();
-    });
+    return fetchRanged('/api/analytics?fields=page').then(d => { if (!d.success) throw new Error(d.error || 'No data'); DG.an = d; DG.anErr = null; })
+      .catch(e => { DG.anErr = e; }).then(() => { DG.settled = true; renderDiagnostics(); });     // settled: a resize before then draws nothing
   }
 
   function renderDiagnostics() {
-    const acc = DG.home && DG.home.accuracy, an = DG.an;
-    if (!acc && !an) {
-      if (DG.homeErr || DG.anErr) MCX.ui.failPage('dg', { title: 'Do the signals work?', box: $('dgTrust'), what: 'the diagnostics', err: DG.anErr || DG.homeErr, retry: loadDiagnostics });
+    const an = DG.an;
+    if (!an) {
+      MCX.ui.failPage('dg', { title: 'Do the signals work?', box: $('dgIc'), what: 'the signal diagnostics', err: DG.anErr || 'No data', retry: loadDiagnostics });
       return;
     }
-    const l = diagLede(acc, an);
-    const dates = an && an.factor_series && an.factor_series.dates;
-    MCX.fresh.kicker($('dgKicker'), acc ? `Do the signals work? · projection measured on ${acc.sessions} normal trading days since ${fmt.dayMonth(acc.first)}` : 'Do the signals work?',
-      'models', dates && dates.length ? dates[dates.length - 1] : null);
+    const l = diagLede(an);
+    const dates = an.factor_series && an.factor_series.dates;
+    MCX.fresh.kicker($('dgKicker'), 'Do the signals work?', 'models', dates && dates.length ? dates[dates.length - 1] : null);
     $('dgHead').textContent = l.head;
     $('dgDeck').textContent = l.deck;
-    if (acc) renderTrust(acc);
-    else { $('dgTrustTable').textContent = ''; $('dgTrustBasis').textContent = ''; MCX.ui.fail($('dgTrust'), 'the projection check', DG.homeErr || 'No data', loadDiagnostics); }
-    if (an) { renderIc(an); renderWeights(an); renderCorr(an); renderState(an); }
-    else {
-      ['dgIcStats', 'dgWeights', 'dgCorr', 'dgCorrBasis', 'dgState'].forEach(id => { $(id).textContent = ''; });
-      MCX.ui.fail($('dgIc'), 'the signal diagnostics', DG.anErr || 'No data', loadDiagnostics);
-    }
+    renderIc(an); renderWeights(an); renderCorr(an); renderState(an);
     DG.width = $('diagnostics').clientWidth;
-  }
-
-  function renderTrust(acc) {
-    const box = $('dgTrust'), w = Math.round(box.clientWidth) || 800;
-    box.innerHTML = MCX.today.trustSvg(w, acc.grid, null, null);
-    const fb = g => { const b = TM.finalBand(g.q10_pct, g.q90_pct); return b.above === null ? '—' : TM.rangePct(-b.below, b.above); };
-    // Below the projection is not a loss, so no direction colour
-    const medFinal = g => g.median_pct === null ? '—' : `${signed((1 / (1 + g.median_pct / 100) - 1) * 100, 0)}%`;
-    const rows = acc.grid.filter(g => g.q10_pct !== null && (g.min % 60 === 30 || g.min === acc.grid[acc.grid.length - 1].min));
-    $('dgTrustTable').innerHTML = table(['Projection made at', 'Days', 'Final against the projection, 8 days in 10', 'Median final', 'Within, 9 days in 10'],
-      rows.map(g => [esc(g.time), num(g.n), fb(g), medFinal(g), `±${num(g.p90_abs_pct, 0)}%`]), 'dg-trust');
-    const left = [acc.excluded_part_day ? `${acc.excluded_part_day} part-day session${acc.excluded_part_day === 1 ? '' : 's'}` : '',
-                  acc.excluded_us_holiday ? `${acc.excluded_us_holiday} US market holiday${acc.excluded_us_holiday === 1 ? '' : 's'}` : ''].filter(Boolean);
-    $('dgTrustBasis').innerHTML = INFO + `<span>The projections are the ones the page showed live, stored every 15 minutes, compared with each day’s final revenue. `
-      + `Error = projection ÷ final − 1; “final against the projection” turns that round, so −20% means the day closed 20% below what was projected${left.length ? `. Left out: ${left.join(' and ')}` : ''}. This is the range Today uses.</span>`;
   }
 
   // Rolling IC (upper) and the 60-day Sharpe of a long/short rule (lower), one time axis
@@ -543,7 +500,7 @@
         requestAnimationFrame(() => { queued = false; const el = $(id); if (has() && el.clientWidth && Math.abs(el.clientWidth - st.width) > 2) redraw(); });
       }).observe($(id));
     };
-    watch('diagnostics', DG, () => DG.settled && (DG.home || DG.an), renderDiagnostics);
+    watch('diagnostics', DG, () => DG.settled && DG.an, renderDiagnostics);
     watch('positioning', PS, () => PS.data, renderPositioning);
     watch('margins', MG, () => MG.data, renderMargins);
   }

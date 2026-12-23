@@ -1,7 +1,8 @@
 /* MCX Revenue Monitor: the Today page.
    Data: /api/refresh (the live snapshot, via MCX.store 'refresh', published by shell.js's
-   refresh), /api/exchange_dashboard?view=home (completed days, averages, measured
-   projection error) and /api/quarterly (the quarter so far).
+   refresh) and /api/exchange_dashboard?view=home (completed days, averages, measured
+   projection error, the next 7 days' dates). "The case for MCX" and "Worth a look" also read
+   the Signals page's three feeds, and use its answers (MCX.signalsModel).
    Charts are SVG coloured by CSS variables, so they follow the theme without redrawing. */
 (function () {
   'use strict';
@@ -302,7 +303,39 @@
     return s + '.';
   }
 
-  MCX.todayModel = { trustBasis, dayTypeNote, profileShares, profileEmptyNote, bucketShape, bucketProgress, doneBy, doneByPoints, sessionState, homeBehind, gridAt, likelyRange, finalBand, rangePct, bandWords, headlineLive, bookedNote, vsAvg, ladderTakeaway,
+  // ── Worth a look: what changed, what is close, what is coming ─────────────
+  // At most LOOK_MAX rows, in that order, one per date; the rest go in one line below. The rules are Signals' own
+  // (an answer that differs within 5 trading days; a price within 2% of stretched), plus the revenue trend turning
+  // within TURN_SOON trading days at the last 10 days' pace (tested 23 Dec 2026: 50 of 56 such days turned within 10).
+  const LOOK_MAX = 5, TURN_SOON = 5;
+  const LOOK_PAGE = { revenue: '#/revenue/trends', profit: '#/value/quarter', value: '#/value/fair-value', price: '#/signals/overview' };
+  const AHEAD = { closed: 'MCX is closed all day', evening_only: 'MCX opens at 17:00: the morning session is closed', morning_only: 'MCX closes at 17:00: no evening session',
+                  us_holiday: 'US markets are closed, so the evening is usually quiet', quarter_end: 'Last trading day of the quarter' };
+  const EXPIRY = { crude_expiry: 'crude oil', gold_expiry: 'gold', silver_expiry: 'silver' };
+  function aheadText(x) {
+    const ex = x.kinds.filter(k => EXPIRY[k]).map(k => EXPIRY[k]);
+    const parts = x.kinds.filter(k => AHEAD[k]).map(k => AHEAD[k]);
+    if (x.special) parts.unshift(`Special MCX session: ${x.special}`);
+    if (ex.length) parts.push(`${joinList(ex).replace(/^./, c => c.toUpperCase())} options expire`);
+    return parts.join('. ');
+  }
+  // c: the chain (MCX.signalsModel.chainOf); turn: sessions to a trend turn at the 10-day pace; ahead: view=home's
+  function lookOf(c, turn, ahead, todayIso) {
+    const rows = [], cap = t => t[0].toUpperCase() + t.slice(1), SM = MCX.signalsModel;
+    ((c && c.links) || []).filter(l => l.was).forEach(l => rows.push({ kind: 'changed', tag: `${SM.LINK[l.id].name} changed`, href: LOOK_PAGE[l.id],
+      q: SM.LINK[l.id].q, text: `Now “${l.answer}”, was “${l.was.answer}” on ${fmt.dayMonth(l.was.date)}` }));
+    const x = c && c.by.price, t = c && c.by.revenue;
+    if (x && x.key === 'NEAR' && !x.was) rows.push({ kind: 'close', tag: 'Price', href: LOOK_PAGE.price, text: `${num(x.d.room, 1)}% below ₹${num(x.d.level, 0)}, where it counts as stretched` });
+    if (t && t.key && turn !== null && turn !== undefined && turn <= TURN_SOON) {
+      rows.push({ kind: 'close', tag: 'Revenue', href: LOOK_PAGE.revenue, text: `The 45-day trend turns ${t.d.up ? 'down' : 'up'} in about ${turn} trading day${turn === 1 ? '' : 's'} at the pace of the last 10` });
+    }
+    const gap = ahead && ahead.uncovered_year ? [{ kind: 'gap', tag: 'Calendar', href: null, text: `MCX’s ${ahead.uncovered_year} holidays are not loaded yet, so a closure could be missing here` }] : [];
+    const dates = ((ahead && ahead.dates) || []).map(d => ({ kind: 'date', tag: d.date === todayIso ? 'Today' : cap(fmt.day(d.date)), href: null, text: aheadText(d) }));
+    const room = Math.max(0, LOOK_MAX - rows.length - gap.length);
+    return { rows: rows.concat(dates.slice(0, room), gap), rest: dates.slice(room) };
+  }
+
+  MCX.todayModel = { lookOf, aheadText, LOOK_PAGE, trustBasis, dayTypeNote, profileShares, profileEmptyNote, bucketShape, bucketProgress, doneBy, doneByPoints, sessionState, homeBehind, gridAt, likelyRange, finalBand, rangePct, bandWords, headlineLive, bookedNote, vsAvg, ladderTakeaway,
                      vsPrev45, rankText, takeaway, change, spread, niceTicks, rolling, typicalDays };
   if (window.MCX_TEST) return;
 
@@ -312,7 +345,7 @@
   const $ = id => document.getElementById(id);
   const esc = MCX.svg.esc;
   const INFO = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/></svg>';
-  const HOME_TTL = 10 * 60 * 1000, QTR_TTL = 5 * 60 * 1000;
+  const HOME_TTL = 10 * 60 * 1000;
   const GROUPS = [
     ['Gold', ['GOLD', 'GOLDM', 'GOLDTEN', 'GOLDPETAL', 'GOLDGUINEA']],
     ['Silver', ['SILVER', 'SILVERM', 'SILVERMIC', 'SILVER100']],
@@ -320,8 +353,8 @@
     ['Natural gas', ['NATURALGAS', 'NATGASMINI']],
     ['Base metals', ['COPPER', 'ZINC', 'ALUMINIUM', 'LEAD', 'NICKEL', 'ZINCMINI', 'LEADMINI', 'ALUMINI']],
   ];
-  const S = { refresh: undefined, home: null, homeAt: 0, homeErr: null, qtr: null, qtrAt: 0, kind: 'options', present: false, width: 0 };
-  let loadingHome = null, loadingQtr = null;
+  const S = { refresh: undefined, home: null, homeAt: 0, homeErr: null, kind: 'options', present: false, width: 0 };
+  let loadingHome = null;
   const PF = { data: null, loading: false };      // session profile
 
   function loadHome(force) {
@@ -333,15 +366,18 @@
     }).catch(e => { S.homeErr = e.message || String(e); }).finally(() => { loadingHome = null; render(); });
     return loadingHome;
   }
-  function loadQuarter() {
-    if (S.qtr && Date.now() - S.qtrAt < QTR_TTL) return;
-    if (loadingQtr) return;
-    loadingQtr = MCX.getJSON('/api/quarterly').then(d => {
-      if (d.success && d.current_quarter) { S.qtr = d.current_quarter; S.qtrAt = Date.now(); }
-    }).catch(() => {}).finally(() => { loadingQtr = null; renderQuarter(); });
+  // The case: the Signals page's three feeds, the bands one at 60 days (all the four answers need, a tenth of the size)
+  const CASE = { data: {}, err: {}, done: false, chain: null };
+  const CASE_FEEDS = { bands: '/api/models?view=bands&range=60D', quarterly: '/api/quarterly', valuation: '/api/valuation' };
+  function loadCase() {
+    const jobs = Object.entries(CASE_FEEDS).map(([k, url]) => fetchRanged(url).then(d => {
+      if (!d.success) throw new Error(d.error || 'No data');
+      CASE.data[k] = d; delete CASE.err[k];
+    }).catch(e => { delete CASE.data[k]; CASE.err[k] = e.message || String(e); }).then(renderCase));
+    return Promise.all(jobs).then(() => { CASE.done = true; renderCase(); });
   }
 
-  // Everything the sections need, from the three sources
+  // Everything the sections need, from the snapshot and the completed days
   function derive() {
     const ist = MCX.market.ist();
     const r = S.refresh, h = S.home;
@@ -786,9 +822,13 @@
     $('tdAvgBasis').innerHTML = INFO + '<span>' + esc(parts.join(' ')) + '</span>';
   }
 
+  const isOpen = id => $(id).open;
   function renderTrust(d) {
     const box = $('tdTrust'), side = $('tdTrustSide');
-    const acc = d.h && d.h.accuracy;
+    const acc = d.h && d.h.accuracy, at = min => { const g = acc && acc.grid.find(x => x.min === min); return g && g.p90_abs_pct !== null ? num(g.p90_abs_pct, 0) + '%' : null; };
+    $('tdFoldTrustSum').textContent = at(720) ? `By 21:00, within ${at(720)} of the final on 9 days in 10${at(180) ? `; at noon, ${at(180)}` : ''}` : 'Measured on past projections';
+    if (!isOpen('tdFoldTrust')) return;
+    $('tdTrustTable').textContent = ''; $('tdTrustBasis').textContent = '';
     if (!acc || !acc.grid.some(g => g.q10_pct !== null)) { box.innerHTML = ''; side.innerHTML = d.h ? '<p class="note">Not enough past projections to measure yet.</p>' : ''; return; }
     const w = Math.round(box.clientWidth) || 700;
     box.innerHTML = trustSvg(w, acc.grid, d.state === 'live' ? d.min : null, d.nowBand);
@@ -816,11 +856,21 @@
     const typeNote = dayTypeNote(acc, d.state === 'live' ? d.min : null);
     side.innerHTML = rows + `<p class="note">${note} ${esc(trustBasis(acc, left.join(' and ')))}`
       + (typeNote ? ' ' + esc(typeNote) : '') + '</p>';
+    // By the time the projection was made (this table was in "Do the signals work?" until Dec 2026)
+    const med = g => { const v = g.median_pct === null ? null : (1 / (1 + g.median_pct / 100) - 1) * 100; return v === null ? '—' : sg(v); };
+    const heads = ['Projection made at', 'Days', 'Final against the projection, 8 days in 10', 'Median final', 'Within, 9 days in 10'];
+    const every = acc.grid.filter(g => g.q10_pct !== null && (g.min % 60 === 30 || g.min === acc.grid[acc.grid.length - 1].min));
+    $('tdTrustTable').innerHTML = `<div class="table-scroll"><table class="v2-table td-trust-table"><thead><tr>${heads.map(x => `<th scope="col">${x}</th>`).join('')}</tr></thead><tbody>`
+      + every.map(g => `<tr>${[esc(g.time), num(g.n), fb(finalBand(g.q10_pct, g.q90_pct)), med(g), `±${num(g.p90_abs_pct, 0)}%`].map(x => `<td>${x}</td>`).join('')}</tr>`).join('') + '</tbody></table></div>';
+    $('tdTrustBasis').innerHTML = INFO + '<span>The projections are the ones this page showed live, stored every 15 minutes, compared with each day’s final revenue. '
+      + 'Error = projection ÷ final − 1; “final against the projection” turns that round, so −20% means the day closed 20% below what was projected.</span>';
   }
 
   function renderDaily(d) {
-    const box = $('tdDaily');
+    const box = $('tdDaily'), avg = key => { const a = d.avgs.find(x => x.key === key); return a && a.value !== null ? cr(a.value) : null; };
+    $('tdFoldDailySum').textContent = avg('d20') && avg('d45') ? `20-day average ${avg('d20')} Cr, 45-day ${avg('d45')} Cr` : 'Each day, with its 20- and 45-day averages';
     if (!d.h) { box.innerHTML = ''; return; }
+    if (!isOpen('tdFoldDaily')) return;
     const n = RANGE_TRADING_DAYS[rangeState.spark || '60D'] || 60;
     let today = null;
     if (d.state === 'live') today = { value: d.P, booked: d.B, lo: d.range && d.range.lo, hi: d.range && d.range.hi, label: 'projected' };
@@ -835,6 +885,7 @@
   function renderDrivers(d) {
     const box = $('tdDrivers'), r = d.r;
     if (d.state === 'pre' || !r || !r.top_futures) {
+      $('tdFoldDrvSum').textContent = 'Fills in after the day’s first snapshot';
       box.innerHTML = '<p class="note">Available once today’s first snapshot arrives.</p>';
       return;
     }
@@ -845,6 +896,8 @@
     (r.top_futures || []).forEach(c => { (by[group(c.sym)] = by[group(c.sym)] || [0, 0])[0] += c.notl * futPer; });
     (r.top_options || []).forEach(c => { (by[group(c.sym)] = by[group(c.sym)] || [0, 0])[1] += c.prem * optPer; });
     const rows = Object.entries(by).sort((a, b) => (b[1][0] + b[1][1]) - (a[1][0] + a[1][1]));
+    const lead = rows.slice(0, 2).map(([g, v], i) => `${i ? g.toLowerCase() : g} ${cr(v[0] + v[1])} Cr`);
+    $('tdFoldDrvSum').textContent = lead.length ? `${joinList(lead)} ${lead.length > 1 ? 'lead' : 'leads'}${d.state === 'closed' ? '' : ' so far'}` : 'No trades yet';
     const mx = Math.max(...rows.map(([, v]) => v[0] + v[1]), 1e-9);
     const covF = r.fut_notl_cr ? (r.top_futures || []).reduce((a, c) => a + c.notl, 0) / r.fut_notl_cr * 100 : 0;
     const covO = r.opt_prem_cr ? Math.min((r.top_options || []).reduce((a, c) => a + c.prem, 0) / r.opt_prem_cr * 100, 100) : 0;
@@ -883,16 +936,38 @@
       + `<tbody>${body.map(row => `<tr>${row.map(x => `<td>${x}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
   }
 
-  function renderQuarter() {
-    const box = $('tdQuarter'), q = S.qtr;
-    if (!box) return;
-    if (!q) { box.innerHTML = '<span class="skel"></span>'; return; }
-    const left = q.trading_days_total - q.trading_days_elapsed;
-    $('tdQtrTitle').textContent = `This quarter so far: ${q.quarter}`;
-    box.innerHTML = `<div class="qtr-line"><span><strong>${cr(q.revenue_actual_cr, 1)} Cr</strong> <span class="muted">F&amp;O revenue booked in the first ${q.trading_days_elapsed} of ${q.trading_days_total} trading days</span></span>`
-      + `<span class="muted">${left === 0 ? 'No trading days left' : `${left} trading day${left === 1 ? '' : 's'} left${q.today_in_remaining ? ', including today' : ''}`}</span>`
-      + `<a href="#/value/quarter">Quarter P&amp;L →</a></div>`
-      + `<div class="progress" role="progressbar" aria-label="Trading days elapsed in the quarter" aria-valuenow="${Math.round(q.completion_pct)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.min(q.completion_pct, 100)}%"></i></div>`;
+  // ── The case for MCX and what is worth a look ─────────────────────────────
+  // Each answer fills as its own feed arrives; the sentence and the list wait for all, so they are written once.
+  function renderCase() {
+    const SM = MCX.signalsModel, m = SM.mcxOf(CASE.data.bands), c = CASE.chain = SM.chainOf({ mcx: m, quarterly: CASE.data.quarterly, valuation: CASE.data.valuation });
+    $('tdChain').innerHTML = c.links.map(l => {
+      const L = SM.LINK[l.id], [cls, mark] = l.key ? SM.MARK[l.sev] : ['none', ''];
+      const a = l.key ? l.answer : CASE.err[L.feed] ? 'Could not load' : CASE.data[L.feed] ? 'No reading yet' : 'Loading…';
+      return `<a class="td-link" href="${LOOK_PAGE[l.id]}"><span class="td-link-w"><span class="td-link-k">${L.name}</span><span class="td-link-q">${L.q}</span></span>`
+        + `<span class="sv-c-a sv-c-a--${cls}">${mark ? `<i aria-hidden="true">${mark}</i>` : ''}${a}</span></a>`;
+    }).join('');
+    const failed = CASE.done ? c.links.filter(l => CASE.err[SM.LINK[l.id].feed]) : [], err = $('tdCaseErr');
+    if (failed.length) MCX.ui.fail(err, joinList(failed.map(l => SM.LINK[l.id].what)), CASE.err[SM.LINK[failed[0].id].feed], () => loadCase());
+    else err.textContent = '';
+    if (!CASE.done) return;
+    $('tdCaseHead').textContent = failed.length === c.links.length ? 'The four answers could not be loaded.' : SM.chainLede(c).head;
+    if (c.date) MCX.fresh.kicker($('tdCaseAt'), 'The same four questions as Signals, on closing prices', 'share_price', c.date);
+    renderLook(c, m, failed.length > 0);
+  }
+  function renderLook(c, m, partial) {
+    const h = S.home;
+    if (!CASE.done || (!h && !S.homeErr)) return;
+    const today = MCX.market.ist().iso, ahead = h && h.ahead;
+    const l = lookOf(c, m && c.by.revenue.key ? MCX.trend.turnsIn(m.history, m.today.adr10) : null, ahead, today);
+    const row = r => `<span class="td-look-k td-look-k--${r.kind}">${esc(r.tag)}</span><span class="td-look-t">${r.q ? `<span class="td-look-q">${esc(r.q)}</span> ` : ''}${esc(r.text)}</span>`;
+    const none = partial || !ahead ? 'Nothing to flag from what did load.' : 'Nothing to flag: no answer has changed, no level is close, and the next 7 days have no closures or expiries.';
+    $('tdLook').innerHTML = l.rows.length ? l.rows.map(r => `<li>${r.href ? `<a href="${r.href}">${row(r)}</a>` : `<span class="td-look-row">${row(r)}</span>`}</li>`).join('') : `<li class="muted">${none}</li>`;
+    const notes = [];
+    if (l.rest.length) notes.push(`Also: ${l.rest.map(r => `${r.tag}, ${r.text}`).join('; ')}.`);
+    if (partial) notes.push('An answer that did not load could not be checked for changes.');
+    if (!ahead) notes.push('The dates ahead could not be loaded.');
+    $('tdLookNote').hidden = !notes.length;
+    $('tdLookNote').textContent = notes.join(' ');
   }
 
   function renderFoot(d) {
@@ -930,7 +1005,7 @@
     safe('sessions', () => renderSessions(d)); safe('averages', () => renderAverages(d));
     safe('trust', () => renderTrust(d)); safe('daily', () => renderDaily(d));
     safe('drivers', () => renderDrivers(d)); safe('contracts', () => renderContracts(d));
-    safe('quarter', () => renderQuarter()); safe('foot', () => renderFoot(d));
+    safe('look', () => { if (CASE.done) renderCase(); }); safe('foot', () => renderFoot(d));
     safe('status', () => publishStatus(d));
     if (S.present) safe('present', () => renderPresent(d, l));
     if (PF.data) safe('profile', () => renderProfile());
@@ -1074,20 +1149,19 @@
   $('tdProfile').addEventListener('toggle', e => { if (e.target.open) { if (PF.data) renderProfile(); else loadProfile(); } });
   makeRangeToggle({ key: 'intraday', containerId: 'tdProfRange', ranges: ['30D', '60D', 'Q'], defaultRange: '30D', labelIds: ['tdProfRangeLabel'],
                     onChange: () => { PF.data = null; if ($('tdProfile').open) loadProfile(); } });
-  // Phones fold everything below the two top sections behind one button; the choice is remembered
-  function setFold(open) {
-    $('tdRest').classList.toggle('is-open', open);
-    const b = $('tdMoreBtn');
-    b.setAttribute('aria-expanded', String(open));
-    b.textContent = open ? 'Hide' : 'Show';
+  // The detail sits in rows that open one by one; which are open is remembered. They open in mount(), not at load,
+  // so an open session profile is not fetched on a page that never shows it. Charts need a width, so a row draws as it opens.
+  const FOLDS = ['tdFoldDrv', 'tdFoldTrust', 'tdFoldDaily', 'tdProfile'], FOLD_KEY = 'mcx.today.open';
+  let foldsSet = false;
+  function openFolds() {
+    if (foldsSet) return;
+    foldsSet = true;
+    const was = MCX.storage.get(FOLD_KEY, '').split(',');
+    FOLDS.forEach(id => {
+      $(id).open = was.includes(id);
+      $(id).addEventListener('toggle', () => { MCX.storage.set(FOLD_KEY, FOLDS.filter(isOpen).join(',')); if (isOpen(id)) render(); });
+    });
   }
-  setFold(MCX.storage.get('mcx.today.more', '0') === '1');
-  $('tdMoreBtn').addEventListener('click', () => {
-    const open = !$('tdRest').classList.contains('is-open');
-    MCX.storage.set('mcx.today.more', open ? '1' : '0');
-    setFold(open);
-    if (open) render();                                   // charts drawn while folded had no width
-  });
   document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-action="present"]')) openPresent(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.present) closePresent(); });
   document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && S.present) closePresent(); });
@@ -1103,8 +1177,9 @@
   window.addEventListener('resize', () => { if (S.present) render(); });
 
   MCX.today = {
-    mount() { loadHome(); loadQuarter(); render(); },
-    trustSvg,                          // reused by Lab › Diagnostics
+    mount() { openFolds(); loadHome(); loadCase(); render(); },
+    // The case, when the refresh dropped one of its feeds (the refresh button, or a view over 30 minutes old)
+    refresh(info) { if (((info && info.dropped) || []).some(u => Object.values(CASE_FEEDS).includes(u))) loadCase(); },
   };
   // No load here: Today's mount() loads the completed days, and publishStatus() loads them off
   // Today only before the open, when the header status needs them (Phase 4: this used to run on

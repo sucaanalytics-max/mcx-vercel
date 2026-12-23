@@ -203,5 +203,26 @@ check("Muhurat Sunday shows as the last session, flagged special",
 check("Muhurat stays out of the 5-day average and the 45-day MA",
       (round([a for a in nov["averages"] if a["key"] == "d5"][0]["value"], 4), round(nov["ma45"], 4)), (14.0, 14.0))
 
+# ── The next 7 days' calendar dates ("Worth a look") ──
+def ahead(y, m, d):
+    a = hv.dates_ahead(date(y, m, d))
+    return [(x["date"][5:], "+".join(x["kinds"])) for x in a["dates"]], a["uncovered_year"]
+
+
+loaded = set(hv.MCX_CALENDAR_YEARS)
+hv.MCX_CALENDAR_YEARS.discard(2027)          # whatever is loaded today, test the year that is not
+check("Christmas week: closure and silver expiry; the window ends 30 Dec", ahead(2026, 12, 23), ([("12-25", "closed"), ("12-28", "silver_expiry")], None))
+check("year end: gold expiry on the quarter's last session, and a year without its holidays",
+      ahead(2026, 12, 29), ([("12-31", "gold_expiry+quarter_end"), ("01-01", "us_holiday")], 2027))
+hv.MCX_CALENDAR_YEARS.add(2027)
+check("no warning once the year is loaded", ahead(2026, 12, 29)[1], None)
+hv.MCX_CALENDAR_YEARS.clear(); hv.MCX_CALENDAR_YEARS.update(loaded)
+check("today counts; no US holiday beside a day without an evening session", ahead(2026, 1, 1)[0][0], ("01-01", "morning_only"))
+check("Muhurat Sunday by name, then the evening-only day",
+      (ahead(2026, 11, 5)[0], hv.dates_ahead(date(2026, 11, 5))["dates"][0]["special"]), ([("11-08", "special"), ("11-10", "evening_only")], "Muhurat trading"))
+check("Good Friday: closed, with no separate US holiday", [x for x in ahead(2026, 4, 1)[0] if x[0] == "04-03"], [("04-03", "closed")])
+check("a quiet week is empty", ahead(2026, 8, 5), ([], None))
+check("payload carries the dates ahead", home["ahead"], hv.dates_ahead(TODAY))
+
 print(f"\n{failed} FAILED" if failed else "\nAll home view tests passed.")
 sys.exit(1 if failed else 0)
