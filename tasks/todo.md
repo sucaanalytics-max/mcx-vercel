@@ -5,10 +5,12 @@ Open items first, then the evidence behind them. Finished sections were cut on
 
 ## Needs you
 
-- [ ] Relay Mac, outside market hours: pull `main`, then
-      `scripts/launchd/install.sh relay`. **Before 1 Jan 2027** for MCX's 2027
-      holidays (PR #143; 1 Jan is itself a part day). The same pull brings the
-      2027 macro dates (PR #145), needed by 27 Jan.
+- [ ] Relay Mac, pulled and restarted 23 Dec (first snapshot after it 12:30 IST):
+      check `git log -1 --oneline` there shows f385784 or later (2027 holidays and
+      macro dates, needed by 1 Jan).
+- [ ] Health monitor trigger: create the GitHub token (this repo only, Actions: read
+      and write, one year) and save it in Supabase Vault as
+      `github_health_monitor_token`; then `scripts/sql/create_health_trigger.sql`.
 - [ ] JVB's MacBook: pull `main` **before 1 Jan 15:10**, for NSE's 2027 holidays
       in `scripts/options_paper.py` (PR #140).
 - [ ] On each Mac, after pulling `main` (PR #147 or later): `python3 scripts/git_cleanup.py`, read
@@ -63,6 +65,9 @@ Open items first, then the evidence behind them. Finished sections were cut on
       automatically the right value.
 - [ ] **Mid-2027 (~15 expiry days with full snapshots):** re-test the evening-heavier
       expiry curve with the same leave-one-out replay (see "Day-type multipliers").
+- [ ] **By early Dec 2027:** renew that GitHub token (expires about 23 Dec 2027) and
+      replace it in Vault. Once it expires the health monitor runs only when GitHub's
+      own schedule does, 0-3 times a session.
 
 ## Standing
 
